@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import socket
 import subprocess
 import sys
@@ -29,6 +30,7 @@ from gxr_studio.app import create_app
 from gxr_studio.cards.discovery import find_cards
 from gxr_studio.cards.importer import ImportOptions, run_import
 from gxr_studio.library.store import Library
+from gxr_studio.render.cancel import JOIN_GRACE
 from gxr_studio.render.params import Adjust, EditState, RecipeSel
 from test_halfframe_p0 import _clear_desktop_cache, _field_folder, _setup_g250_calibrated_home, _sorted_pairs, _stage_volume_pairs
 from test_halfframe_p1a_field import _index_shots_by_jpg_sha
@@ -204,7 +206,8 @@ def test_abandoned_full_render_stops_and_newer_render_gets_right_bytes(
         assert strips["n"] == stopped_at, "断开之后还在算条带"
         # 一张 card250 DNG 是 12 个条带，一对 24 个；断开时在第 at_close 个
         assert outcomes == ["RenderCancelled"], f"没人等的出图跑到了最后：{outcomes}, 条带 {stopped_at}（断开时 {at_close}）"
-        assert stopped_at <= at_close + 3, (stopped_at, at_close)
+        # 断开后还有 JOIN_GRACE 秒的宽限（等刷新后的同样请求接上），每个条带至少 0.2 秒
+        assert stopped_at <= at_close + 3 + math.ceil(JOIN_GRACE / 0.2), (stopped_at, at_close)
         assert _stage_entries(app) == 0, "取消的出图进了缓存"
 
         strips["slow"] = False

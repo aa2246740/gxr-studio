@@ -385,10 +385,15 @@
 .app[data-layout="phone-landscape"] .panel.lut > .lut-foot[hidden] {
   display: none;
 }
+/* 右栏卡片下面最多只空 9pt，放不下提示；「已导入 N 个 LUT」这类提示改贴在照片右下角、紧挨右栏，不压卡片和卡名。
+   右栏宽 197 + 右安全区，和上面 .screen.editor 的网格列一致；底下留 36，让开舞台底部居中的 HDR 说明（shell.css .hdr-screen-note）。 */
 .app[data-layout="phone-landscape"] .panel.lut > .lut-err {
-  left: 6px;
-  right: 6px;
-  bottom: 2px;
+  position: fixed;
+  left: auto;
+  right: calc(197px + var(--safe-right) + 8px);
+  bottom: calc(36px + var(--safe-bottom));
+  width: max-content;
+  max-width: calc(100vw - 197px - var(--safe-right) - var(--safe-left) - 16px);
   padding: 1px 8px;
   font-size: 10px;
   line-height: 14px;
@@ -469,6 +474,25 @@
 .app[data-layout="phone-landscape"] .nogpu-notice .warn { display: none; }
 .app[data-layout="phone-landscape"] .nogpu-notice .nogpu-title { font-size: 11px; line-height: 14px; }
 .app[data-layout="phone-landscape"] .nogpu-notice .nogpu-detail { font-size: 10px; line-height: 13px; }
+/* 568×320（SE 开放大显示）的横屏只有 166pt 高的带子：说明条只留标题一行、LUT 切换键 44、卡片区上下各 2，
+   3 个 LUT 的两行卡片和空库说明才不出屏幕。别的尺寸都高于 340，碰不到这一段。 */
+@media (max-height: 340px) {
+  .app[data-layout="phone-landscape"] .nogpu-notice { margin-top: 2px; padding-top: 3px; padding-bottom: 3px; }
+  .app[data-layout="phone-landscape"] .nogpu-notice .nogpu-detail { display: none; }
+  .app[data-layout="phone-landscape"] .panel.lut > .mode-switch { height: 44px; }
+  .app[data-layout="phone-landscape"] .panel.lut > .lut-strip-wrap { padding-top: 2px; padding-bottom: 2px; }
+}
+/* 矮横屏头一回藏掉那句说明时的提示条（editor_ipad_bridge.ts shortLandscapeDetail）：横在照片上沿，
+   不压右栏、右下角的 LUT 提示和照片底部居中的 HDR 说明。 */
+.app[data-layout="phone-landscape"] .ftoast.nogpu-toast {
+  left: calc(var(--safe-left) + 12px);
+  right: calc(197px + var(--safe-right) + 12px);
+  top: calc(var(--safe-top) + 8px);
+  bottom: auto;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 16px;
+}
 
 /* 首屏在 iPad 版式限宽居中（手机保持不变） */
 .app[data-layout^="ipad"] .start {
