@@ -479,7 +479,8 @@ def render_stage(
     """预览和接口用的成片 JPEG。没有编辑的相机 JPG 在全尺寸时原样返回文件字节，其余是 `render_stage_rgb` 编码一次。
 
     `cache`：按 `_stage_key` 存进渲染服务的结果缓存，同一张图、同一份编辑、同一档参数再要时直接给字节（标注 `cache: hit`）。
-    同一个键还在算时不另算，等它算完拿同样的字节（标注 `cache: joined`）；等的请求都走了才取消。
+    同一个键还在算时不另算，等它算完拿同样的字节（标注 `cache: joined`）；等的请求都走了，再等 `JOIN_GRACE`（1 秒，
+    `render.cancel`）没人接上才取消，免得刷新页面时新请求晚到一点又从头算。
     出图被取消（`render.cancel`）时抛 `RenderCancelled`，不存。"""
     plan = _plan(render, lib, shot, edit, side, stage=stage, base=base)
     original = plan[0]
