@@ -1,6 +1,7 @@
 // 27 寸大屏单元测试（Node --experimental-strip-types，不碰真实 DOM）：
 // 1) layout.ts：大屏门槛 2000×1100、网格分列、缩略图盒子和配方卡长边；小版式一直是 360 / 192；
 // 2) queue.ts：BigThumbBudget 按字节封顶，超了回到 360，关掉的位图不再算；宽度到发给 Worker 时才定，排队的不占账。
+// 3) thumb_upsize.ts：相机 JPG 解不出图时改解 DNG。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -123,4 +124,56 @@ test('ThumbQueue: a 300-photo import fills the budget, not the queue reservation
   } finally {
     Object.assign(globalThis, saved);
   }
+});
+
+// 3) thumb_upsize.ts：相机 JPG 解不出图时改解 DNG（当初网格上画的就是 DNG 那张），不把这张照片整个放弃。
+const { decodeGrid, upsizeSource } = await import('../../mobile/src/app/thumb_upsize.ts');
+
+function fakeQueue(replies) {
+  const calls = [];
+  return {
+    calls,
+    run(file, role) {
+      calls.push(`${file.name}:${role}`);
+      return Promise.resolve(replies[file.name]);
+    },
+  };
+}
+
+test('upsize: a camera JPG with no image falls back to the DNG and is skipped next time', async () => {
+  const jpg = new File([new Uint8Array(4)], 'a.JPG');
+  const dng = new File([new Uint8Array(4)], 'a.DNG');
+  const big = { width: 470, height: 313 };
+  const queue = fakeQueue({ 'a.JPG': { kind: 'thumb', ok: true, bitmap: null }, 'a.DNG': { kind: 'thumb', ok: true, bitmap: big } });
+  const empty = new WeakSet();
+  const photo = { jpg, dng };
+  const first = await decodeGrid(queue, photo, empty);
+  assert.equal(first?.file, dng);
+  assert.equal(first?.reply.bitmap, big);
+  assert.deepEqual(queue.calls, ['a.JPG:jpg', 'a.DNG:dng']);
+  assert.equal(upsizeSource(photo, empty), dng);
+  const again = await decodeGrid(queue, photo, empty);
+  assert.equal(again?.file, dng);
+  assert.deepEqual(queue.calls, ['a.JPG:jpg', 'a.DNG:dng', 'a.DNG:dng']);
+});
+
+test('upsize: a decodable JPG never reads the DNG; nothing left to try returns null', async () => {
+  const jpg = new File([new Uint8Array(4)], 'b.JPG');
+  const dng = new File([new Uint8Array(4)], 'b.DNG');
+  const big = { width: 470, height: 313 };
+  const ok = fakeQueue({ 'b.JPG': { kind: 'thumb', ok: true, bitmap: big } });
+  const got = await decodeGrid(ok, { jpg, dng }, new WeakSet());
+  assert.equal(got?.file, jpg);
+  assert.deepEqual(ok.calls, ['b.JPG:jpg']);
+
+  const none = fakeQueue({ 'b.JPG': { kind: 'thumb', ok: true, bitmap: null }, 'b.DNG': { kind: 'thumb', ok: true, bitmap: null } });
+  const empty = new WeakSet();
+  assert.equal(await decodeGrid(none, { jpg, dng }, empty), null);
+  assert.equal(upsizeSource({ jpg, dng }, empty), null);
+  // 读失败（不是「没有图」）照常交回去，由调用方丢掉，不记成没有图。
+  const fail = fakeQueue({ 'c.JPG': { kind: 'thumb', ok: false, gone: false } });
+  const c = new File([new Uint8Array(4)], 'c.JPG');
+  const failed = await decodeGrid(fail, { jpg: c, dng: null }, empty);
+  assert.equal(failed?.reply.ok, false);
+  assert.equal(upsizeSource({ jpg: c, dng: null }, empty), c);
 });

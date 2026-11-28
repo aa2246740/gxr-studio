@@ -11,6 +11,7 @@ import type { AppApi, Photo } from './model';
 import { MorePanel } from './more_panel';
 import type { MoreSheetHooks } from './more_sheet';
 import type { RecipeView } from './recipe_view';
+import { showToast } from './toast';
 
 const HIST_ICON = 'M4 19V11M9 19V6M14 19V13M19 19V8M3 19h18';
 const WARN_ICON = 'M12 4l9 16H3zM12 10v4M12 17h.01';
@@ -21,17 +22,33 @@ export function isRawOnlyPreview(photo: Photo): boolean {
 }
 
 /** 说明条按照片换话：只有 RAW 的和舞台说同一句，其余照旧说「预览只显示相机 JPG」。 */
+/** 矮横屏（ipad.css 的 max-height: 340px）把说明那句藏起来；读屏照样念整段。 */
 export function syncNoGpuNotice(box: HTMLElement, rawOnly: boolean): void {
   const title = box.querySelector('.nogpu-title');
   const detail = box.querySelector('.nogpu-detail');
-  if (title) title.textContent = rawOnly ? NO_PREVIEW_TEXT : NO_GPU_TITLE;
-  if (detail) detail.textContent = rawOnly ? NO_GPU_RAW_DETAIL : NO_GPU_DETAIL;
+  const titleText = rawOnly ? NO_PREVIEW_TEXT : NO_GPU_TITLE;
+  const detailText = rawOnly ? NO_GPU_RAW_DETAIL : NO_GPU_DETAIL;
+  if (title) title.textContent = titleText;
+  if (detail) detail.textContent = detailText;
+  box.setAttribute('aria-label', `${titleText}。${detailText}`);
+}
+
+/** 和 ipad.css 里藏掉说明那句的条件一样。 */
+const SHORT_LANDSCAPE = '(max-height: 340px)';
+let shortDetailShown = false;
+
+/** 矮横屏头一回挂出说明条时，用提示条把藏掉的那句说一遍（导出照样套配方和 LUT）；每次打开页面只说一次。 */
+function shortLandscapeDetail(shell: HTMLElement, rawOnly: boolean): void {
+  if (shortDetailShown || typeof matchMedia !== 'function' || !matchMedia(SHORT_LANDSCAPE).matches) return;
+  shortDetailShown = true;
+  showToast(shell, rawOnly ? NO_GPU_RAW_DETAIL : NO_GPU_DETAIL, 5000, 'nogpu-toast');
 }
 
 /** 无 WebGPU 时的说明条（iPad 放直方图区，手机横屏放带子顶部；有 GPU 时不创建）。 */
 export function createNoGpuNotice(rawOnly = false): HTMLElement {
   const box = el('div', 'nogpu-notice');
   box.dataset.nogpuNotice = '1';
+  box.setAttribute('role', 'note');
   const mark = el('span', 'warn');
   mark.setAttribute('aria-hidden', 'true');
   mark.append(icon(WARN_ICON));
@@ -219,6 +236,12 @@ export function createEditorIpadBridge(opts: {
   const histArea = createIpadHistArea(opts.onToggleHist);
   const noGpuNotice = opts.hasGpu ? null : createNoGpuNotice(isRawOnlyPreview(opts.photo));
   if (!opts.hasGpu) histArea.root.dataset.nogpu = '1';
+  // 横屏里只是变矮（版式不变，apply 不会再来）：说明条挂着、刚变到 340 以下时也说一次。
+  const shortMq = noGpuNotice && typeof matchMedia === 'function' ? matchMedia(SHORT_LANDSCAPE) : null;
+  const onShort = (): void => {
+    if (noGpuNotice?.isConnected && watch.mode() === 'phone-landscape') shortLandscapeDetail(opts.shell, isRawOnlyPreview(opts.photo));
+  };
+  shortMq?.addEventListener('change', onShort);
   const morePanel = new MorePanel(opts.photo, opts.moreHooks);
   const dock = new IpadDock(opts.api, opts.photo.id, {
     onSubChange: opts.onSubChange,
@@ -245,6 +268,7 @@ export function createEditorIpadBridge(opts: {
         } else if (s.mode === 'phone-landscape' && s.band) {
           const body = s.band.querySelector(':scope > .band-body');
           if (body && noGpuNotice.parentElement !== body) body.prepend(noGpuNotice);
+          shortLandscapeDetail(opts.shell, isRawOnlyPreview(opts.photo));
         } else {
           noGpuNotice.remove();
         }
@@ -254,6 +278,7 @@ export function createEditorIpadBridge(opts: {
       dock.setActive(ipad);
     },
     destroy: () => {
+      shortMq?.removeEventListener('change', onShort);
       watch.destroy();
       dock.destroy();
       dock.el().remove();
