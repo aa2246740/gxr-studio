@@ -482,6 +482,17 @@
   .app[data-layout="phone-landscape"] .panel.lut > .mode-switch { height: 44px; }
   .app[data-layout="phone-landscape"] .panel.lut > .lut-strip-wrap { padding-top: 2px; padding-bottom: 2px; }
 }
+/* 矮横屏头一回藏掉那句说明时的提示条（editor_ipad_bridge.ts shortLandscapeDetail）：横在照片上沿，
+   不压右栏、右下角的 LUT 提示和照片底部居中的 HDR 说明。 */
+.app[data-layout="phone-landscape"] .ftoast.nogpu-toast {
+  left: calc(var(--safe-left) + 12px);
+  right: calc(197px + var(--safe-right) + 12px);
+  top: calc(var(--safe-top) + 8px);
+  bottom: auto;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 16px;
+}
 
 /* 首屏在 iPad 版式限宽居中（手机保持不变） */
 .app[data-layout^="ipad"] .start {

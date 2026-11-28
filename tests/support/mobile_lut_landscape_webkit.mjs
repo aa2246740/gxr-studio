@@ -56,6 +56,7 @@ const summary = {
   landscape: { empty: {}, three: {}, emptyNoNotice: {}, threeNoNotice: {} },
   err320: null,
   toast: {},
+  nogpuToast: null,
   baseline: { empty: {}, three: {} },
   shots: [],
 };
@@ -218,6 +219,8 @@ async function measureLutPanel(page) {
     const dock = rect(dockEl);
     const ipadMeta = rect(ipadMetaEl);
     const notice = rect(noticeEl);
+    const toastEl = document.querySelector('.ftoast.nogpu-toast');
+    const nogpuToast = rect(toastEl);
 
     const cards = [...(stripEl?.querySelectorAll('.rc') ?? [])].map((node) => {
       const box = rect(node);
@@ -261,6 +264,10 @@ async function measureLutPanel(page) {
       dock,
       ipadMeta,
       notice,
+      noticeLabel: noticeEl?.getAttribute('aria-label') ?? null,
+      noticeText: noticeEl ? [noticeEl.querySelector('.nogpu-title')?.textContent ?? '', noticeEl.querySelector('.nogpu-detail')?.textContent ?? ''] : null,
+      nogpuToast,
+      nogpuToastText: nogpuToast ? toastEl.textContent : '',
       sw,
       wrap,
       pin,
@@ -445,6 +452,29 @@ async function toastPass(page) {
     if (tag) await tag.evaluate((node) => node.remove());
   }
 }
+/** 无显卡说明条整段进 aria-label；矮横屏头一回的提示条把藏掉的那句说出来，不压卡片、卡名、切换键、工具栏、图钉列、LUT 提示和 HDR 说明。 */
+async function checkNoGpuText(page, label, m, vp, first) {
+  if (m.notice) {
+    const [title, detail] = m.noticeText;
+    check(m.noticeLabel === `${title}。${detail}` && m.noticeLabel.includes('导出仍会套用配'), `${label}: notice aria-label ${JSON.stringify(m.noticeLabel)}`);
+  }
+  if (first) {
+    summary.nogpuToast = { vp: vp.label, box: m.nogpuToast, text: m.nogpuToastText };
+    check(Boolean(m.nogpuToast) && m.nogpuToastText.includes('导出仍会套用配'), `${label}: no-GPU detail toast missing (${JSON.stringify(summary.nogpuToast)})`);
+  }
+  const t = m.nogpuToast;
+  if (!t) return;
+  const span = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+  const ov = (b) => (b ? span(b.x, b.right, t.x, t.right) * span(b.y, b.bottom, t.y, t.bottom) : 0);
+  const hdrNote = await page.evaluate(() => {
+    const b = document.querySelector('.editor .stage .hdr-screen-note')?.getBoundingClientRect();
+    return b && b.width > 0.5 ? { x: b.left, y: b.top, right: b.right, bottom: b.bottom } : null;
+  });
+  const boxes = { sw: m.sw, bar: m.bar, pin: m.pin, err: m.err, notice: m.notice, hdrNote, ...Object.fromEntries(m.cards.map((c, i) => [`card${i}`, c.box])) };
+  const covered = Object.entries(boxes).filter(([, box]) => ov(box) > 0.5).map(([key]) => key);
+  const onScreen = t.x >= -0.5 && t.y >= -0.5 && t.right <= m.vp.w + 0.5 && t.bottom <= m.vp.h + 0.5;
+  check(onScreen && covered.length === 0, `${label}: no-GPU detail toast off screen or covers ${covered.join(', ')} (${JSON.stringify(t)})`);
+}
 /** 横屏各视口过一遍；`noNotice` 时先藏掉无显卡说明条（有 WebGPU 的 Safari 没有这条，面板更高）。 */
 async function landscapePass(page, state, wantEmpty, noNotice) {
   const tag = noNotice ? await page.addStyleTag({ content: '.nogpu-notice { display: none !important; }' }) : null;
@@ -456,6 +486,7 @@ async function landscapePass(page, state, wantEmpty, noNotice) {
       const label = `${noNotice ? 'nonotice ' : ''}${state} ${vp.label}`;
       check(noNotice ? m.notice === null : Boolean(m.notice), `${label}: no-GPU notice ${noNotice ? 'still shown' : 'missing'}`);
       assertLandscape(`fix1 ${label}`, m, wantEmpty);
+      await checkNoGpuText(page, label, m, vp, !noNotice && state === 'empty' && vp.height <= 340);
       if (!noNotice && vp.label === '844x390') await saveCrop(page, `844x390-${state}`, 'landscape');
     }
   } finally {
@@ -473,6 +504,13 @@ const ctx = await browser.newContext({
   locale: 'zh-CN',
 });
 const page = await ctx.newPage();
+// 矮横屏的无显卡说明提示条：整次只能出一次（每次打开页面说一次）。
+await page.addInitScript(() => {
+  window.__nogpuToasts = 0;
+  new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.classList.contains('nogpu-toast')) window.__nogpuToasts += 1;
+  }).observe(document, { childList: true, subtree: true });
+});
 page.on('pageerror', (err) => pageErrors.push(redact(err.message)));
 
 try {
@@ -549,6 +587,12 @@ try {
   // Fix 1 (3 imported LUTs) on phone landscape, with and without the no-GPU notice
   await landscapePass(page, 'three', false, false);
   await landscapePass(page, 'three', false, true);
+
+  // 只有 RAW 的照片：说明条换成舞台那句，aria-label 一样是整段。
+  const rawLabel = await page.evaluate(async () => (await import('/src/app/editor_ipad_bridge.ts')).createNoGpuNotice(true).getAttribute('aria-label'));
+  check(rawLabel === '这张只有 RAW，现在预览不了。导出仍会套用配方', `raw-only notice aria-label ${JSON.stringify(rawLabel)}`);
+  const shown = await page.evaluate(() => window.__nogpuToasts);
+  check(shown === 1, `no-GPU detail toast shown ${shown} times, want once per page`);
 } catch (err) {
   failures.push(`threw: ${redact(err?.stack || err?.message || err)}`);
 } finally {
@@ -558,4 +602,4 @@ try {
 
 check(pageErrors.length === 0, `pageErrors: ${pageErrors.join(' | ')}`);
 process.stdout.write(`${JSON.stringify({ ok: failures.length === 0, failures, pageErrors, summary })}\n`);
-if (failures.length > 0) process.exit(1);
+if (failures.length > 0) process.exitCode = 1; // 不用 process.exit：管道里 60 KB 多的报告会被截断
