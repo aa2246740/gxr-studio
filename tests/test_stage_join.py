@@ -3,7 +3,8 @@
 真 uvicorn、真 TCP，出图换成一个可控的慢步骤（`finish.serve._stage_rgb`，带安全点和计数器），用合成假卡，不需要样本：
 - 两个同样的请求同时到：只算一次，两边字节一样（后到的标 `X-GXR-Cache: joined`）；
 - 先到的客户端断开、后到的还在等：接着算完，后到的拿到字节，进缓存；
-- 两个都断开：在安全点停下，不进缓存；
+- 最后一个客户端断开后 0.5 秒（宽限期 JOIN_GRACE 里）又来同样的请求：接上，只算一次；
+- 两个都断开：宽限期过后在安全点停下，不进缓存；
 - 不同的键各算各的；
 - 出图出错：两个请求都拿到同样的错误。
 """
@@ -220,6 +221,27 @@ def test_first_client_leaves_while_second_waits_render_continues(studio: Studio)
     assert studio.stage_entries() == 1
     again = Call(studio, 0.5).get()
     assert again[0] == 200 and again[1]["x-gxr-cache"] == "hit" and again[2] == data
+
+
+def test_request_arriving_within_grace_after_last_client_left_joins(studio: Studio) -> None:
+    """刷新页面：旧请求先断开，同样的新请求 0.5 秒后才到（在 JOIN_GRACE 里），接上那一次，不从头算。"""
+    a = Call(studio, 0.5)
+    _wait(lambda: studio.fake.started == 1, 10, "first render to start")
+    a.drop()
+    time.sleep(0.5)
+    b = Call(studio, 0.5)
+    _second_arrives(studio, 2)
+    studio.fake.release.set()
+    status, headers, data = b.get()
+    assert status == 200 and data[:2] == b"\xff\xd8"
+    assert studio.fake.started == 1, f"断开后 0.5 秒来的同样请求从头又算了一遍（算了 {studio.fake.started} 次）"
+    assert studio.fake.outcomes == ["done"]
+    assert headers["x-gxr-cache"] == "joined"
+    # 接上拿到的字节就是单独重新算出来的字节
+    studio.app.state.ctx.render._results.clear()
+    fresh = Call(studio, 0.5).get()
+    assert fresh[0] == 200 and fresh[1]["x-gxr-cache"] == "miss" and fresh[2] == data
+    assert studio.fake.started == 2
 
 
 def test_both_clients_leave_render_stops_and_is_not_cached(studio: Studio) -> None:

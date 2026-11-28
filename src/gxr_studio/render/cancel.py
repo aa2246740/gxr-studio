@@ -4,7 +4,8 @@
 取消的图不进缓存，也不会当成一张图返回。没有登记取消条件的调用（导出、缩略图、直接调用）里 `checkpoint()` 什么都不做。
 
 `Flights`：同一个成片键同时只算一次。键相同的请求在算的时候进来（例如算到一半刷新了页面），就等那一次算完拿它的字节，
-不再从头算一遍；所有等它的请求都走了才在安全点停下。算失败时每个等的请求都按同样的错误失败。
+不再从头算一遍；所有等它的请求都走了、再过 `JOIN_GRACE` 秒还没人来，才在安全点停下（刷新后的新请求要 0.25 秒左右才到）。
+算失败时每个等的请求都按同样的错误失败。
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from contextvars import ContextVar
 from typing import Any
 
 PROBE_EVERY = 0.2  # 秒：两次询问"客户端还在吗"之间至少隔这么久，条带循环里调用也几乎不花时间
+JOIN_GRACE = 1.0  # 秒：同一个键的出图没人等了以后再留这么久，等刷新后的同样请求接上；没人来才取消
 
 
 class RenderCancelled(Exception):
@@ -73,6 +75,7 @@ class _Flight:
         self.done = threading.Event()
         self.waiters = 1
         self.closed = False  # 已经停下或算完：新请求不再加入，自己从头算
+        self.empty_since: float | None = None  # 等的人数降到 0 的时刻；有人接上就清掉
         self.result: Any = None
         self.error: BaseException | None = None
 
@@ -91,7 +94,8 @@ def _clone(exc: BaseException) -> BaseException:
 class Flights:
     """按成片键登记在算的出图。`run(key, work)`：没有在算的就自己算（领头），有就等它，返回 (结果, 是否等了别人的)。
 
-    领头的请求用一张合起来的取消条件算：它自己的客户端走了只算少一个等的人；等的人数降到 0 才在下一个安全点停下。
+    领头的请求用一张合起来的取消条件算：它自己的客户端走了只算少一个等的人；等的人数降到 0 后再等 `JOIN_GRACE` 秒，
+    这段时间里同一个键的请求还能接上，没人来才在下一个安全点停下。宽限期里算完了的图照常进缓存。
     等的请求每 `PROBE_EVERY` 秒问一次自己的客户端，走了就退出（409，和今天一样），不影响别人。
     领头的线程在 finally 里一定会把结果或错误交出去，等的请求不会一直等下去。"""
 
@@ -104,6 +108,7 @@ class Flights:
             flight = self._flights.get(key)
             if flight is not None and not flight.closed:
                 flight.waiters += 1
+                flight.empty_since = None
             else:
                 flight = None
                 lead = self._flights[key] = _Flight()
@@ -114,6 +119,8 @@ class Flights:
     def _leave(self, flight: _Flight) -> None:
         with self._lock:
             flight.waiters -= 1
+            if flight.waiters <= 0 and flight.empty_since is None:
+                flight.empty_since = time.monotonic()
 
     def _wait(self, flight: _Flight) -> Any:
         ticket = _TICKET.get()
@@ -138,7 +145,10 @@ class Flights:
                 self._leave(flight)
             with self._lock:
                 if flight.waiters <= 0:
-                    flight.closed = True  # 在锁里定下来：之后进来的请求自己从头算
+                    if flight.empty_since is None:
+                        flight.empty_since = time.monotonic()
+                    if time.monotonic() - flight.empty_since >= JOIN_GRACE:
+                        flight.closed = True  # 在锁里定下来：之后进来的请求自己从头算
                 return flight.closed
 
         token = _TICKET.set(Ticket(nobody_waits) if outer is not None else None)
