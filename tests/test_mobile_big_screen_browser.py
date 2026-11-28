@@ -3,6 +3,7 @@
 网页窗口宽 >= 2000、高 >= 1100 才放大：2560×1440（2 倍屏）上网格每格 200–240、右边栏 440–480，角标和拉直尺的字比 10 px 大一点，
 网格缩略图和配方卡小图的位图不小于显示尺寸 × 设备像素比，什么都不溢出。1440×900 和 1280×800 和原来一模一样。
 1440×900 读好照片以后把窗口拉到 2560×1440：看得见的格子重解成大位图，也不小于显示尺寸 × 设备像素比。
+在编辑器里拉大、再回到一屏放得下（不用滚）的图库，格子也一样换成大位图。
 
 只用本地 card250 实拍照片和 g250 相机配方；报告里只有盒子、字号和位图尺寸，没有文件名、拍摄时间或 EXIF。
 `GXR_BIG_SCREEN_DIST` 可以指到别的构建（比如旧 head 的 dist），用来证明检查在旧代码上失败。
@@ -39,7 +40,7 @@ def check(ok: bool, label: str) -> None:
     assert ok, label
 
 
-def _run(tmp_path: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def _run(tmp_path: Path) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     _prereq()
     _need((DIST / "index.html").is_file(), "mobile/dist is missing; run make mobile-build")
     _raw250, _lib250, dat250, fx250 = _need_g185_or_g250(250)
@@ -71,9 +72,9 @@ def _run(tmp_path: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     dump = os.environ.get("GXR_BIG_SCREEN_REPORT", "")
     if dump:
         Path(dump).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    for row in [*rows, report["resize"]]:
+    for row in [*rows, report["resize"], report["editorResize"]]:
         assert "error" not in row, f"{row.get('size', 'resize')}: {row['error']}"
-    return rows, report["resize"]
+    return rows, report["resize"], report["editorResize"]
 
 
 def _sharp(items: list[dict[str, float]], dpr: float, what: str) -> None:
@@ -98,7 +99,7 @@ def _no_overflow(row: dict[str, Any]) -> None:
 
 
 def test_mobile_big_screen_layout(tmp_path: Path) -> None:
-    got, resize = _run(tmp_path)
+    got, resize, via_editor = _run(tmp_path)
     rows = {row["size"]: row for row in got}
     for row in rows.values():
         _no_overflow(row)
@@ -150,3 +151,13 @@ def test_mobile_big_screen_layout(tmp_path: Path) -> None:
     check(after["big"] is True and len(after["thumbs"]) >= 4, f"resize: big grid with thumbnails ({after['big']}, {len(after['thumbs'])})")
     check(resize["errors"] == [], f"resize: no page errors: {resize['errors']}")
     _sharp(after["thumbs"], resize["dpr"], "1440x900 -> 2560x1440 grid thumbnail")
+
+    # 编辑器开着时拉大，回到一屏放得下的图库：不滚动也要换成大位图。
+    before, after = via_editor["before"], via_editor["after"]
+    check(before["thumbs"] and all(t["cw"] == 360 for t in before["thumbs"]), f"editor resize: starts at 360 ({before['thumbs'][:2]})")
+    check(via_editor["fits"] is True, "editor resize: the library fits on one screen (no scroll to trigger a re-decode)")
+    check(
+        after["big"] is True and len(after["thumbs"]) >= 4, f"editor resize: big grid with thumbnails ({after['big']}, {len(after['thumbs'])})"
+    )
+    check(via_editor["errors"] == [], f"editor resize: no page errors: {via_editor['errors']}")
+    _sharp(after["thumbs"], via_editor["dpr"], "editor at 1440x900 -> 2560x1440 -> grid thumbnail")

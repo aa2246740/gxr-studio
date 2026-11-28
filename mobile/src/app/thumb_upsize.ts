@@ -97,6 +97,15 @@ export function watchThumbUpsize(queue: ThumbQueue, host: UpsizeHost): void {
   matchMedia(BIG_SCREEN_QUERY).addEventListener('change', (event) => {
     if (event.matches) later();
   });
+  // 编辑器开着时跨过大屏线，扫描什么也不做；回到网格（.app 的 data-screen 换成 grid）时补扫一次，一屏放得下、不用滚的图库也能变清楚。
+  if (typeof MutationObserver === 'function') {
+    new MutationObserver((records) => {
+      const back = records.some(
+        (r) => r.target instanceof HTMLElement && r.target.classList.contains('app') && r.oldValue !== 'grid' && r.target.dataset.screen === 'grid',
+      );
+      if (back && isBigScreen()) later();
+    }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['data-screen'], attributeOldValue: true });
+  }
   // 滚动事件不冒泡，在 document 上用捕获接网格滚动区的。
   document.addEventListener(
     'scroll',
