@@ -3,7 +3,8 @@
 // - held：内存上限停住的一批写「先下载这 N 张，剩下 M 张接着做」，点一次下 1 个 ZIP 并接着做；拆包「下载第 1/2 包」；
 //   WebKit 手机和 iPad（有触摸）照旧走共享面板，只有 held 那句换了。
 // - hdr：没对齐的 RAW+JPG（hdr_reason = not_aligned）在详情里有自己的一句。
-// - repick：文件读不了以后详情的按钮是「重新选这张」，打开选照片，选回来以后接着做成。
+// - repick：文件读不了以后详情的按钮是「重新选这张」，打开选照片，选回来以后接着做成，只重做一次。
+// - autorepick：从网格「更多 → 添加照片」把读不了的那张选回来，那一行自己重试一次、停在就绪条，不自动下载或分享（电脑、手机、iPad）。
 // 隐私：stdout 只有一行 JSON；文件名只写进 manifest.outDir 和报告（Python 只比字节，不打印）。
 
 import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -301,26 +302,98 @@ async function hdrReasons(browser) {
   await ctx.close();
 }
 
-/** 文件读不了：删掉那一对的副本再导出；详情的按钮是「重新选这张」，点了打开选照片，选回副本后接着做成。 */
-async function repick(browser) {
+/** 数每张照片交给导出 Worker 几次（在页面里按文件名对上 `stems`，只把次数带出来）。 */
+async function countRuns(page, stems) {
+  await page.evaluate((want) => {
+    const core = window.__devExport.core;
+    const counts = want.map(() => 0);
+    window.__runCounts = counts;
+    if (core.__countedRun) return;
+    const run = core.run.bind(core);
+    core.__countedRun = true;
+    core.run = (job) => {
+      const name = (job.dng ?? job.jpg)?.name ?? '';
+      const i = want.findIndex((stem) => name.startsWith(`${stem}.`));
+      if (i >= 0) window.__runCounts[i] += 1;
+      return run(job);
+    };
+  }, stems);
+}
+
+const runCounts = (page) => page.evaluate(() => [...window.__runCounts]);
+
+/** 删掉那一对的副本再导出 `stems`：等到就绪。「存储卡被拔出了」那个框（F3，别的单元在改）：有就先用读进来的。 */
+async function exportWithDeletedCopy(browser, label, options, inits, stems) {
   const files = [...manifest.files.filter((f) => !manifest.copyFrom.includes(f)), ...manifest.copyTo];
   for (const [i, src] of manifest.copyFrom.entries()) copyFileSync(src, manifest.copyTo[i]);
-  const { ctx, page } = await openPage(browser, 'repick', DESK, [], files, manifest.count);
+  const opened = await openPage(browser, label, options, inits, files, manifest.count);
+  for (const p of manifest.copyTo) rmSync(p);
+  await exportFromGrid(opened.page, stems, '小', '低', null, { hdr: false });
+  await waitPhase(opened.page, ['ready'], 900_000);
+  const keep = opened.page.getByRole('button', { name: '先用读进来的' });
+  if (await keep.count()) await keep.first().click();
+  return opened;
+}
+
+async function batchAfter(page) {
+  await page.waitForFunction(() => {
+    const b = window.__devExport.flow.current();
+    return b && b.phase !== 'running' && b.failures.size === 0;
+  }, null, { timeout: 300_000 }).catch(() => {});
+  return page.evaluate(() => {
+    const b = window.__devExport.flow.current();
+    return b ? { phase: b.phase, failures: b.failures.size, ok: b.okCount(), dock: document.querySelector('.pdock')?.dataset.phase ?? null } : null;
+  });
+}
+
+/**
+ * 网格「更多 → 添加照片」把读不了的那张选回来：那一行自己重试一次，另一张不重做，停在就绪条；没点就没有下载、没有分享。
+ * 电脑（下载）、手机和 iPad（共享面板）各一遍。电脑上最后点一次「下载」，确认就绪条上的成片照常交得出去。
+ */
+async function autoRepick(browser, label, options, inits) {
+  const stems = manifest.autoStems;
+  const { ctx, page, downloads } = await exportWithDeletedCopy(browser, label, options, inits, stems);
+  const step = { env: await envFacts(page) };
+  out.steps[label] = step;
+  step.failures = await page.evaluate(() => [...window.__devExport.flow.current().failures.values()].map((f) => f.kind));
+  for (const [i, src] of manifest.copyFrom.entries()) copyFileSync(src, manifest.copyTo[i]);
+  await countRuns(page, stems);
+  const shareBefore = await page.evaluate(() => window.__shareLog.calls.length);
+  const downloadsBefore = downloads.length;
+  await page.getByRole('button', { name: '更多', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser', { timeout: 10_000 }).catch(() => null);
+  await page.locator('.lrow', { hasText: '添加照片' }).click();
+  const fc = await chooser;
+  step.chooserOpened = fc !== null;
+  if (fc) await fc.setFiles(manifest.copyTo);
+  step.after = await batchAfter(page);
+  await page.waitForTimeout(QUIET_MS);
+  step.runs = await runCounts(page);
+  step.shares = (await page.evaluate(() => window.__shareLog.calls.length)) - shareBefore;
+  step.downloads = downloads.length - downloadsBefore;
+  if (label === 'desk') {
+    const ready = await readyButton(page);
+    step.readyLabel = ready.text;
+    const before = downloads.length;
+    await ready.btn.click();
+    step.tapNames = await takeDownloads(downloads, before, 'autorepick-');
+  }
+  await ctx.close();
+}
+
+/** 文件读不了：删掉那一对的副本再导出；详情的按钮是「重新选这张」，点了打开选照片，选回副本后接着做成。 */
+async function repick(browser) {
+  const { ctx, page } = await exportWithDeletedCopy(browser, 'repick', DESK, [], manifest.repickStems);
   const step = {};
   out.steps.repick = step;
-  for (const p of manifest.copyTo) rmSync(p);
-  await exportFromGrid(page, manifest.repickStems, '小', '低', null, { hdr: false });
-  await waitPhase(page, ['ready'], 900_000);
   step.failures = await page.evaluate(() => [...window.__devExport.flow.current().failures.values()].map((f) => f.kind));
-  // 「存储卡被拔出了」那个框（F3，别的单元在改）：有就先用读进来的。
-  const keep = page.getByRole('button', { name: '先用读进来的' });
-  if (await keep.count()) await keep.first().click();
   await page.locator('.pdock [data-act="toggle-details"]').click();
   await page.waitForSelector('.ms[data-state="export-details"]', { timeout: 10_000 });
   const acts = page.locator('.ms[data-state="export-details"] .es-fail-acts button');
   step.buttons = await acts.evaluateAll((bs) => bs.map((b) => b.textContent.trim()));
   await shot(page, 'chromium-repick-details');
   for (const [i, src] of manifest.copyFrom.entries()) copyFileSync(src, manifest.copyTo[i]);
+  await countRuns(page, manifest.repickStems);
   const first = acts.first();
   const chooser = page.waitForEvent('filechooser', { timeout: 10_000 }).catch(() => null);
   await first.click();
@@ -328,15 +401,10 @@ async function repick(browser) {
   step.chooserOpened = fc !== null;
   if (fc) {
     await fc.setFiles(manifest.copyTo);
-    await page.waitForFunction(() => {
-      const b = window.__devExport.flow.current();
-      return b && b.phase !== 'running' && b.failures.size === 0;
-    }, null, { timeout: 300_000 }).catch(() => {});
   }
-  step.after = await page.evaluate(() => {
-    const b = window.__devExport.flow.current();
-    return b ? { phase: b.phase, failures: b.failures.size, ok: b.okCount() } : null;
-  });
+  step.after = await batchAfter(page);
+  await page.waitForTimeout(QUIET_MS);
+  step.runs = await runCounts(page);
   await ctx.close();
 }
 
@@ -379,6 +447,11 @@ try {
       if (mode === 'held') await chromiumHeld(chromium);
       if (mode === 'hdr') await hdrReasons(chromium);
       if (mode === 'repick') await repick(chromium);
+      if (mode === 'autorepick') {
+        await autoRepick(chromium, 'desk', DESK, []);
+        await autoRepick(chromium, 'phone', { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }, []);
+        await autoRepick(chromium, 'ipad', { viewport: { width: 1032, height: 1376 }, deviceScaleFactor: 2, hasTouch: true, userAgent: IPAD_UA }, [ipadTouch]);
+      }
     } finally {
       await chromium.close();
     }

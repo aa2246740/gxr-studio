@@ -271,7 +271,7 @@ const modes = {
   },
 
   /**
-   * 点开照片在等编辑器分包时打开图库面板（Sol v2 r2 P3）。variant：help = 更多 → 读卡帮助；calib = 更多 → 校准数据；
+   * 点开照片在等编辑器分包时打开图库面板（Sol v2 r2 P3）。variant：help = 更多 → 读卡帮助；calib = 更多 → 校准与配方文件；
    * menu = 只打开「更多」再关掉。分包到了也不切到编辑器，面板（或图库）留在原处。
    */
   async 'open-then-sheet'(page, url, variant) {
@@ -283,7 +283,7 @@ const modes = {
     await page.locator('.gscroll .cell').first().click();
     await page.getByRole('button', { name: '更多', exact: true }).click();
     if (variant === 'help') await page.getByRole('button', { name: /怎么把卡插到/ }).click();
-    else if (variant === 'calib') await page.getByRole('button', { name: /校准数据/ }).click();
+    else if (variant === 'calib') await page.getByRole('button', { name: /校准与配方文件/ }).click();
     else await page.locator('.scrim').first().click({ position: { x: 20, y: 20 } });
     await nextFrames(page);
     const sheetBefore = variant === 'help' ? await page.getByRole('heading', { name: /怎么把卡插到/ }).count() : variant === 'calib' ? await page.locator('.ms').count() : 0;

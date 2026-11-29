@@ -5,7 +5,8 @@
   1 个 ZIP、14 个条目，和 Chromium 的逐字节相同。
 - held：「先下载这 N 张，剩下 M 张接着做」，点一次 1 个 ZIP 并接着做，最后一包是剩下的；拆包时「下载第 1/2 包」。
 - WebKit 手机和 iPad（有触摸）：一批仍走共享面板、不下载，只有 held 那句换了。
-- not_aligned 在详情里有自己的一句；文件读不了以后按钮是「重新选这张」，打开选照片，选回来接着做成。
+- not_aligned 在详情里有自己的一句；文件读不了以后按钮是「重新选这张」，打开选照片，选回来接着做成，只重做一次。
+- 读不了的那张从网格「更多 → 添加照片」选回来：那一行自己重试一次、停在就绪条，电脑、手机、iPad 都不自动下载或分享。
 
 只用本地 card250 实拍照片（加 3 张街拍 JPG 凑 14 张）和 g250 相机配方/校准；报告里没有文件名、拍摄时间或 EXIF。
 """
@@ -239,3 +240,31 @@ def test_mobile_desktop_repick_after_read_failure(tmp_path: Path) -> None:
     check("重试这张" not in st["buttons"], "details: no retry of the dead file")
     check(st["chooserOpened"] is True, "重新选这张 opens the photo chooser")
     check(st["after"] is not None and st["after"]["failures"] == 0, "after picking the file again the photo exports")
+    check(st["runs"] == [0, 1, 0], f"重新选这张 retries the re-picked photo once and nothing else (runs {st['runs']})")
+
+
+def test_mobile_repick_from_grid_retries_by_itself(tmp_path: Path) -> None:
+    """F11 后续：读不了的那张从网格「更多 → 添加照片」选回来，那一行自己重试一次，停在就绪条；电脑、手机、iPad 都不自动交出去。"""
+    pair = _card250_pair(3)
+    copy_dir = tmp_path / "moved"
+    copy_dir.mkdir()
+    extra = {
+        "copyFrom": [str(p) for p in pair],
+        "copyTo": [str(copy_dir / p.name) for p in pair],
+        "autoStems": [_card250_pair(1)[0].stem, pair[0].stem],
+    }
+    steps, out_dir = _run(tmp_path, "autorepick", extra)
+    for label in ("desk", "phone", "ipad"):
+        st = steps[label]
+        check(st["failures"] == ["read"], f"{label}: the deleted copy fails as unreadable")
+        check(st["chooserOpened"] is True, f"{label}: 更多 → 添加照片 opens the photo chooser")
+        after = st["after"]
+        check(after is not None and after["failures"] == 0, f"{label}: the read row retried by itself ({after})")
+        check(after is not None and after["phase"] == "ready" and after["dock"] == "ready", f"{label}: the batch ends ready on the bar")
+        check(after is not None and after["ok"] == 2, f"{label}: both photos wait on the ready bar")
+        check(st["runs"] == [0, 1], f"{label}: one new export for the re-picked photo, none for the other (runs {st['runs']})")
+        check(st["shares"] == 0 and st["downloads"] == 0, f"{label}: no share or download without a tap")
+    check(steps["phone"]["env"]["fine"] is False and steps["ipad"]["env"]["touch"] > 0, "phone and iPad are not computers")
+    desk = steps["desk"]
+    check(desk["readyLabel"] == "下载（2 张，ZIP）", f"desk: the bar offers the usual download ({desk['readyLabel']!r})")
+    _one_zip(out_dir, {"names": desk["tapNames"]}, "autorepick-", 2, "desk tap")

@@ -142,6 +142,7 @@ def test_mobile_desktop_copy_computer_has_no_phone_words(tmp_path: Path, monkeyp
     check("在支持 HDR 的屏幕上看" in screens["exportOptions"]["text"], "computer: HDR line")
     off_text = screens["offImage"]["text"]
     check("改回 GXROFF.JPG" in off_text and off_text.count("拷到存储卡最外层") == 1, "computer: off-image note, copy step said once")
+    check(screens.get("offImageGo") == "下载", f"computer: off-image button says 下载 (F4): {screens.get('offImageGo')!r}")
     check("标志只保存在这台电脑上" in screens["logo"]["text"], "computer: logo footnote")
     glyphs = screens["exportOptions"]["glyphs"]
     check(any(g["text"] == "下载" for g in glyphs), f"computer: export options has a 下载 button: {glyphs}")
@@ -165,3 +166,5 @@ def test_mobile_desktop_copy_phone_and_ipad_unchanged(tmp_path: Path, monkeypatc
     for label in ("phone", "ipad"):
         for name in COMPARED:
             check(got[label][name] == want[label][name], f"{label}: {name} text and attributes equal the 3b5b535d strings")
+        go = report["runs"][label]["screens"].get("offImageGo")
+        check(go == "导出", f"{label}: off-image button still says 导出: {go!r}")

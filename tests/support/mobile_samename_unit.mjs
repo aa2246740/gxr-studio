@@ -72,6 +72,7 @@ function host() {
   let session = 1;
   let settled = [];
   let wake = null;
+  const repicks = [];
   const h = {
     photos,
     busy: (photo) => busy.has(photo.id),
@@ -81,12 +82,14 @@ function host() {
       settled.push(kept);
       wake?.();
     },
+    repicked: (list) => repicks.push(list.map((photo) => photo.id)),
   };
   const intake = new Intake(h);
   return {
     photos,
     busy,
     reads,
+    repicks,
     intake,
     settled: () => settled,
     clear: () => {
@@ -492,4 +495,83 @@ test('export failures and fallback names say 「名字 (2)」 for the kept copy 
   assert.equal(batch.failures.get('r0001').stem, 'R0001');
   assert.equal(batch.failures.get('r0001~x').stem, 'R0001 (2)');
   assert.deepEqual(batch.staged.map((s) => s.file.name), ['R0001 (2)_gxr.jpg']);
+});
+
+/** 选的时候读得到、后来被删了（卡拔了、文件挪走了）的文件：`kill()` 以后 slice 出来的东西 arrayBuffer 会失败。 */
+function dyingFile(name, bytes) {
+  const out = new File([bytes], name);
+  const slice = out.slice.bind(out);
+  let dead = false;
+  out.slice = (a, b) => (dead ? { arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) } : slice(a, b));
+  return { file: out, kill: () => { dead = true; } };
+}
+
+const flush = async () => {
+  for (let i = 0; i < 20; i += 1) await new Promise((done) => setTimeout(done, 0));
+};
+
+test('re-picking the same file after it became unreadable reports one re-pick; a different same-name file or a new name does not (F11)', async () => {
+  const t = host();
+  const bytes = jpeg(T1, 300_000, 3);
+  const dying = dyingFile('R0001.JPG', bytes);
+  t.intake.take([dying.file, file('R0002.JPG', jpeg(T2, 10, 4))]);
+  await flush(); // 选的时候就记下了指纹
+  const photo = t.photos.get('r0001');
+  ready(photo);
+  dying.kill();
+  photo.status = 'bad'; // 导出时读不了：M1 标成读不了
+  assert.deepEqual(t.repicks, [], 'a first pick is not a re-pick');
+  // 同名、字节不一样的另一张：坏掉的那张照 #191 被替换，但它不是重新选回来的那一张。
+  const other = file('R0001.JPG', jpeg(T2, 300_000, 9));
+  t.intake.take([other]);
+  await flush();
+  assert.equal(photo.jpg, other, 'the broken photo is replaced as before');
+  assert.deepEqual(t.repicks, [], 'a different photo with the same name is not a re-pick');
+  // 换个办法再来：同一份字节（修改时间不同）选回来。原来那份是读不了的旧文件，指纹在选的时候就记下了。
+  const t2 = host();
+  const dying2 = dyingFile('R0001.JPG', bytes);
+  t2.intake.take([dying2.file]);
+  await flush();
+  const p2 = t2.photos.get('r0001');
+  ready(p2);
+  dying2.kill();
+  p2.status = 'bad';
+  t2.intake.take([file('R0001.JPG', bytes, { mtime: 42 }), file('R0003.JPG', jpeg(T2, 10, 5))]);
+  await flush();
+  assert.equal(p2.version, 2);
+  assert.deepEqual(t2.repicks, [['r0001']], 'one report for the pick, only the re-picked photo');
+  // 一张好好的照片又选了一次同一份（等比对的那条路）：也报一次，导出那边只看读不了的那几行。
+  ready(p2);
+  t2.intake.take([file('R0001.JPG', bytes)]);
+  await t2.idle();
+  await flush();
+  assert.deepEqual(t2.repicks, [['r0001'], ['r0001']]);
+});
+
+test('a re-pick is not reported after the photo is removed, replaced again, or the session cleared', async () => {
+  const bytes = jpeg(T1, 300_000, 6);
+  const setup = async () => {
+    const t = host();
+    const dying = dyingFile('R0001.JPG', bytes);
+    t.intake.take([dying.file]);
+    await flush();
+    const photo = t.photos.get('r0001');
+    ready(photo);
+    dying.kill();
+    photo.status = 'bad';
+    t.intake.take([file('R0001.JPG', bytes)]);
+    return { t, photo };
+  };
+  const removed = await setup();
+  removed.t.photos.delete('r0001');
+  await flush();
+  assert.deepEqual(removed.t.repicks, [], 'removed while the prints were compared');
+  const bumped = await setup();
+  bumped.photo.version += 1;
+  await flush();
+  assert.deepEqual(bumped.t.repicks, [], 'replaced again while the prints were compared');
+  const cleared = await setup();
+  cleared.t.clear();
+  await flush();
+  assert.deepEqual(cleared.t.repicks, [], 'cleared');
 });

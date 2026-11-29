@@ -94,6 +94,12 @@ export function calibDetail(api: AppApi): string {
   return book.loadingDefault ? '正在加载默认校准…' : '未校准';
 }
 
+/** 网格「更多」里「校准与配方文件」那一行的第二行小字：相机配方文件记没记住，和表里的标签同一句（P3-5）。 */
+export function camFilesRowState(api: AppApi): string {
+  const dat = api.book().dat;
+  return `相机配方文件${dat ? camFilesRememberedLabel(dat.generation) : '未记住'}`;
+}
+
 export function calibCard(api: AppApi): HTMLElement {
   const book = api.book();
   const card = el('div', 'card calib');

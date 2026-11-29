@@ -91,6 +91,14 @@ export function describeCamFilesMismatch(
   return null;
 }
 
+/** 照片拍摄标签和记住的相机配方文件不匹配时，编辑器配方状态瓷砖上的字；点它打开「相机配方文件不匹配」表。 */
+export const CAMFILES_MISMATCH_TILE = '配方文件不匹配';
+
+/** 不匹配时照片上沿那条不挡操作的小提示（每份文件每次会话一次），点名状态瓷砖。 */
+export function camFilesMismatchHint(hasJpg: boolean): string {
+  return `这张照片的配方库和当前记住的相机配方文件不一致，先只显示${hasJpg ? '中性转换或相机 JPG' : '中性转换'}，不会套用错误配方。点「${CAMFILES_MISMATCH_TILE}」可以换文件。`;
+}
+
 export function camFilesMismatchMessage(generation: number | null, hasJpg: boolean): string {
   const cur = typeof generation === 'number' ? `（已记住第 ${generation} 代）` : '';
   const fallback = hasJpg ? '中性转换或相机 JPG' : '中性转换';

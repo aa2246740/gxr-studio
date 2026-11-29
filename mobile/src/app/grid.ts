@@ -1,6 +1,6 @@
 import { formatDay, groupByGap, groupCount, layoutRows, visibleRange, type GapMinutes, type TimeGroup, type VRow } from '../lib/group';
 import { cardHelpTitle } from '../lib/device';
-import { calibDetail } from './calib_ui';
+import { calibDetail, camFilesRowState } from './calib_ui';
 import { FOLDER_PICK_LABEL, FOLDER_PICK_NOTE, pickFolder } from './file_drop';
 import { NOTHING_COPIED, ONLY_SOURCE } from '../lib/paste_text';
 import { button, el, icon } from './dom';
@@ -748,16 +748,16 @@ export class GridView {
     }
     sortCard.append(sortSeg);
     sheet.append(el('div', 'grab'), row, sortCard, card);
-    const rows: Array<[string, string, () => void]> = [
+    const rows: Array<[string, string, () => void, string?]> = [
       ['添加照片', '再从存储卡里选几张', () => this.api.addPhotos()],
       ...(isComputer() ? [[FOLDER_PICK_LABEL, FOLDER_PICK_NOTE, pickFolder] as [string, string, () => void]] : []), // 只在电脑上
-      ['校准数据', calibDetail(this.api), () => this.api.showCalib()],
+      ['校准与配方文件', calibDetail(this.api), () => this.api.showCalib(), camFilesRowState(this.api)],
       [cardHelpTitle(), this.api.hasDat() ? '相机配方文件已选上' : '需要配方时再选 GXRCE.DAT 和 GXRFX.BIN', () => this.api.showHelp()],
     ];
-    for (const [title, detail, run] of rows) {
+    for (const [title, detail, run, extra] of rows) {
       const line = button('lrow', '');
       const text = el('div');
-      text.append(el('b', '', title), el('small', '', detail));
+      text.append(el('b', '', title), el('small', '', detail), ...(extra ? [el('span', 'lrow-sub', extra)] : []));
       line.append(text);
       line.addEventListener('click', () => {
         this.closeSheet();

@@ -338,16 +338,15 @@ async function runWrongGen(page) {
     { timeout: 120_000 },
   );
   await openPhoto(page, manifest.file1);
-  // 库不匹配时主动弹出一次提示，收起后再核对状态瓷砖与详情面板。
-  const mismatchLater = page.locator('.ask-sheet[data-state="camfiles-mismatch"] [data-act="mismatch-later"]');
-  await mismatchLater.waitFor({ state: 'visible', timeout: 10_000 }).catch(() => undefined);
-  if (await mismatchLater.isVisible().catch(() => false)) await mismatchLater.click();
+  // 库不匹配时表不再自己弹出（L13），直接核对状态瓷砖与详情面板。
   await page.locator('.editor .toolbar [data-tool="recipe"]').click();
   await page.waitForSelector('.editor .recipe-head .rname');
   await page.waitForTimeout(400);
   const heading = (await page.locator('.editor .recipe-head .rname').textContent())?.trim() ?? '';
   const errorCode = await page.locator('.editor .panel.recipe [data-camera-recipe-error]').getAttribute('data-camera-recipe-error').catch(() => null);
   await page.locator('.editor .panel.recipe [data-camera-recipe-error]').click();
+  // L13：不匹配时瓷砖打开「相机配方文件不匹配」表，原来的「配方状态」详情在表里再点一下。
+  await page.locator('.ask-sheet[data-state="camfiles-mismatch"] [data-act="mismatch-status"]').click();
   await page.waitForSelector('.recipe-info-sheet');
   const panelText = (await page.locator('.recipe-info-sheet').innerText()).trim();
   const errorText = (await page.locator('.recipe-info-sheet [data-camera-recipe-error] .tx').textContent().catch(() => ''))?.trim() ?? '';
