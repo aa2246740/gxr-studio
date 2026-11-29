@@ -266,7 +266,8 @@ export function openOffImageSheet(host: HTMLElement, api: AppApi, photo: Photo):
   const fallbackRow = el('div', 'oi-fallback');
   fallbackRow.hidden = true;
 
-  const exportBtn = button('btn primary lg block oi-go', '导出');
+  // 电脑上点了就是下载（和别处的「下载」按钮一样）；手机、iPad 走系统共享，照旧叫「导出」。
+  const exportBtn = button('btn primary lg block oi-go', isComputer() ? '下载' : '导出');
   exportBtn.dataset.act = 'off-image-export';
   exportBtn.disabled = true;
 
