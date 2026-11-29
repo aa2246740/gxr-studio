@@ -56,7 +56,6 @@ export class ExportDetailsSheet {
   private onKey: ((ev: KeyboardEvent) => void) | null = null;
   private onCloseCb: ((restoreFocus: boolean) => void) | null = null;
   private returnFocus: HTMLElement | null = null;
-  private repickOff: (() => void) | null = null;
 
   constructor(private readonly shell: HTMLElement) {}
 
@@ -185,14 +184,14 @@ export class ExportDetailsSheet {
         list.append(el('li', '', `${prefix}：${f.message}`));
       }
       const acts = el('div', 'es-fail-acts');
-      // 文件读不了：旧的 File 句柄已经失效，重试只会再失败一次。按钮改成「重新选这张」，打开选照片，选好以后接着重试（F11）。
+      // 文件读不了：旧的 File 句柄已经失效，重试只会再失败一次。按钮改成「重新选这张」，打开选照片；选回来以后自动重试（F11）。
       // 已经重新选过的那张照常「重试」。
       const reads = failures.filter((f) => f.kind === 'read' && !data.replaced?.(f.id)).length;
       const others = failures.length - reads;
       if (reads) {
         const repick = button('fbtn fill-ctl', reads === 1 ? '重新选这张' : `重新选这 ${reads} 张`);
         repick.dataset.act = 'repick';
-        repick.addEventListener('click', () => this.repick(data.onRetry));
+        repick.addEventListener('click', () => this.repick());
         acts.append(repick);
       }
       if (others) {
@@ -289,26 +288,11 @@ export class ExportDetailsSheet {
   }
 
   /**
-   * 打开选照片（同一个选择框，在这次点击里同步打开）。选好了：启动器先按新文件换掉旧句柄（同步，监听器先注册），
-   * 下一轮再重试，用的就是新的 File。取消了就什么都不做。不跟着这张表收起：选完照片网格会重画，表可能已经关了。
+   * 打开选照片（同一个选择框，在这次点击里同步打开）。这里不重试：选回来的是同一份（指纹一样）、换掉了这张照片的旧句柄时，
+   * 导出那边自己重试这一行（ExportFlow.repicked，和从网格「添加照片」、拖进来选回来一样），所以只做一次。取消了就什么都不做。
    */
-  private repick(onRetry: () => void): void {
-    const picker = this.shell.querySelector<HTMLInputElement>('input.filepick:not(.calibpick)');
-    if (!picker) return;
-    this.repickOff?.();
-    const off = (): void => {
-      picker.removeEventListener('change', onChange);
-      picker.removeEventListener('cancel', off);
-      if (this.repickOff === off) this.repickOff = null;
-    };
-    const onChange = (): void => {
-      off();
-      setTimeout(onRetry, 0);
-    };
-    picker.addEventListener('change', onChange);
-    picker.addEventListener('cancel', off);
-    this.repickOff = off;
-    picker.click();
+  private repick(): void {
+    this.shell.querySelector<HTMLInputElement>('input.filepick:not(.calibpick)')?.click();
   }
 
   private requestClose(restoreFocus = true): void {

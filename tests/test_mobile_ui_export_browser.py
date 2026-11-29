@@ -408,7 +408,8 @@ def test_mobile_ui_export_flows(tmp_path: Path) -> None:
     read = steps["readFail"]
     check(len(read["failed"]["failures"]) == 1 and read["failed"]["failures"][0]["kind"] == "read", "deleted file fails with read")
     check("存储卡上的文件读不了" in (read["failed"]["dock"] or ""), "06f read line")
-    check(read["retried"]["staged"] == 2 and read["retried"]["failures"] == [], "re-pick and retry succeeds")
+    check(read["retried"]["staged"] == 2 and read["retried"]["failures"] == [], "re-picking the same file retries by itself and succeeds")
+    check(read["retried"]["autoShared"] == 0, "the automatic retry waits for a tap before sharing")
     check(sorted(read["names"]) == sorted([f"{pairs[0][1].stem}_gxr.jpg", f"{victim.stem}_gxr.jpg"]), "retried files shared")
 
     bare = steps["noShare"]

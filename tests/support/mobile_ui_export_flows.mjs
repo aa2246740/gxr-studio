@@ -142,7 +142,7 @@ export async function flows({ newPage, manifest, out }) {
   out.steps.scroll = scroll;
   out.steps.clear = { wiped, later: await flowOf(page), sharedBefore: before };
 
-  // 5. 轮到之前文件被删：06f 写读不了那一句；重新选这张、点「重试这张」就做好。
+  // 5. 轮到之前文件被删：06f 写读不了那一句；把同一份文件选回来，那一行自己重试、做好，停在就绪条，点了才分享。
   await pickAll(page, { count: 2 }, [manifest.first, manifest.victim]);
   rmSync(manifest.victim, { force: true });
   await exportFromGrid(page, [manifest.firstStem, manifest.victimStem]);
@@ -152,14 +152,16 @@ export async function flows({ newPage, manifest, out }) {
   const failed = await flowOf(page);
   await page.locator('.export-sheet [data-act="close-details"]').click();
   copyFileSync(manifest.victimSource, manifest.victim);
+  const calls = await page.evaluate(() => window.__shareLog.calls.length);
   await page.locator('input.filepick:not(.calibpick)').setInputFiles([manifest.victim]);
-  await page.waitForTimeout(500);
+  await page.waitForFunction(() => {
+    const b = window.__devExport.flow.current();
+    return b && b.phase === 'ready' && b.failures.size === 0;
+  }, null, { timeout: 300_000 });
   await closeCardDialog(page);
-  await page.locator('.pdock [data-act="toggle-details"]').click();
-  await page.locator('.export-sheet [data-act="retry"]').click();
   await waitPhase(page, ['ready'], 300_000);
   const retried = await flowOf(page);
-  const calls = await page.evaluate(() => window.__shareLog.calls.length);
+  retried.autoShared = (await page.evaluate(() => window.__shareLog.calls.length)) - calls;
   await shareAll(page);
   const names = (await sharedFiles(page, manifest.outDir, 'retry-', calls)).flatMap((c) => c.files.map((f) => f.name));
   out.steps.readFail = { failed, retried, names };

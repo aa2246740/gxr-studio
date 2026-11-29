@@ -278,9 +278,16 @@ export interface IntakeHost {
   read(photo: Photo, session: number): void;
   /** 等过比对的这一次都落定了；`kept` 张同名照片另外留下了。 */
   settled(kept: number): void;
+  /**
+   * 这一次选择把这几张原有照片的文件换成了同一份（指纹一样，见 `relation`）：重新选回来了。新建的、另外留下的、
+   * 同名却不是同一份的都不算。一次选择最多调一次，在都落定、指纹比完以后。
+   */
+  repicked?(photos: readonly Photo[]): void;
 }
 
 type Files = { dng: File | null; jpg: File | null };
+/** 这次选择换掉文件的一张原有照片：换之前的文件、这次选进来的文件和换完以后的版本。 */
+type Swap = { old: Files; now: Files; version: number };
 type Prints = { dng: string | null; jpg: string | null };
 type Side = { files: Files; prints: Prints; readable: boolean };
 
@@ -338,6 +345,8 @@ export class Intake {
   private waitCount = 0;
   /** 还有比对没做完的文件名（小写）：后来同名的也排到后面，不抢先落下。 */
   private readonly stems = new Map<string, number>();
+  /** 每次选择（按它的 `touched`）换掉了文件的原有照片。 */
+  private readonly swaps = new WeakMap<Set<Photo>, Map<Photo, Swap>>();
 
   constructor(host: IntakeHost) {
     this.host = host;
@@ -371,7 +380,7 @@ export class Intake {
     }
     for (const bucket of buckets) keys.push(bucket.stem.toLowerCase());
     const count = later.length + buckets.reduce((sum, bucket) => sum + Math.max(bucket.dngs.length, bucket.jpgs.length), 0);
-    if (!count) return;
+    if (!count) return this.report(touched, session);
     for (const key of keys) this.stems.set(key, (this.stems.get(key) ?? 0) + 1);
     this.waitCount += count;
     const run = this.tail.then(() => this.settle(later, buckets, touched, session, keys, count));
@@ -420,8 +429,24 @@ export class Intake {
           else this.stems.delete(key);
         }
         this.host.settled(kept);
+        this.report(touched, session);
       }
     }
+  }
+
+  /** 这次选择换掉了文件的原有照片里，选进来的和原来的是同一份（指纹比过）、比完以后还在、没再换过的那几张，交给 host。 */
+  private report(touched: Set<Photo>, session: number): void {
+    const swaps = this.swaps.get(touched);
+    this.swaps.delete(touched);
+    if (!swaps?.size || !this.host.repicked) return;
+    const rows = [...swaps];
+    const same = (swap: Swap) => Promise.all([printsOf(swap.old), printsOf(swap.now)]).then(([a, b]) =>
+      relation({ files: swap.old, prints: a, readable: false }, { files: swap.now, prints: b, readable: true }) === 'same');
+    void Promise.all(rows.map(([, swap]) => same(swap))).then((hits) => {
+      if (this.host.session() !== session) return;
+      const photos = rows.filter(([photo, swap], i) => hits[i] && this.still(photo) && photo.version === swap.version).map(([photo]) => photo);
+      if (photos.length) this.host.repicked?.(photos);
+    }).catch(() => undefined);
   }
 
   private release(session: number, n: number): void {
@@ -444,11 +469,20 @@ export class Intake {
   }
 
   private place(photo: Photo, item: Arrival, touched: Set<Photo>, session: number): void {
+    const old = { dng: photo.dng, jpg: photo.jpg };
     takeFiles(photo, item);
     touched.add(photo);
+    if (old.dng || old.jpg) {
+      // 原有照片换了文件：记下换之前的和这次选进来的，都落定以后比指纹，看是不是重新选回了同一份（导出那边据此重试读不了的那几行）。
+      let swaps = this.swaps.get(touched);
+      if (!swaps) this.swaps.set(touched, (swaps = new Map()));
+      const prev = swaps.get(photo);
+      const now = { dng: item.dng ?? prev?.now.dng ?? null, jpg: item.jpg ?? prev?.now.jpg ?? null };
+      swaps.set(photo, { old: prev?.old ?? old, now, version: photo.version });
+    }
     this.host.read(photo, session);
-    // 有同名的另一份：趁文件还读得到先记下指纹，卡拔了再选回来时也能认出哪个文件是哪一份（printOf 不会失败）。
-    if (this.named(item.stem.toLowerCase()).length > 1) for (const file of [photo.dng, photo.jpg]) if (file) void printOf(file);
+    // 趁文件还读得到先记下指纹：卡拔了、文件挪走了再选回来时，也能认出哪个文件是哪一份（同名的两份、读不了以后重新选回来；printOf 不会失败）。
+    for (const file of [photo.dng, photo.jpg]) if (file) void printOf(file);
   }
 
   /** 新建一张。没有同名的第一份还用文件名小写当 id；另外留下的那份编号取最小的空号，id 带上新文件的指纹。 */
