@@ -652,15 +652,18 @@ export class ExportFlow {
     }
   }
 
-  private retry(batch: ExportBatch | null): void {
+  /** 读不了失败以后这几张照片又选进来了（换了 File）：只重做它们那几行，走手点「重试」的同一条路，做好停在就绪条等点。 */
+  repicked(photoIds: readonly string[]): void { const rows = this.batch?.repickRows(photoIds) ?? []; if (rows.length) this.retry(this.batch, rows); }
+
+  private retry(batch: ExportBatch | null, rows?: readonly string[]): void {
     this.detailsOpen = false;
     this.chunks = [];
     this.chunk = 0;
     this.chunkEntryCount = 0;
-    const carriedJobs = this.queue.takeCarriedRetryJobs((p) => this.app.photo(p.id) ?? p);
+    const carriedJobs = rows ? [] : this.queue.takeCarriedRetryJobs((p) => this.app.photo(p.id) ?? p);
     if (batch && batch.phase !== 'closed' && batch.failures.size > 0) {
       for (const job of carriedJobs) this.queue.pendingQueue.push(job);
-      batch.retry();
+      batch.retry(rows);
       return;
     }
     const first = carriedJobs.shift();

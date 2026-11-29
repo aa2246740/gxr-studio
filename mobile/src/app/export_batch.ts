@@ -248,12 +248,30 @@ export class ExportBatch {
   }
 
   /**
+   * 选照片时换掉了 `photoIds` 的文件以后：这一批里因为文件读不了失败、还没清除、照片（或半格第 1 格的来源）确实换了文件的那几行。
+   * 别的失败、清除了的、已经在重做的、去掉了的照片都不算。
+   */
+  repickRows(photoIds: readonly string[]): string[] {
+    if (this.phase === 'closed' || this.host.session() !== this.session) return [];
+    const want = new Set(photoIds);
+    const rows: string[] = [];
+    for (const f of this.failures.values()) {
+      const item = this.item(f.id);
+      if (f.kind !== 'read' || !item) continue;
+      if (!want.has(batchPhotoId(item)) && !(item.sourcePhotoId && want.has(item.sourcePhotoId))) continue;
+      if (this.fileReplaced(item.id)) rows.push(item.id);
+    }
+    return rows;
+  }
+
+  /**
    * 「重试这张 / 这 N 张」：只重做失败的，用同一份请求；重新选过的照片用新的 File。失败的照片按网格顺序并进还没做的
    * 队列（不覆盖它）。停在上限时不马上开始：先交出现在的文件，点「好」以后连同剩下的一起接着做（Sol r1 P2-02）。
+   * `rows`：只重做这几行（重新选了照片以后自动重试）；这一批还在做时排到队尾。
    */
-  retry(): void {
-    if (this.phase === 'running' || this.phase === 'closed') return;
-    const failed = [...this.failures.keys()];
+  retry(rows?: readonly string[]): void {
+    if (this.phase === 'closed' || (this.phase === 'running' && !rows)) return;
+    const failed = rows ? rows.filter((id) => this.failures.has(id)) : [...this.failures.keys()];
     if (!failed.length) return;
     for (const id of failed) {
       const item = this.item(id);
@@ -272,6 +290,12 @@ export class ExportBatch {
       }
       this.failures.delete(id);
       this.states.set(id, 'wait');
+    }
+    if (this.phase === 'running') {
+      // 还在做：排到队尾，不重排（队首可能正在估峰值，drain 等它回来就 shift 掉它）。
+      for (const id of failed) if (!this.queue.includes(id)) this.queue.push(id);
+      this.host.changed();
+      return;
     }
     const order = (id: string) => this.items.findIndex((it) => it.id === id);
     this.queue = [...new Set([...this.queue, ...failed])].sort((a, b) => order(a) - order(b));

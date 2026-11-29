@@ -278,6 +278,8 @@ export interface IntakeHost {
   read(photo: Photo, session: number): void;
   /** 等过比对的这一次都落定了；`kept` 张同名照片另外留下了。 */
   settled(kept: number): void;
+  /** 这一次选择换掉了这几张原有照片的文件（同一份，或替换坏掉的那张；新建的、另外留下的不算）。一次选择最多调一次，在都落定以后。 */
+  replaced?(photos: readonly Photo[]): void;
 }
 
 type Files = { dng: File | null; jpg: File | null };
@@ -356,6 +358,7 @@ export class Intake {
       this.stems.clear();
     }
     const { items, buckets } = gather(files);
+    const before = new Set(this.host.photos.values());
     const touched = new Set<Photo>();
     const later: Arrival[] = [];
     const keys: string[] = [];
@@ -371,15 +374,15 @@ export class Intake {
     }
     for (const bucket of buckets) keys.push(bucket.stem.toLowerCase());
     const count = later.length + buckets.reduce((sum, bucket) => sum + Math.max(bucket.dngs.length, bucket.jpgs.length), 0);
-    if (!count) return;
+    if (!count) return this.swapped(touched, before);
     for (const key of keys) this.stems.set(key, (this.stems.get(key) ?? 0) + 1);
     this.waitCount += count;
-    const run = this.tail.then(() => this.settle(later, buckets, touched, session, keys, count));
+    const run = this.tail.then(() => this.settle(later, buckets, touched, session, keys, count, before));
     this.tail = run.catch(() => undefined);
   }
 
   /** 排在后面的这一批：一张一张比对、落下；出了意外就照以前替换。最后不管怎样都把等着的数减掉，再交给 settled。 */
-  private async settle(items: Arrival[], buckets: Bucket[], touched: Set<Photo>, session: number, keys: string[], count: number): Promise<void> {
+  private async settle(items: Arrival[], buckets: Bucket[], touched: Set<Photo>, session: number, keys: string[], count: number, before: Set<Photo>): Promise<void> {
     let left = count;
     let kept = 0;
     const live = () => this.host.session() === session;
@@ -420,8 +423,15 @@ export class Intake {
           else this.stems.delete(key);
         }
         this.host.settled(kept);
+        this.swapped(touched, before);
       }
     }
+  }
+
+  /** 这一次落下的照片里，选之前就在、现在还在的那几张：换了文件，告诉 host（导出那边据此重试读不了的那几行）。 */
+  private swapped(touched: Set<Photo>, before: Set<Photo>): void {
+    const photos = [...touched].filter((photo) => before.has(photo) && this.still(photo));
+    if (photos.length) this.host.replaced?.(photos);
   }
 
   private release(session: number, n: number): void {
