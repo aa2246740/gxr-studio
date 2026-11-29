@@ -78,7 +78,7 @@ class App implements AppApi {
   /** 选进来的照片落到 byId：同名的同一份替换，原来那张好好的又不是同一份就另外留下（new_photo.ts）。 */
   private readonly intake = new Intake({ photos: this.byId, busy: (photo) => this.uploads.has(photo.id), session: () => this.generation,
     read: (photo, session) => this.intakeRead(photo, session), settled: (kept) => this.intakeDone(kept),
-    replaced: (photos) => this.exporter?.repicked(photos.map((photo) => photo.id)) }); // 读不了失败的那几行自己重试
+    repicked: (photos) => this.exporter?.repicked(photos.map((photo) => photo.id)) }); // 重新选回同一份：读不了失败的那几行自己重试
   /** 开着的这张在比对之后被替换了（同一份重新选进来）：缩略图读好以后在编辑器里重新打开它，不离开编辑器。 */
   private reload: Photo | null = null;
   private readonly queue = new ThumbQueue(2);

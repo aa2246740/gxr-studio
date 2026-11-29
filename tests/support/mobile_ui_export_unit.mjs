@@ -310,6 +310,81 @@ test('batch: failures mapped to one line each; retry runs only the failed ones w
   assert.equal(batch.staged.length, 4);
 });
 
+test('batch: a re-pick retries only the replaced read rows, once; not cleared, other kinds, unreplaced or removed photos (F11)', async () => {
+  const host = fakeHost();
+  const batch = new ExportBatch(items(4, host), host);
+  batch.start();
+  const plan = [ok(), { ok: false, kind: 'read', code: 'read', message: '' }, { ok: false, kind: 'trap', code: 'trap', message: '' }, { ok: false, kind: 'read', code: 'read', message: '' }];
+  for (const result of plan) {
+    await tick();
+    host.pending.shift().resolve(result);
+  }
+  await batch.settled();
+  assert.equal(batch.phase, 'ready');
+  assert.deepEqual([...batch.failures.keys()], ['p1', 'p2', 'p3']);
+  // 没换文件：不算重新选过。
+  assert.deepEqual(batch.repickRows(['p1', 'p2', 'p3']), []);
+  // p1、p2（陷阱）、p3 都换了文件；p3 随后被去掉。只有 p1 是读不了、换过、还在的。
+  for (const id of ['p1', 'p2', 'p3']) host.photos.set(id, { version: 2, dng: new File([new Uint8Array(2)], `${id}.DNG`), jpg: null });
+  host.photos.delete('p3');
+  assert.deepEqual(batch.repickRows(['p1', 'p2', 'p3']), ['p1']);
+  assert.deepEqual(batch.repickRows(['p0', 'p2']), [], 'only the photos this pick replaced');
+  host.calls.run.length = 0;
+  batch.retry(batch.repickRows(['p1']));
+  await tick();
+  assert.deepEqual(host.calls.run, ['p1'], 'only the re-picked row runs again');
+  assert.deepEqual(batch.repickRows(['p1']), [], 'a row already retrying is not retried twice');
+  host.pending.shift().resolve(ok());
+  await batch.settled();
+  assert.equal(batch.phase, 'ready');
+  assert.deepEqual(host.calls.run, ['p1']);
+  assert.deepEqual([...batch.failures.keys()], ['p2', 'p3'], 'the other failures stay');
+  assert.equal(batch.staged.length, 2);
+  // 清除了失败：再选回来也不重试。
+  batch.failures.clear();
+  host.photos.set('p3', { version: 3, dng: null, jpg: null });
+  assert.deepEqual(batch.repickRows(['p2', 'p3']), []);
+  // 一批不在了（关掉、换了会话）：不重试。
+  const again = new ExportBatch(items(1, host), host);
+  again.start();
+  await tick();
+  host.pending.shift().resolve({ ok: false, kind: 'read', code: 'read', message: '' });
+  await again.settled();
+  host.photos.set('p0', { version: 9, dng: null, jpg: null });
+  host.setSession(2);
+  assert.deepEqual(again.repickRows(['p0']), [], 'another session');
+  host.setSession(1);
+  assert.deepEqual(again.repickRows(['p0']), ['p0']);
+  again.cancel();
+  assert.deepEqual(again.repickRows(['p0']), [], 'dismissed');
+});
+
+test('batch: a re-pick while the batch still runs queues the row at the tail and leaves the running one alone', async () => {
+  const host = fakeHost();
+  const batch = new ExportBatch(items(3, host), host);
+  batch.start();
+  await tick();
+  host.pending.shift().resolve({ ok: false, kind: 'read', code: 'read', message: '' });
+  await tick();
+  assert.deepEqual(host.calls.run, ['p0', 'p1']);
+  host.photos.set('p0', { version: 2, dng: null, jpg: null });
+  batch.retry();
+  assert.equal(batch.failures.size, 1, 'a plain retry still waits while the batch runs');
+  batch.retry(batch.repickRows(['p0']));
+  assert.equal(batch.failures.size, 0);
+  assert.equal(batch.states.get('p0'), 'wait');
+  host.pending.shift().resolve(ok());
+  await tick();
+  host.pending.shift().resolve(ok());
+  await tick();
+  assert.deepEqual(host.calls.run, ['p0', 'p1', 'p2', 'p0']);
+  assert.equal(host.pending[0].item.version, 2);
+  host.pending.shift().resolve(ok());
+  await batch.settled();
+  assert.equal(batch.phase, 'ready');
+  assert.equal(batch.staged.length, 3);
+});
+
 test('batch: stale session or photo version never commits', async () => {
   const host = fakeHost();
   const batch = new ExportBatch(items(3, host), host);

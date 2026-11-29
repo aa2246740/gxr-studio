@@ -4,7 +4,7 @@
 
 import { ExportCore, calibPack, type RunResult } from '../core/export_api';
 import { usedLogoId } from '../lib/export_request';
-import { fontsNeeded, type FontKey } from '../lib/fonts';
+import { fontsNeeded } from '../lib/fonts';
 import { hdrAvailable } from '../lib/hdr_text';
 import { loadExportHalfframe, loadExportHdr, loadExportQuality, loadExportSize } from '../lib/prefs';
 import { cameraRecipeErrorOf } from '../lib/recipes';
@@ -16,6 +16,7 @@ import { handOff, handOffChunks, showDownloadBackup, type DownloadBackup } from 
 import { mountExportSheet, type OpenedExportSheet } from './export_options';
 import { setExportPaused } from './export_pause';
 import { calibGate } from './export_calib_wait';
+import { dev } from './export_dev';
 import { basePhotoId, ExportQueueState, type ExportOptions } from './export_queue';
 import {
   mountExportDock,
@@ -36,7 +37,7 @@ import {
   resolveHalfframeFirstNeighbors,
 } from './export_request_prep';
 import { ExportDetailsSheet } from './export_sheet';
-import { cachedFontPack, ensureFontPack, replaceFontBytesForDev } from './font_loader';
+import { cachedFontPack, ensureFontPack } from './font_loader';
 import { logoStore } from './logo_store';
 import type { LutBook } from './lut_book';
 import { copyFileName, ensureCameraRecipes, needsCameraRecipe, photoName, type Photo } from './model';
@@ -54,31 +55,6 @@ export interface ExportApp {
   book(): Book;
   lutBook?(): LutBook;
   markGone(id: string, version: number): void;
-}
-
-/** 只在开发服务器里：测试改 binding、分批上限、在第几张模拟陷阱，读批次和内存。生产包里没有这段。 */
-interface DevExport {
-  binding?: string;
-  chunkFiles?: number;
-  trapAt?: number;
-  inkTrapAt?: number;
-  canvasReportPrefix?: string;
-  /** 去 hint 的第二次导出：exact 时也把画布交出来。 */
-  forceCanvas?: boolean;
-  /** 待存满这么多张时，下一张的峰值估算按整页预算算：这一批停在 held，等交出去（模拟内存上限）。 */
-  holdAfter?: number;
-  installFonts?: (entries: Array<[FontKey, Uint8Array]>) => void;
-  flow?: ExportFlow;
-  core?: ExportCore;
-}
-
-function dev(): DevExport | null {
-  if (!import.meta.env.DEV) return null;
-  const scope = window as unknown as { __devExport?: DevExport };
-  scope.__devExport ??= {};
-  const hook = scope.__devExport;
-  hook.installFonts ??= (entries) => replaceFontBytesForDev(entries);
-  return hook;
 }
 
 type View = 'progress' | 'noshare';
@@ -652,16 +628,37 @@ export class ExportFlow {
     }
   }
 
-  /** 读不了失败以后这几张照片又选进来了（换了 File）：只重做它们那几行，走手点「重试」的同一条路，做好停在就绪条等点。 */
-  repicked(photoIds: readonly string[]): void { const rows = this.batch?.repickRows(photoIds) ?? []; if (rows.length) this.retry(this.batch, rows); }
+  /**
+   * 读不了失败以后这几张照片又选进来了（换了 File）：只重做它们那几行（这一批的，和前一批留下的），走手点「重试」的同一条路，
+   * 排队也一样；做好停在就绪条，等点了才交出去。别的失败、清除了的、去掉了的照片不重试。
+   */
+  repicked(photoIds: readonly string[]): void {
+    const batch = this.batch;
+    const rows = batch?.repickRows(photoIds) ?? [];
+    const carried = this.takeCarriedRepicks(photoIds);
+    if (rows.length || carried.length) this.retry(batch, rows, carried);
+  }
 
-  private retry(batch: ExportBatch | null, rows?: readonly string[]): void {
+  /** 前一批留下的失败里，读不了、照片还是同一张（没去掉）、这次选回来了的那几行：取出来做成重试任务，别的留着。 */
+  private takeCarriedRepicks(photoIds: readonly string[]): ReturnType<ExportQueueState<Photo>['takeCarriedRetryJobs']> {
+    const want = new Set(photoIds);
+    const failures = this.queue.carriedFailures;
+    const keep = [...failures].filter(([, c]) => c.failure.kind !== 'read' || !want.has(c.photo.id) || this.app.photo(c.photo.id) !== c.photo);
+    if (keep.length === failures.size) return [];
+    for (const [id] of keep) failures.delete(id);
+    const jobs = this.queue.takeCarriedRetryJobs((p) => this.app.photo(p.id) ?? p);
+    for (const [id, c] of keep) failures.set(id, c);
+    return jobs;
+  }
+
+  /** `rows` / `picked`：重新选了照片以后自动重试，只做这几行和这几个前一批留下的任务；没给就是手点「重试」，全部重做。 */
+  private retry(batch: ExportBatch | null, rows?: readonly string[], picked?: ReturnType<ExportQueueState<Photo>['takeCarriedRetryJobs']>): void {
     this.detailsOpen = false;
     this.chunks = [];
     this.chunk = 0;
     this.chunkEntryCount = 0;
-    const carriedJobs = rows ? [] : this.queue.takeCarriedRetryJobs((p) => this.app.photo(p.id) ?? p);
-    if (batch && batch.phase !== 'closed' && batch.failures.size > 0) {
+    const carriedJobs = picked ?? this.queue.takeCarriedRetryJobs((p) => this.app.photo(p.id) ?? p);
+    if (batch && batch.phase !== 'closed' && batch.failures.size > 0 && (!rows || rows.length > 0)) {
       for (const job of carriedJobs) this.queue.pendingQueue.push(job);
       batch.retry(rows);
       return;
