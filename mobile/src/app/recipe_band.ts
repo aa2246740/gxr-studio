@@ -2,6 +2,7 @@
 
 import { crossed, uncalibratedReason, type Unit } from '../lib/calib';
 import { DEFAULT_LABEL, DEFAULT_NOTE } from '../lib/default_calib';
+import { CAMFILES_MISMATCH_TILE } from '../lib/camfiles';
 import { isComputerDevice, thisDevice } from '../lib/device';
 import {
   CAMERA_RECIPE_LEVELS_UNKNOWN,
@@ -100,7 +101,7 @@ export function makeRecipeFilterTile(which: Shelf, count: number, onClick: () =>
 export interface RecipeStatusSpec {
   label: string;
   tone: 'warn' | 'dim';
-  stateAttr?: 'no-calibration' | 'uncalibrated';
+  stateAttr?: 'no-calibration' | 'uncalibrated' | 'camfiles-mismatch';
   cameraRecipeError?: string;
   cameraRecipeNote?: 'levels-unknown';
   action: 'jpg-info' | 'ask-dat' | 'status-sheet';
@@ -114,9 +115,8 @@ export function recipeStatusSpec(
   if (!scene.raw) {
     return { label: diptych ? '半格双联' : '配方需要 RAW', tone: 'warn', action: 'jpg-info' };
   }
-  if (scene.camError) {
-    return { label: '拍摄配方', tone: 'warn', cameraRecipeError: scene.camError.code, action: 'status-sheet' };
-  }
+  if (scene.camError?.code === 'camera_recipe_catalog_missing') return { label: CAMFILES_MISMATCH_TILE, tone: 'warn', stateAttr: 'camfiles-mismatch', cameraRecipeError: scene.camError.code, action: 'ask-dat' };
+  if (scene.camError) return { label: '拍摄配方', tone: 'warn', cameraRecipeError: scene.camError.code, action: 'status-sheet' };
   if (!scene.dat) {
     return { label: '选配方文件', tone: 'warn', action: 'ask-dat' };
   }

@@ -267,7 +267,7 @@ async function runDetailedAcceptances() {
   await page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.gridFiles);
   await waitGridReady(page, manifest.gridCount);
   await visibleTap(page, page.locator('.nav button[aria-label="更多"]'), 'grid more');
-  await visibleTap(page, page.locator('.ms .lrow', { hasText: '校准数据' }), 'grid more calibration');
+  await visibleTap(page, page.locator('.ms .lrow', { hasText: '校准与配方文件' }), 'grid more calibration');
   await page.waitForSelector('.calib-sheet .calib[data-calib="user"]', { timeout: 10_000 });
   startCollapsed.sheetOpens = await page.locator('.calib-sheet .calib .acts').isVisible();
   await visibleTap(page, page.locator('.calib-sheet .nb', { hasText: '完成' }), 'close calib sheet');

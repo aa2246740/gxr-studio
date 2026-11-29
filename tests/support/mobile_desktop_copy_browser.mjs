@@ -173,7 +173,7 @@ async function walk(browser, label, options, inits) {
   });
   await step('calib', async () => {
     await page.getByRole('button', { name: '更多', exact: true }).first().click();
-    await page.locator('.ms .lrow', { hasText: '校准数据' }).click();
+    await page.locator('.ms .lrow', { hasText: '校准与配方文件' }).click();
     await page.waitForSelector('.calib-sheet .calib[data-calib]', { timeout: 10_000 });
     await page.waitForTimeout(400);
     await shot(page, label, 'calib');
@@ -311,7 +311,7 @@ async function walk(browser, label, options, inits) {
     await waitGrid(b.page, 1);
     await b.page.getByRole('button', { name: '更多', exact: true }).first().click();
     const more = await grab(b.page, '.ms');
-    await b.page.locator('.ms .lrow', { hasText: '校准数据' }).click();
+    await b.page.locator('.ms .lrow', { hasText: '校准与配方文件' }).click();
     await b.page.waitForSelector('.calib-sheet .calib[data-calib]', { timeout: 10_000 });
     const seen = await grab(b.page, '.calib-sheet');
     await closeTop(b.page);

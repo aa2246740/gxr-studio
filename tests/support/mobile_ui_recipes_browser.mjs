@@ -115,7 +115,7 @@ try {
   // 「更多 → 校准数据」：先给一个压缩过的 zip，看到一行原因；再给对的。
   await page.waitForFunction(() => window.__gxrBook && !window.__gxrBook.loadingDefault, null, { timeout: 60_000 });
   await page.getByRole('button', { name: '更多' }).click();
-  await page.locator('.lrow', { hasText: '校准数据' }).click();
+  await page.locator('.lrow', { hasText: '校准与配方文件' }).click();
   await page.waitForSelector('.calib-sheet .calib[data-calib="none"]', { timeout: 10_000 });
   const calibBefore = await page.locator('.calib-sheet .calib').innerText();
   await page.locator('input.calibpick').setInputFiles(manifest.deflated);
@@ -303,7 +303,7 @@ try {
   // 06c：恢复默认校准（删掉导入的包）。默认校准在测试里下载不下来：配方还能选，但卡片和照片都是中性转换，写明原因。
   await backToGrid(page);
   await page.getByRole('button', { name: '更多' }).click();
-  await page.locator('.lrow', { hasText: '校准数据' }).click();
+  await page.locator('.lrow', { hasText: '校准与配方文件' }).click();
   await page.waitForSelector('.calib-sheet .calib[data-calib="user"]');
   await page.locator('.calib-sheet .calib button', { hasText: '恢复默认校准' }).click();
   await page.waitForFunction(() => !window.__gxrBook.pack && !window.__gxrBook.loadingDefault && !window.__gxrBook.packBusy, null, { timeout: 60_000 });

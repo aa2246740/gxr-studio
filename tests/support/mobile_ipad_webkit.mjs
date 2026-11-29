@@ -598,7 +598,7 @@ try {
   await frame(page, 2);
   await auditVisibleDeviceCopy(page, 'ipad-grid-menu', 'iPad', ['怎么把卡插到 iPad']);
   // 校准数据在「更多」里：先看还没有校准时的那张卡（测试里内置的默认校准是关着的），再在这里换成自己的校准。
-  await page.locator('.ms .lrow', { hasText: '校准数据' }).tap();
+  await page.locator('.ms .lrow', { hasText: '校准与配方文件' }).tap();
   await page.waitForSelector('.calib-sheet .calib[data-calib="none"]', { timeout: 10_000 });
   await frame(page, 2);
   await auditVisibleDeviceCopy(page, 'ipad-calib-sheet', 'iPad', ['用隔空投送发到这台 iPad']);

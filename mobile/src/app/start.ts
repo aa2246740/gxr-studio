@@ -103,6 +103,13 @@ function paintStartBody(screen: HTMLElement, body: HTMLElement, api: AppApi): vo
   helpBtn.prepend(icon(ICON.help));
   helpBtn.addEventListener('click', () => api.showHelp());
   help.append(helpBtn);
+  if (dat) {
+    // 记住以后起始页也能换一份或忘掉（P3-5）：打开和网格「更多」同一张「校准与配方文件」表。放在主按钮后面，不抢第一个按钮。
+    const manage = button('lnk', '换一份或忘掉相机配方文件');
+    manage.dataset.act = 'camfiles-manage';
+    manage.addEventListener('click', () => api.showCalib());
+    help.append(manage);
+  }
   body.append(help);
 }
 
