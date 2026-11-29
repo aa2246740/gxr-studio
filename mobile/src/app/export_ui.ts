@@ -665,12 +665,13 @@ export class ExportFlow {
     }
     const first = carriedJobs.shift();
     if (!first) return;
-    for (const job of carriedJobs) this.queue.pendingQueue.push(job);
     if (batch && (batch.phase === 'running' || batch.phase === 'held')) {
+      this.queue.pendingQueue.push(...carriedJobs);
       this.queue.pendingQueue.unshift(first);
       this.paint();
       return;
     }
+    // 其余任务等 first 开跑以后再排队：cancel() 会立刻重画，队里有任务就会先开一个，和下面的 first 抢同一个导出核心。
     if (batch && batch.phase !== 'closed') {
       this.queue.preserveBatch(batch, this.batchEntries(batch));
       this.batch = null;
@@ -678,6 +679,7 @@ export class ExportFlow {
     }
     this.queue.beginBatch(first.photos, first.options, first.onlyIds);
     this.launch(first.photos, first.options, first.onlyIds);
+    this.queue.pendingQueue.push(...carriedJobs);
   }
 
   private clearFailures(batch: ExportBatch | null): void {
