@@ -581,6 +581,10 @@ async function computerOthers(browser) {
     await pickAll(page, { count: 1 }, manifest.mismatchFiles);
     step.mismatch = await escSheet(page, async () => {
       await page.locator('.gscroll .cell').first().click();
+      // L13：不匹配的表不再自己弹出，点配方状态瓷砖才开。
+      const tile = '.editor [data-act="recipe-status"][data-state="camfiles-mismatch"]';
+      await page.waitForSelector(tile, { timeout: 60_000 });
+      await page.locator(tile).first().click();
     }, '.ask-sheet[data-state="camfiles-mismatch"]');
     await ctx.close();
   }

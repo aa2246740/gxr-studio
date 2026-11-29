@@ -19,7 +19,7 @@ import {
 import type { AdoptedSelection, CameraRecipeError, Card, Control, Shelf, Shelves } from '../lib/recipes';
 import { recipeSwitch } from '../lib/recipe_memory';
 import type { UnitState } from './book';
-import { isCatalogMismatch, openMismatchDatSheet, shouldPromptMismatch } from './camfiles_ui';
+import { isCatalogMismatch, openMismatchDatSheet, showMismatchHint } from './camfiles_ui';
 import { button, el, icon } from './dom';
 import { exportPaused } from './export_pause';
 import { CardBakeController, lookCache, renderCardThumb } from './looks';
@@ -315,7 +315,7 @@ export class RecipeView {
     this.buildStrip(scene);
     this.syncSubView(scene);
     this.syncAsk();
-    if (isCatalogMismatch(scene.camError, this.photo.choice) && shouldPromptMismatch(this.api.book().dat)) this.ask(true);
+    if (isCatalogMismatch(scene.camError, this.photo.choice)) showMismatchHint(this.panel, this.api.book().dat, Boolean(this.photo.jpg));
     this.applyLook(scene);
     void this.renderCards(scene, token);
   }
@@ -325,7 +325,7 @@ export class RecipeView {
       const shell = this.shellEl();
       if (shell) openJpgInfoSheet(shell, Boolean(this.photo.diptych));
     } else if (action === 'ask-dat') {
-      this.ask();
+      this.ask(isCatalogMismatch(scene.camError, this.photo.choice));
     } else {
       this.openStatusSheet(scene);
     }
@@ -786,7 +786,7 @@ export class RecipeView {
     if (!host) return;
     this.closeAsk();
     this.askHandle = mismatch
-      ? openMismatchDatSheet(host, this.api.book(), Boolean(this.photo.jpg), () => this.api.pickDat())
+      ? openMismatchDatSheet(host, this.api.book(), Boolean(this.photo.jpg), () => this.api.pickDat(), () => this.openStatusSheet(this.scene()))
       : openAskDatSheet(host, this.api.book(), () => this.api.pickDat(), Boolean(this.photo.jpg));
   }
 

@@ -280,14 +280,11 @@ async function runMismatchCase(label, rememberedFiles, rememberedGen, photoFiles
     await openPhoto(page, photoStem);
 
     if (expectMismatch) {
-      await page.waitForSelector('.ask-sheet[data-state="camfiles-mismatch"]', { timeout: 30_000 });
-      await page.waitForTimeout(300);
+      // L13: the mismatch sheet no longer opens by itself. Wait for the camera-recipe lookup (status tile state), then
+      // verify zero card bakes, greyed cards, and no DAT card name in head without any sheet in the way.
+      await page.waitForSelector(MISMATCH_TILE, { timeout: 30_000 });
+      await page.waitForTimeout(800);
       const promptOpen = await page.locator('.ask-sheet[data-state="camfiles-mismatch"]').isVisible();
-      const promptText = await page.locator('.ask-sheet[data-state="camfiles-mismatch"]').innerText();
-      // Dismiss mismatch prompt with 「先不用」 and verify zero card bakes, greyed cards, and no DAT card name in head.
-      await page.locator('.ask-sheet[data-state="camfiles-mismatch"] [data-act="mismatch-later"]').click();
-      await page.waitForFunction(() => !document.querySelector('.ask-sheet[data-state="camfiles-mismatch"]'), null, { timeout: 10_000 });
-      await page.waitForTimeout(500);
       const before = await page.evaluate(() => {
         const cards = [...document.querySelectorAll('.editor .strip[data-recipes] .rc')];
         return {
@@ -305,11 +302,11 @@ async function runMismatchCase(label, rememberedFiles, rememberedGen, photoFiles
         };
       });
       before.promptOpen = promptOpen;
-      before.promptText = promptText;
 
-      // Tapping a greyed card opens the mismatch 补选 prompt again.
+      // Tapping a greyed card opens the mismatch 补选 prompt.
       await page.locator('.editor .strip[data-recipes] .rc').first().click();
       await page.waitForSelector('.ask-sheet[data-state="camfiles-mismatch"]', { timeout: 15_000 });
+      before.promptText = await page.locator('.ask-sheet[data-state="camfiles-mismatch"]').innerText();
       before.tapReopensPrompt = true;
 
       // Pick matching card files -> prompt closes and real recipe renders.
@@ -425,6 +422,166 @@ async function runUncalibratedSplit() {
   }
 }
 
+const frames = (page, n = 2) =>
+  page.evaluate((count) => new Promise((done) => {
+    let left = count;
+    const tick = () => (--left <= 0 ? done() : requestAnimationFrame(tick));
+    requestAnimationFrame(tick);
+  }), n);
+
+/** 用真实指针点元素中心；先记下那一点最上层是不是它自己（被遮罩盖住就是 false）。 */
+async function clickWhereVisible(page, sel) {
+  const b = await page.locator(sel).first().boundingBox();
+  if (!b) return false;
+  const x = b.x + b.width / 2;
+  const y = b.y + b.height / 2;
+  const hit = await page.evaluate(([px, py, s]) => Boolean(document.elementFromPoint(px, py)?.closest(s)), [x, y, sel]);
+  await page.mouse.click(x, y);
+  return hit;
+}
+
+const MISMATCH_SHEET = '.ask-sheet[data-state="camfiles-mismatch"]';
+const MISMATCH_TILE = '.editor .panel.recipe [data-act="recipe-status"][data-camera-recipe-error="camera_recipe_catalog_missing"]';
+
+/** 提示条与舞台、配方条、LUT 条、控件的相对位置（L13 b）：只量盒子，不读照片内容。 */
+async function hintLayout(page) {
+  return page.evaluate(() => {
+    const box = (n) => {
+      if (!n || n.hidden) return null;
+      const r = n.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, r: r.right, b: r.bottom } : null;
+    };
+    const hits = (a, b) => Boolean(a && b && a.x < b.r - 0.5 && b.x < a.r - 0.5 && a.y < b.b - 0.5 && b.y < a.b - 0.5);
+    const hint = document.querySelector('.editor .camfiles-hint');
+    const hb = box(hint);
+    const stage = box(document.querySelector('.screen.editor > .stage'));
+    const guard = [
+      '.editor .strip[data-recipes]',
+      '.editor .recipe-filter-pin',
+      '.editor .recipe-fine',
+      '.editor .panel.lut',
+      '.editor .toolbar',
+      '.editor .band',
+      '.editor .ipad-panel',
+      '.editor .nav',
+    ];
+    const covered = [];
+    for (const sel of guard) {
+      for (const n of document.querySelectorAll(sel)) if (hits(hb, box(n))) covered.push(sel);
+    }
+    const inStage = Boolean(hb && stage && hb.x >= stage.x - 0.5 && hb.r <= stage.r + 0.5 && hb.y >= stage.y - 0.5 && hb.b <= stage.b + 0.5);
+    return {
+      layout: document.querySelector('.app')?.dataset.layout ?? null,
+      visible: Boolean(hb),
+      inStage,
+      covered,
+    };
+  });
+}
+
+/** L13：不匹配时表不再自己弹出；提示条不挡点按、不抢焦点；点状态瓷砖才开表。1c：「先不用」后匹配的照片照常可选配方。 */
+async function runMismatchHint() {
+  const { ctx, page } = await freshContext('mismatch-hint');
+  try {
+    // 混选：一张匹配记住的 g266 文件，一张来自别的配方库代数，加上 g266 的相机配方文件。
+    await page.locator('input.filepick:not(.calibpick)').setInputFiles([...manifest.kubikPair, ...manifest.otherPair, ...manifest.g266]);
+    await waitBookDat(page, 266);
+    await waitGridLoaded(page);
+    await openPhoto(page, manifest.otherStem);
+    // 拍摄配方查询回来的状态标志：瓷砖带上 catalog_missing 错误码（main 上同一刻也会弹出表）。
+    await page.waitForSelector(MISMATCH_TILE, { timeout: 60_000 });
+    await frames(page, 2);
+    const at = {};
+    out.steps.mismatchHint = { at, match: null };
+    at.sheetOpen = (await page.locator('.ask-sheet').count()) > 0;
+    at.tile = await page.evaluate((sel) => {
+      const n = document.querySelector(sel);
+      return { state: n?.dataset.state ?? null, label: n?.textContent?.trim() ?? '' };
+    }, MISMATCH_TILE);
+    at.hint = await page.evaluate(() => {
+      const n = document.querySelector('.editor .camfiles-hint');
+      if (!n) return { present: false };
+      const r = n.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return {
+        present: true,
+        visible: r.width > 0 && r.height > 0 && getComputedStyle(n).visibility !== 'hidden',
+        pointerEvents: getComputedStyle(n).pointerEvents,
+        hitIsHint: Boolean(hit && n.contains(hit)),
+        focusInHint: n.contains(document.activeElement),
+        focusable: n.matches('[tabindex], button, a, input') || Boolean(n.querySelector('[tabindex], button, a, input')),
+        text: n.textContent?.trim() ?? '',
+      };
+    });
+    at.layouts = [await hintLayout(page)];
+    if (at.hint.present) {
+      for (const [width, height] of [[844, 390], [820, 1180], [1440, 900]]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForFunction(() => document.querySelector('.app')?.dataset.layout, null, { timeout: 10_000 });
+        await frames(page, 3);
+        at.layouts.push({ ...(await hintLayout(page)), size: `${width}x${height}` });
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await frames(page, 3);
+    }
+    // 紧接着点「配方」页和一张配方卡：点按落在它们上面，不被遮罩吞掉。不匹配的照片上卡是锁着的，点它就是开补选表（原有设计）。
+    at.recipeTabHit = await clickWhereVisible(page, '.editor .toolbar [data-tool="recipe"]');
+    await frames(page, 2);
+    at.sheetAfterTab = (await page.locator('.ask-sheet').count()) > 0;
+    at.cardHit = await clickWhereVisible(page, '.editor .strip[data-recipes] .rc');
+    at.cardTapOpensSheet = await page.waitForSelector(MISMATCH_SHEET, { timeout: 5_000 }).then(() => true, () => false);
+    if (at.cardTapOpensSheet) {
+      await page.locator(`${MISMATCH_SHEET} [data-act="mismatch-later"]`).click();
+      await page.waitForFunction((sel) => !document.querySelector(sel), MISMATCH_SHEET, { timeout: 10_000 });
+    }
+    // 点状态瓷砖开同一张表；「先不用」收起。
+    await page.locator(MISMATCH_TILE).click({ timeout: 10_000 });
+    at.tileOpensSheet = await page.waitForSelector(MISMATCH_SHEET, { timeout: 5_000 }).then(() => true, () => false);
+    if (at.tileOpensSheet) {
+      at.sheetText = (await page.locator(MISMATCH_SHEET).innerText()).trim();
+      await page.locator(`${MISMATCH_SHEET} [data-act="mismatch-later"]`).click();
+      await page.waitForFunction((sel) => !document.querySelector(sel), MISMATCH_SHEET, { timeout: 10_000 });
+    }
+    // 旧版瓷砖开的是「配方状态」：关掉，好让 main 上也量到下面的 1c。
+    if (await page.locator('.recipe-info-sheet').count()) await page.locator('.recipe-info-sheet [data-act="close"]').click();
+    at.lockedAfterLater = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('.editor .strip[data-recipes] .rc')];
+      return cards.length > 0 && cards.every((c) => c.classList.contains('lockd'));
+    });
+
+    // 1c：同一次混选里匹配的那张照片，配方卡照常能用，点一张就套上。
+    await page.getByRole('button', { name: '照片', exact: true }).click();
+    await page.waitForSelector('[data-screen="grid"]');
+    await openPhoto(page, manifest.kubikStem);
+    await page.waitForFunction(
+      () => document.querySelector('.editor .recipe-head .rname')?.textContent?.trim() === 'K-KINO',
+      null,
+      { timeout: 60_000 },
+    ).catch(() => undefined);
+    const match = {};
+    out.steps.mismatchHint.match = match;
+    Object.assign(match, await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('.editor .strip[data-recipes] .rc')];
+      return {
+        heading: document.querySelector('.editor .recipe-head .rname')?.textContent?.trim() ?? '',
+        stripState: document.querySelector('.editor .strip[data-recipes]')?.dataset.state ?? null,
+        cards: cards.length,
+        locked: cards.filter((c) => c.classList.contains('lockd')).length,
+        sheetOpen: Boolean(document.querySelector('.ask-sheet')),
+      };
+    }));
+    const std = page.locator('.editor .strip[data-recipes] .rc[data-card="builtin:4"]');
+    await std.scrollIntoViewIfNeeded();
+    await std.click();
+    match.applied = await page
+      .waitForFunction(() => document.querySelector('.editor .recipe-head .rname')?.textContent?.trim() === '原厂标准', null, { timeout: 15_000 })
+      .then(() => true, () => false);
+    match.sheetAfterTap = Boolean(await page.locator('.ask-sheet').count());
+  } finally {
+    await ctx.close();
+  }
+}
+
 try {
   if (manifest.mode === 'main') {
     await runPersistReloadStart();
@@ -465,6 +622,8 @@ try {
     await runRawJpgDefaultAndRawOnly();
   } else if (manifest.mode === 'uncalibrated') {
     await runUncalibratedSplit();
+  } else if (manifest.mode === 'mismatchHint') {
+    await runMismatchHint();
   }
 } catch (err) {
   out.error = line(err);

@@ -28,6 +28,8 @@ from test_g266 import _need_g266
 from test_mobile_ui_browser import DATS, MODULES, PKG, RUNTIME, _drive, _need
 
 REPO = Path(__file__).resolve().parents[1]
+# 第 176 代配方库的目录 ID（mobile/src/lib/recipe_tags.ts TAG_CATALOG_GENERATIONS），和 g266 记住的 KUBIK 库不同代。
+OTHER_LIBRARY_CATALOG_ID = "d25d2f0a68"
 UNIT_DRIVER = REPO / "tests" / "support" / "mobile_camfiles_once_unit.mjs"
 BROWSER_DRIVER = REPO / "tests" / "support" / "mobile_camfiles_once_browser.mjs"
 
@@ -191,7 +193,7 @@ def test_mobile_camfiles_once_persist_start_mismatch_and_sooc(tmp_path: Path, mo
 
     # 3. Mismatch: cross library-generation (g158 remembered vs g266 KUBIK photo)
     cg = steps["mismatchCrossGen"]
-    check(cg["before"]["promptOpen"] is True, "cross-gen mismatch prompts once")
+    check(cg["before"]["promptOpen"] is False, "cross-gen mismatch does not open the sheet by itself (L13)")
     check(
         cg["before"]["recipeKey"] in (None, "", "dev-neutral") and cg["before"]["label"] != "电脑预测",
         f"no wrong recipe rendered: {cg['before']}",
@@ -214,7 +216,7 @@ def test_mobile_camfiles_once_persist_start_mismatch_and_sooc(tmp_path: Path, mo
 
     # 4. Mismatch: same library_generation (178) but non-KUBIK g250 vs KUBIK photo
     dl = steps["mismatchSameGenDiffLib"]
-    check(dl["before"]["promptOpen"] is True, "non-KUBIK vs KUBIK mismatch prompts once")
+    check(dl["before"]["promptOpen"] is False, "non-KUBIK vs KUBIK mismatch does not open the sheet by itself (L13)")
     check(
         dl["before"]["recipeKey"] in (None, "", "dev-neutral") and dl["before"]["label"] != "电脑预测",
         f"no wrong recipe rendered: {dl['before']}",
@@ -300,3 +302,55 @@ def test_mobile_camfiles_once_uncalibrated_split(tmp_path: Path, monkeypatch: py
     check("warn" in (nocal_tile["className"] or "").split(), f"no-calibration must keep warn style: {nocal_tile}")
     check(nocal_tile["label"] == "未校准", f"no-calibration must keep label 未校准: {nocal_tile['label']!r}")
     check(nocal_tile["sheetState"] == "no-calibration", f"no-calibration sheet state: {nocal_tile}")
+
+
+@pytest.mark.browser_serial
+def test_mobile_camfiles_mismatch_hint_not_sheet(tmp_path: Path) -> None:
+    """L13：不匹配时表不自己弹出，只亮一条不挡点按的提示；点状态瓷砖开表。1c：「先不用」后同批匹配的照片照常选配方。"""
+    _prereq()
+    _, _, dat266, fx_kubik = _need_g266()
+    kubik_tag = g262.encode_tag("50", 68, g262.KINO_FINETUNE)
+    other_tag = kubik_tag.replace(g262.KUBIK_CATALOG_ID, OTHER_LIBRARY_CATALOG_ID)
+    kubik_dng, kubik_jpg = g262.synth_tagged_pair(tmp_path, "R9980001", kubik_tag)
+    other_dng, other_jpg = g262.synth_tagged_pair(tmp_path, "R9980003", other_tag, seed=176)
+    data = _run_browser(
+        tmp_path,
+        {
+            "mode": "mismatchHint",
+            "g266": [str(dat266), str(fx_kubik)],
+            "kubikPair": [str(kubik_dng), str(kubik_jpg)],
+            "kubikStem": kubik_dng.stem,
+            "otherPair": [str(other_dng), str(other_jpg)],
+            "otherStem": other_dng.stem,
+        },
+    )
+    at = data["steps"]["mismatchHint"]["at"]
+    check(at["sheetOpen"] is False, f"mismatch sheet must not open by itself after the camera-recipe lookup: {at}")
+    check(
+        at["tile"]["state"] == "camfiles-mismatch" and at["tile"]["label"] == "配方文件不匹配", f"status tile shows the mismatch: {at['tile']}"
+    )
+    hint = at["hint"]
+    check(hint.get("present") is True and hint.get("visible") is True, f"non-blocking hint is shown once: {hint}")
+    check(hint["pointerEvents"] == "none" and hint["hitIsHint"] is False, f"hint takes no pointer events: {hint}")
+    check(hint["focusInHint"] is False and hint["focusable"] is False, f"hint does not take focus: {hint}")
+    check("「配方文件不匹配」" in hint["text"], f"hint names the status tile: {hint['text']!r}")
+    layouts = {row["layout"] for row in at["layouts"]}
+    check(
+        layouts >= {"phone-portrait", "phone-landscape", "ipad-portrait", "ipad-landscape"}, f"hint measured in every layout: {at['layouts']}"
+    )
+    for row in at["layouts"]:
+        check(row["visible"] and row["inStage"] and row["covered"] == [], f"hint stays on the photo and covers no cards or controls: {row}")
+    check(at["recipeTabHit"] is True and at["sheetAfterTab"] is False, f"a click on the 配方 tab right after reaches it: {at}")
+    check(at["cardHit"] is True and at["cardTapOpensSheet"] is True, f"a click on a recipe card right after reaches the card: {at}")
+    check(at["tileOpensSheet"] is True, "tapping the status tile opens the mismatch sheet")
+    check("不会套用错误配方" in at["sheetText"], f"same mismatch sheet: {at['sheetText']!r}")
+    check(at["lockedAfterLater"] is True, "the mismatched photo keeps its cards locked (no wrong recipe)")
+    match = data["steps"]["mismatchHint"]["match"]
+    check(
+        match["heading"] == "K-KINO"
+        and match["stripState"] != "no-recipe-file"
+        and match["locked"] < match["cards"]
+        and not match["sheetOpen"],
+        f"after 先不用 the matching photo in the same pick still offers its recipes: {match}",
+    )
+    check(match["applied"] is True and match["sheetAfterTap"] is False, f"a recipe card click on the matching photo is applied: {match}")
