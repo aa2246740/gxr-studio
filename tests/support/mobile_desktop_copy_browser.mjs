@@ -258,6 +258,8 @@ async function walk(browser, label, options, inits) {
     await page.waitForSelector('.ms.off-image-sheet', { timeout: 15_000 });
     await page.waitForTimeout(300);
     const seen = await grab(page, '.ms.off-image-sheet .oi-notes');
+    // 「导出」按钮的字单独记下（不进 offImage，手机/iPad 的基线照旧比 offImage）。
+    screens.offImageGo = await page.evaluate(() => document.querySelector('.ms.off-image-sheet [data-act="off-image-export"]')?.textContent?.trim() ?? null);
     await closeTop(page);
     return seen;
   });
