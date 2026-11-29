@@ -174,7 +174,7 @@ h1, h2, p { margin: 0; }
 .start .cta { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
 .start-status { text-align: center; color: var(--accent-text); font: 500 13px/18px var(--font-ui); }
 .start-err { text-align: center; }
-.help { display: flex; justify-content: center; }
+.help { display: flex; justify-content: center; flex-wrap: wrap; column-gap: 20px; }
 
 .gscroll { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
 .gscroll .inner { position: relative; }
@@ -695,7 +695,7 @@ svg.curve .curve-point { stroke: #111; stroke-width: 1.5; }
 .dlg h2, .dlg p { text-align: center; }
 .lrow { display: flex; align-items: center; gap: 12px; min-height: 54px; width: 100%; text-align: left; border-top: 1px solid var(--line-subtle); background: none; }
 .lrow b { display: block; font: 500 16px/22px var(--font-ui); }
-.lrow small { display: block; color: var(--text-2); font-size: 13px; }
+.lrow small, .lrow .lrow-sub { display: block; color: var(--text-2); font-size: 13px; }
 .step { width: 26px; height: 26px; border-radius: 50%; background: var(--accent-weak); color: var(--accent-text); display: grid; place-items: center; font: 600 14px/1 var(--font-num); flex: none; }
 
 /* 拖动滑块时不改变布局高度或坐标，只轻微淡化非活动栏 */

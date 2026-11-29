@@ -124,7 +124,7 @@ async function chooseBuiltin1(page) {
 /** 「更多 → 校准数据」那张卡的状态和文字（从图库 ⋯ 打开）；`act` 给了就在卡上点那个按钮。 */
 async function calibSheet(page, act = null) {
   await page.getByRole('button', { name: '更多' }).click();
-  const row = page.locator('.ms .lrow', { hasText: '校准数据' });
+  const row = page.locator('.ms .lrow', { hasText: '校准与配方文件' });
   const detail = await row.locator('small').innerText();
   await row.click();
   await page.waitForSelector('.calib-sheet .calib[data-calib]', { timeout: 10_000 });

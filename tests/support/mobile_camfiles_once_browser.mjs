@@ -203,9 +203,9 @@ async function runForgetAndReplace() {
     await waitBookDat(page, 266);
     await waitGridLoaded(page);
 
-    // Open 更多 → 校准数据 (contains 相机配方文件 card next to calibration card)
+    // Open 更多 → 校准与配方文件 (contains 相机配方文件 card next to calibration card)
     await page.getByRole('button', { name: '更多' }).click();
-    await page.locator('.ms .lrow', { hasText: '校准数据' }).click();
+    await page.locator('.ms .lrow', { hasText: '校准与配方文件' }).click();
     await page.waitForSelector('.calib-sheet .camfiles[data-camfiles="remembered"]', { timeout: 15_000 });
     const card266 = await page.locator('.calib-sheet .camfiles').innerText();
 
@@ -229,7 +229,7 @@ async function runForgetAndReplace() {
     await page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.realPair);
     await waitGridLoaded(page);
     await page.getByRole('button', { name: '更多' }).click();
-    await page.locator('.ms .lrow', { hasText: '校准数据' }).click();
+    await page.locator('.ms .lrow', { hasText: '校准与配方文件' }).click();
     await page.waitForSelector('.calib-sheet .camfiles [data-act="camfiles-forget"]', { timeout: 15_000 });
     await page.locator('.calib-sheet .camfiles [data-act="camfiles-forget"]').click();
     await waitBookDat(page, null);
@@ -582,6 +582,68 @@ async function runMismatchHint() {
   }
 }
 
+const CALIB_ROW = '.ms .lrow';
+
+/** 网格「更多」里通往「校准与配方文件」那一行的标题和小字；读完收起。 */
+async function readCalibRow(page) {
+  await page.getByRole('button', { name: '更多' }).click();
+  const row = page.locator(CALIB_ROW, { hasText: '校准与配方文件' });
+  const found = (await row.count()) === 1;
+  const facts = found
+    ? {
+        title: (await row.locator('b').innerText()).trim(),
+        detail: (await row.locator('small').innerText()).trim(),
+        camfiles: (await row.locator('.lrow-sub').innerText().catch(() => '')).trim(),
+      }
+    : { title: null, detail: null, rows: await page.locator(`${CALIB_ROW} b`).allInnerTexts() };
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.ms .lrow'), null, { timeout: 10_000 });
+  return facts;
+}
+
+/** P3-5：记住相机配方文件后，网格「更多」那一行和起始页都能找到「换一份 / 忘掉」。 */
+async function runCamfilesEntry() {
+  const { ctx, page } = await freshContext('camfiles-entry');
+  const step = {};
+  out.steps.camfilesEntry = step;
+  try {
+    await page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.g266);
+    await waitBookDat(page, 266);
+    await page.waitForSelector('.start [data-state="camfiles-remembered"]', { timeout: 30_000 });
+    step.startRemembered = await readStart(page);
+    // 网格「更多」：标题和表一致，小字写明记住的代数。
+    await page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.kubikPair);
+    await waitGridLoaded(page);
+    step.rowRemembered = await readCalibRow(page);
+    // 清空照片回到起始页，从起始页进同一张表。
+    await page.getByRole('button', { name: '更多' }).click();
+    await page.locator(CALIB_ROW, { hasText: '清空照片' }).click();
+    if (await page.locator('[data-act="clear-confirm"]').count()) await page.locator('[data-act="clear-confirm"]').click();
+    await page.waitForSelector('.start [data-state="camfiles-remembered"]', { timeout: 30_000 });
+    const entry = page.locator('.start [data-act="camfiles-manage"]');
+    step.entryVisible = await entry.isVisible().catch(() => false);
+    step.entryText = step.entryVisible ? (await entry.innerText()).trim() : null;
+    if (step.entryVisible) {
+      await entry.click();
+      step.sheetOpens = await page.waitForSelector('.calib-sheet .camfiles[data-camfiles="remembered"]', { timeout: 10_000 }).then(() => true, () => false);
+      step.sheetTitle = (await page.locator('.calib-sheet .hd h2').innerText().catch(() => '')).trim();
+      await page.locator('.calib-sheet .camfiles [data-act="camfiles-forget"]').click();
+      await waitBookDat(page, null);
+      await page.waitForSelector('.calib-sheet .camfiles[data-camfiles="none"]', { timeout: 15_000 });
+      step.cardForgotten = await page.locator('.calib-sheet .camfiles').innerText();
+      await page.locator('.calib-sheet .hd .nb').click();
+      await page.waitForFunction(() => !document.querySelector('.calib-sheet'), null, { timeout: 10_000 });
+    }
+    step.startForgotten = await readStart(page);
+    step.entryAfterForget = await page.locator('.start [data-act="camfiles-manage"]').count();
+    await page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.kubikPair);
+    await waitGridLoaded(page);
+    step.rowForgotten = await readCalibRow(page);
+  } finally {
+    await ctx.close();
+  }
+}
+
 try {
   if (manifest.mode === 'main') {
     await runPersistReloadStart();
@@ -623,7 +685,8 @@ try {
   } else if (manifest.mode === 'uncalibrated') {
     await runUncalibratedSplit();
   } else if (manifest.mode === 'mismatchHint') {
-    await runMismatchHint();
+    await runMismatchHint();  } else if (manifest.mode === 'camfilesEntry') {
+    await runCamfilesEntry();
   }
 } catch (err) {
   out.error = line(err);

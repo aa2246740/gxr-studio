@@ -354,3 +354,29 @@ def test_mobile_camfiles_mismatch_hint_not_sheet(tmp_path: Path) -> None:
         f"after 先不用 the matching photo in the same pick still offers its recipes: {match}",
     )
     check(match["applied"] is True and match["sheetAfterTap"] is False, f"a recipe card click on the matching photo is applied: {match}")
+
+
+@pytest.mark.browser_serial
+def test_mobile_camfiles_change_or_forget_entry(tmp_path: Path) -> None:
+    """P3-5：网格「更多」那一行叫「校准与配方文件」并写明相机配方文件状态；起始页能进同一张表，「忘掉」后两处都说未记住。"""
+    _prereq()
+    _, _, dat266, fx_kubik = _need_g266()
+    kubik_tag = g262.encode_tag("50", 68, g262.KINO_FINETUNE)
+    kubik_dng, kubik_jpg = g262.synth_tagged_pair(tmp_path, "R9980001", kubik_tag)
+    data = _run_browser(
+        tmp_path,
+        {"mode": "camfilesEntry", "g266": [str(dat266), str(fx_kubik)], "kubikPair": [str(kubik_dng), str(kubik_jpg)]},
+    )
+    st = data["steps"]["camfilesEntry"]
+    row = st["rowRemembered"]
+    check(row["title"] == "校准与配方文件", f"grid more row is titled like the sheet: {row}")
+    check(row["camfiles"] == "相机配方文件已记住 · 第 266 代", f"row detail names the remembered camera files: {row}")
+    check(st["startRemembered"]["buttons"][0] == "从存储卡选照片", f"primary start button unchanged: {st['startRemembered']['buttons']}")
+    check(st["entryVisible"] is True, "start screen offers a way into the camera-files sheet")
+    check(st["sheetOpens"] is True and st["sheetTitle"] == "校准与配方文件", f"start entry opens the same sheet: {st.get('sheetTitle')!r}")
+    check("未记住" in st["cardForgotten"], "忘掉 from the start-screen route works")
+    fg = st["startForgotten"]
+    check(fg["camfilesAttr"] == "none" and "先选一次相机配方文件" in fg["text"], f"start screen says not remembered: {fg}")
+    check(st["entryAfterForget"] == 0, "no change/forget entry once nothing is remembered")
+    row = st["rowForgotten"]
+    check(row["title"] == "校准与配方文件" and row["camfiles"] == "相机配方文件未记住", f"row says not remembered: {row}")
