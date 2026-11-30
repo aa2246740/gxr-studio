@@ -73,6 +73,28 @@ const tool = async (page, id) => {
   await frames(page, 200);
 };
 
+/** 面板顶上那一行的配方状态（复审 P2）：看得见、在面板里、整页只有一个、那一行不溢出。 */
+function topStatus(page) {
+  return page.evaluate(() => {
+    const vis = (n) => Boolean(n) && n.getClientRects().length > 0 && getComputedStyle(n).visibility !== 'hidden';
+    const all = [...document.querySelectorAll('.editor [data-act="recipe-status"]')];
+    const btn = document.querySelector('.editor .band > .ipad-hist-area > .phead [data-act="recipe-status"]');
+    const head = btn?.closest('.phead');
+    const band = document.querySelector('.editor > .band')?.getBoundingClientRect();
+    const r = btn?.getBoundingClientRect();
+    return {
+      count: all.length,
+      visible: vis(btn),
+      text: btn?.textContent ?? '',
+      state: btn?.dataset.state ?? null,
+      inBand: Boolean(r && band && r.left >= band.left - 0.5 && r.right <= band.right + 0.5 && r.top >= band.top - 0.5),
+      rowFits: head ? head.scrollWidth <= head.clientWidth + 1 : null,
+      textFits: btn ? (btn.querySelector('.status-text')?.scrollWidth ?? 0) <= (btn.querySelector('.status-text')?.clientWidth ?? 0) + 1 : null,
+      tool: document.querySelector('.editor .band')?.dataset.tool ?? '',
+    };
+  });
+}
+
 /** 「?」卡片：开着没有、多宽、写了什么。 */
 function help(page) {
   return page.evaluate(() => {
@@ -152,6 +174,17 @@ async function computer(out) {
     await openNth(page, 0);
     const c = (out.computer = {});
     c.opened = await tabs(page);
+    // 这张样本照片不在校准过的 ISO 上：停在「调整」时面板顶上就写「校准范围外（推算）」，点它是原来那张「配方状态」表。
+    await page.waitForFunction(() => document.querySelector('.editor .phead [data-act="recipe-status"]'), null, { timeout: 30_000 }).catch(() => null);
+    c.status = await topStatus(page);
+    if (c.status.visible) {
+      await page.locator('.editor .phead [data-act="recipe-status"]').click();
+      await page.waitForSelector('.recipe-info-sheet', { timeout: 10_000 });
+      c.statusSheet = await page.evaluate(() => ({ title: document.querySelector('.recipe-info-sheet h2')?.textContent ?? '', text: document.querySelector('.recipe-info-sheet')?.innerText.replace(/\s+/g, ' ') ?? '' }));
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('.recipe-info-sheet'), null, { timeout: 5_000 });
+      c.statusAfterSheet = await tabs(page);
+    }
     // 「?」还没弹：配方参数页还没打开过。
     c.beforeKnobs = await help(page);
     // 下面那条切到 LUT：同一个键叫「LUT 设置」，里面是 LUT 面板。
@@ -287,9 +320,11 @@ async function ipad(out) {
     await load(page);
     await openNth(page, 0);
     const opened = await tabs(page);
+    await page.waitForFunction(() => document.querySelector('.editor .phead [data-act="recipe-status"]'), null, { timeout: 30_000 }).catch(() => null);
     const panelW = await page.evaluate(() => Math.round(document.querySelector('.editor > .band').getBoundingClientRect().width));
+    const statusOnAdjust = await topStatus(page);
     await tool(page, 'recipe');
-    out.ipad = { opened, panelW, help: await help(page), qInTop: await page.locator('.editor .ipad-hist-area .phead [data-act="recipe-help"]').count() };
+    out.ipad = { opened, panelW, statusOnAdjust, help: await help(page), qInTop: await page.locator('.editor .ipad-hist-area .phead [data-act="recipe-help"]').count() };
     out.ipadErrors = errors;
   } finally {
     await ctx.close();

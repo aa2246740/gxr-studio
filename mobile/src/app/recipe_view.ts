@@ -27,7 +27,7 @@ import {
   shelfCount,
   type AskSheetHandle,
 } from './recipe_band';
-import { autoShowHelpOnce, helpButton, mountPanelHelp } from './recipe_help';
+import { autoShowHelpOnce, helpButton, mountPanelHelp, mountPanelStatus } from './recipe_help';
 import { KNOB_PILL, KNOB_TAB, RESTORE } from './recipe_names';
 import { baselineOf, differs, knobTools, markApplyingRows, openRecipeSheet, restoreLevels } from './recipe_sheet';
 import { activeCardOf, ADJUST, bitmapId, centerStripCard, GEOMETRY, levelsOfCard, orderedControls, sceneOf, shotOf, type Scene, type StageHooks } from './recipe_view_parts';
@@ -474,6 +474,7 @@ export class RecipeView {
     const target = this.target(scene);
     const meta = this.ipadMode ? buildIpadRecipeMeta(scene, target?.name ?? '', target ? cardTag(target) : '', Boolean(this.photo.diptych), this.api.book().datError, (a) => this.handleStatusAction(scene, a), this.hooks.mode() === 'jpg' ? '相机 JPG' : NEUTRAL_LABEL) : null;
     if (meta) this.fineBox.append(meta);
+    if (meta) mountPanelStatus(this.panel, meta.querySelector<HTMLElement>('.ipad-status-btn')); // 状态挪到面板顶上那一行，每个工具都看得见
     if (!scene.raw || !scene.dat || scene.state.state !== 'ready' || !target || !target.controls.length) return;
     const controls = orderedControls(target);
     if (!controls.some((c) => c.name === this.activeKnob)) this.activeKnob = controls[0].name;

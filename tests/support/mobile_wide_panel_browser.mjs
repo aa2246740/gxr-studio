@@ -112,6 +112,13 @@ async function caseRow(browser, url, [width, height]) {
     await page.locator('.editor .toolbar .tbtn[data-tool="adjust"]').click();
     await settle(page, 300);
     const adjust = await panelFit(page, '.editor [data-act="adjust-reset-all"]');
+    // 复审 P2：停在「调整」时配方状态在面板顶上那一行，和「?」、直方图键排得下（不溢出、字不被截）。
+    adjust.status = await page.evaluate(() => {
+      const btn = document.querySelector('.editor .band > .ipad-hist-area > .phead [data-act="recipe-status"]');
+      const head = btn?.closest('.phead');
+      const t = btn?.querySelector('.status-text');
+      return btn ? { text: btn.textContent, visible: btn.getClientRects().length > 0, rowFits: head.scrollWidth <= head.clientWidth + 1, textFits: t.scrollWidth <= t.clientWidth + 1, w: Math.round(btn.getBoundingClientRect().width) } : null;
+    });
     const after = await photoBox(page);
     if (manifest.shotsDir && width === 1512 && height === 982) {
       await page.locator('.editor .toolbar .tbtn[data-tool="recipe"]').click();

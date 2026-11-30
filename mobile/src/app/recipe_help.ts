@@ -151,6 +151,33 @@ export function mountPanelHelp(panel: HTMLElement): void {
   head.prepend(helpButton());
 }
 
+/**
+ * 电脑和 iPad：配方状态（「校准范围外（推算）」「配方文件不匹配」「未校准」「选配方文件」…）也放在面板顶上那一行最左边，
+ * 「调整」「裁剪」「更多」里一样看得见（ux-final-editor 复审 P2）。按钮只有这一个：配方参数页不再另放。`btn` 为空就清掉。
+ */
+export function mountPanelStatus(panel: HTMLElement, btn: HTMLElement | null): void {
+  const head = panel.closest('.band')?.querySelector<HTMLElement>(':scope > .ipad-hist-area > .phead');
+  if (!head) return;
+  let slot = head.querySelector<HTMLElement>(':scope > .phead-status');
+  if (!slot) {
+    slot = document.createElement('div');
+    slot.className = 'phead-status';
+    head.prepend(slot);
+  }
+  if (btn) {
+    const text = btn.textContent ?? '';
+    btn.title = text;
+    btn.setAttribute('aria-label', `配方状态：${text}`);
+    // 窄面板里长的说法用省略号收尾，整句在悬停提示和读屏里。
+    const lab = document.createElement('span');
+    lab.className = 'status-text';
+    for (const node of [...btn.childNodes]) if (node.nodeType === Node.TEXT_NODE) lab.append(node);
+    btn.append(lab);
+    slot.replaceChildren(btn);
+  } else slot.replaceChildren();
+  slot.hidden = !btn;
+}
+
 /** 这一页的旋钮刚露出来：这台设备还没见过卡片，就自己弹一次（挂在现在看得见的那个「?」上）。 */
 export function autoShowHelpOnce(shell: HTMLElement | null): void {
   if (!shell || seen() || openCard) return;

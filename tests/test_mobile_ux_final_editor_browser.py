@@ -108,12 +108,22 @@ def test_editor_opens_on_adjust_with_knob_page_sheet_and_restore(tmp_path: Path)
     assert opened["order"] == ["adjust", "crop", "recipe", "more"], opened
     assert opened["labels"] == ["调整", "裁剪", "配方参数", "更多"], opened
     assert got["error"] is None, got["error"]
+
+    # 复审 P2：停在「调整」时配方状态就在面板顶上那一行（整页只有这一个），点它开原来那张「配方状态」表。
+    st = c["status"]
+    assert st["tool"] == "adjust" and st["visible"] is True and st["count"] == 1, st
+    assert st["text"] == "校准范围外（推算）" and st["state"] == "uncalibrated", st
+    assert st["inBand"] is True and st["rowFits"] is True and st["textFits"] is True, st
+    assert c["statusSheet"]["title"] == "配方状态" and "校准范围外（推算）：" in c["statusSheet"]["text"], c["statusSheet"]
+    assert c["statusAfterSheet"]["selected"] == ["adjust"], c["statusAfterSheet"]
     assert c["lut"]["labels"][2] == "LUT 设置" and c["lut"]["lutPanel"] is True, c["lut"]
     assert c["back"]["labels"][2] == "配方参数"
     assert got["secondPhoto"]["tabs"]["selected"] == ["adjust"]
     ip = got["ipad"]
     assert ip["opened"]["selected"] == ["adjust"] and ip["opened"]["order"] == ["adjust", "crop", "recipe", "more"], ip
     assert ip["panelW"] == 392, ip  # 有触摸的 iPad 尺寸不变
+    ips = ip["statusOnAdjust"]
+    assert ips["tool"] == "adjust" and ips["visible"] and ips["count"] == 1 and ips["rowFits"] and ips["textFits"], ips
     ph = got["phone"]
     assert ph["opened"]["layout"] == "phone-portrait" and ph["opened"]["selected"] == ["recipe"], ph["opened"]
     assert ph["opened"]["order"] == ["recipe", "adjust", "crop", "more"] and ph["opened"]["labels"][0] == "配方"
@@ -232,6 +242,8 @@ def test_wide_computer_panel_fits_all_knobs(tmp_path: Path) -> None:
     rows = {row["size"]: row for row in report["rows"]}
     for row in rows.values():
         assert "error" not in row, f"{row['size']}: {row.get('error')}"
+        st = row["adjust"]["status"]
+        assert st and st["visible"] and st["rowFits"] and st["textFits"] and st["text"] == "校准范围外（推算）", (row["size"], st)
         assert row["errors"] == [], (row["size"], row["errors"])
         assert row["layout"] == "ipad-landscape", row["size"]
     for (w, h), (klass, panel, hist) in NARROW_CASES.items():
