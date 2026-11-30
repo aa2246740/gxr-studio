@@ -20,7 +20,7 @@ import { photoExportSize } from './frame_state';
 import { FrameView } from './frame_view';
 import { NO_PREVIEW_TEXT, noPreviewPlaceholder } from './gpu_loss';
 import { createHdrPreview } from './hdr_hookup';
-import { isIpadLayout, loadIpadHist, saveIpadHist, type LayoutMode } from './layout';
+import { isIpadLayout, loadIpadHist, openingTool, saveIpadHist, type LayoutMode } from './layout';
 import { lookCache } from './looks';
 import { LutView } from './lut_view';
 import { zeroKnobs, type AppApi, type Photo } from './model';
@@ -37,8 +37,7 @@ import { showToast } from './toast';
 import './frame.css';
 import './ipad.css';
 
-const HIST_FAST_MISSES = 300;
-const HIST_SLOW_MS = 250;
+const HIST_FAST_MISSES = 300, HIST_SLOW_MS = 250;
 
 export class EditorView {
   private token = 0;
@@ -238,8 +237,7 @@ export class EditorView {
       photo.version === version &&
       this.api.session() === session;
 
-    // 换下一张时总是回到「配方」工具；单带收起状态由 EditorBand 从本地存储记住。
-    this.activeTool = 'recipe';
+    this.activeTool = openingTool(this.shell); // 换下一张时回到开头那一页（电脑和 iPad「调整」，手机「配方」）；单带收起状态由 EditorBand 记住
     this.recipeSub = 'recipe';
     this.histOpen = false;
     this.lookCaption = '';
@@ -459,8 +457,8 @@ export class EditorView {
     const cropBtn = bar.toolButton('crop');
     if (cropBtn) this.cropStage.attachTabButton(cropBtn);
 
-    band.setTool('recipe');
-    bar.setActive('recipe', band.isCollapsed());
+    band.setTool(this.activeTool);
+    bar.setActive(this.activeTool, band.isCollapsed());
     screen.dataset.collapsed = band.isCollapsed() ? '1' : '0';
     this.updateEditedDots();
 
@@ -562,10 +560,12 @@ export class EditorView {
       this.luts.headEl().hidden = sub !== 'lut';
       if (sub === 'lut') this.luts.tabOpened();
     }
+    if (sub === 'recipe' && this.activeTool === 'recipe') this.recipes?.tabOpened(); // 配方参数页这时才露出来（「?」自己弹那一次）
     this.syncIpad(this.layoutMode, sub);
   }
 
   private syncIpad(mode: LayoutMode, recipeSub: 'recipe' | 'lut'): void {
+    this.bar?.syncLayout(isIpadLayout(mode), recipeSub === 'lut');
     this.ipad?.apply({
       mode, histOpen: this.histOpen, recipeSub, lutActive: this.photo?.lut !== null, band: this.band?.el() ?? null,
       stage: this.stage, histWidget: this.histWidget, recipes: this.recipes, luts: this.luts,

@@ -1,6 +1,6 @@
 """电脑浏览器上「存」就是下载（2026-11-26，`browser_serial`）。
 
-- Chromium，没有触摸点、指针精确：编辑器的按钮写「下载」，一键导出后点就绪条的「下载」得到一个浏览器下载；关机图也是下载；网格里两张
+- Chromium，没有触摸点、指针精确：编辑器的按钮写「导出」，一键导出后点就绪条的「下载 JPG」得到一个浏览器下载；关机图也是下载；网格里两张
   一起导出，点一次下载 1 个 ZIP（desktop-export：Safari 一次点击只放行 1 个下载），逐个的链接留着兜底。文件名和字节（ZIP 里的条目）
   与「手机」Chromium（一个触摸点）走共享面板的那份逐字节相同。
 - HDR 跟着屏幕走：窗口从 SDR 屏挪到 HDR 屏，不重载预览就打开；屏幕显示不了 HDR 时舞台下沿说一句。
@@ -31,7 +31,7 @@ pytestmark = pytest.mark.browser_serial
 REPO = Path(__file__).resolve().parents[1]
 DRIVER = REPO / "tests" / "support" / "mobile_desktop_download_browser.mjs"
 NOTE = "这块屏幕显示不了 HDR，导出的照片仍带 HDR"
-FOOT = "「下载」每次都按这里的设置做。做好后点「下载」，文件存到浏览器的下载文件夹。"
+FOOT = "「导出」每次都按这里的设置做。做好后点「下载 JPG」，文件存到浏览器的下载文件夹。"
 
 
 def _sha(path: Path) -> str:
@@ -131,9 +131,9 @@ def test_mobile_desktop_download(tmp_path: Path) -> None:
 
     pc = steps["computer"]
     check(pc["env"]["touch"] == 0 and pc["env"]["fine"] is True, "computer context has no touch and a fine pointer")
-    check(pc["save"]["text"] == "下载" and pc["saveAfter"]["text"] == "下载", "computer: editor button says 下载")
+    check(pc["save"]["text"] == "导出" and pc["saveAfter"]["text"] == "导出", "computer: editor button says 导出")
     check(pc["save"]["aria"] == "导出当前照片并下载", "computer: editor button aria contains 下载")
-    check(pc["ready"]["text"].endswith("做好了 · 下载"), "computer: ready bar says 下载")
+    check(pc["ready"]["text"].endswith("做好了 · 下载 JPG"), "computer: ready bar says 下载 JPG")
     check("存进相册" not in pc["ready"]["aria"] and "下载" in pc["ready"]["aria"], "computer: ready bar aria says 下载")
     check(len(pc["singleNames"]) == 1, "computer: one tap gives one download")
     check(pc["dockGoneAfterSingle"] is True, "computer: ready bar closes after the download")
@@ -151,7 +151,7 @@ def test_mobile_desktop_download(tmp_path: Path) -> None:
     check(len(held_entries) == 2, "computer: one tap downloads both held files in one ZIP")
     check(pc["phaseAfterHeldTap"] in ("running", "ready"), "computer: the held batch resumes in the same tap")
     check(sorted(pc["backupDuringResume"]) == sorted(held_entries), "computer: backup still lists the held files while it resumes")
-    check(pc["restReady"]["text"].endswith("做好了 · 下载"), "computer: the queued photo finished without a second click")
+    check(pc["restReady"]["text"].endswith("做好了 · 下载 JPG"), "computer: the queued photo finished without a second click")
     check(sorted(pc["backupAfterResume"]) == sorted(held_entries), "computer: backup list survives the repaints")
     check(pc["backupClosedByScrim"] is True, "computer: the scrim closes the backup links")
     check(len(pc["restNames"]) == 1 and pc["dockGoneAfterRest"] is True, "computer: the last file downloads and the bar closes")

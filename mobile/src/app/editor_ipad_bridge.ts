@@ -262,6 +262,7 @@ export function createEditorIpadBridge(opts: {
       const ipad = isIpadLayout(s.mode);
       attachIpadNodes(ipad, histArea.root, s.band, dock.el(), s.stage?.parentElement ?? null);
       mountHistForLayout(s.mode, s.histOpen, histArea, s.stage, s.histWidget, opts.hasGpu);
+      histArea.root.dataset.sub = s.recipeSub; // 下面那条是 LUT 时，顶上那一行不出配方状态（ipad.css）
       if (noGpuNotice) {
         if (ipad) {
           if (noGpuNotice.parentElement !== histArea.root) histArea.root.append(noGpuNotice);

@@ -34,6 +34,7 @@ export class EditorBand {
   private readonly heads = new Map<BandTool, HTMLElement>();
   private activeTool: BandTool = 'recipe';
   private collapsed: boolean;
+  private readonly sizes: ResizeObserver | null;
 
   constructor() {
     this.collapsed = loadBandCollapsed();
@@ -96,6 +97,18 @@ export class EditorBand {
     );
 
     this.root.append(this.top, this.body);
+    // 面板还能往下滚时底边淡出一截（电脑上，ipad.css）；换工具时回到顶上。
+    this.body.addEventListener('scroll', () => this.syncFade(), { passive: true });
+    this.sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.syncFade()) : null;
+    this.sizes?.observe(this.body);
+  }
+
+  /** 面板底下还有没露出来的内容：`data-fade="1"`。 */
+  syncFade(): void {
+    const b = this.body;
+    const more = b.scrollHeight - b.clientHeight - b.scrollTop > 1;
+    const want = more ? '1' : '0';
+    if (b.dataset.fade !== want) b.dataset.fade = want;
   }
 
   el(): HTMLElement {
@@ -118,6 +131,7 @@ export class EditorBand {
     panel.hidden = tool !== this.activeTool;
     this.panels.set(tool, panel);
     this.body.append(panel);
+    this.sizes?.observe(panel);
     if (headRight) {
       headRight.hidden = tool !== this.activeTool;
       this.heads.set(tool, headRight);
@@ -134,6 +148,9 @@ export class EditorBand {
     for (const [id, ctrl] of this.heads) {
       ctrl.hidden = id !== tool;
     }
+    // 上一个工具滚到下面，换过来的这一页也从顶上开始（ux-final-editor）。
+    this.body.scrollTop = 0;
+    this.syncFade();
   }
 
   setCollapsed(collapsed: boolean): void {

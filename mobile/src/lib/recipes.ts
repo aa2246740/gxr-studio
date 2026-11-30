@@ -245,7 +245,7 @@ export const DEFAULT_CARD = 'builtin:4';
 /** 未加载相机配方文件时（如导出补查拍摄标签报错）的缓存键。 */
 export const NO_DAT_CAMERA_RECIPE_KEY = 'dat:none';
 /** 桌面 `recipes.js:168`：拍摄标签未记录微调时的说明。 */
-export const CAMERA_RECIPE_LEVELS_UNKNOWN = '微调未知，电脑预测使用配方默认值';
+export const CAMERA_RECIPE_LEVELS_UNKNOWN = '参数未知，预览用配方自己的档位';
 /** 桌面 `api/render_routes.py:100`：编辑器里跟在拍摄配方报错后面的固定说明。 */
 export const CAMERA_RECIPE_EDITOR_SUFFIX = '照片调整仍可保存，暂不生成拍摄配方预测。';
 

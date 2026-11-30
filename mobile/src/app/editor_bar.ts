@@ -1,7 +1,8 @@
-// 编辑器底栏（56pt + 安全区）：四个带图标的工具键（配方 · 调整 · 裁剪 · 更多）+ 右侧主按钮「存到相册」。
+// 编辑器底栏（56pt + 安全区）：四个带图标的工具键（手机：配方 · 调整 · 裁剪 · 更多；电脑和 iPad：调整 · 裁剪 · 配方参数 · 更多）+ 右侧主按钮。
 
 import { saveAria, saveWord } from '../lib/save_mode';
 import { button, el, icon } from './dom';
+import { KNOB_TAB, LUT_TAB } from './recipe_names';
 
 export type BarTool = 'recipe' | 'adjust' | 'crop' | 'more';
 export type BandTool = 'recipe' | 'adjust' | 'crop' | 'more' | 'frame' | 'stamp';
@@ -24,6 +25,9 @@ const TOOL_ICONS: Record<BarTool, string> = {
   more: 'M5 12h.01M12 12h.01M19 12h.01',
 };
 
+/** 电脑和 iPad 的顺序：先「调整」，配方参数放到「裁剪」后面（ux-final-editor）。手机照旧是 TOOL_SPECS 的顺序。 */
+const WIDE_ORDER: readonly BarTool[] = ['adjust', 'crop', 'recipe', 'more'];
+
 const TOOL_SPECS: ReadonlyArray<{ id: BarTool; label: string; isTab: boolean }> = [
   { id: 'recipe', label: '配方', isTab: true },
   { id: 'adjust', label: '调整', isTab: true },
@@ -40,11 +44,13 @@ export class EditorBar {
   private readonly root: HTMLElement;
   private readonly buttons = new Map<BarTool, HTMLButtonElement>();
   private readonly saveBtn: HTMLButtonElement;
+  private readonly toolsWrap: HTMLElement;
 
   constructor(hooks: EditorBarHooks) {
     this.root = el('div', 'toolbar');
     const toolsWrap = el('div', 'toolbar-tools');
     toolsWrap.setAttribute('role', 'tablist');
+    this.toolsWrap = toolsWrap;
 
     for (const spec of TOOL_SPECS) {
       const btn = button('tbtn', '');
@@ -73,6 +79,18 @@ export class EditorBar {
 
   el(): HTMLElement {
     return this.root;
+  }
+
+  /** 版式变了或下面那条换了「配方 / LUT」：排工具键的顺序，写配方那一键的名字。`data-tool="recipe"` 不变。 */
+  syncLayout(wide: boolean, lut: boolean): void {
+    const order = wide ? WIDE_ORDER : TOOL_SPECS.map((spec) => spec.id);
+    order.forEach((id, i) => {
+      const btn = this.buttons.get(id);
+      if (btn && this.toolsWrap.children[i] !== btn) this.toolsWrap.insertBefore(btn, this.toolsWrap.children[i] ?? null);
+    });
+    const lab = this.buttons.get('recipe')?.querySelector('.tlab');
+    const want = wide ? (lut ? LUT_TAB : KNOB_TAB) : '配方';
+    if (lab && lab.textContent !== want) lab.textContent = want;
   }
 
   toolButton(id: BarTool): HTMLButtonElement | null {

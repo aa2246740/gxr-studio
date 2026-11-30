@@ -72,7 +72,7 @@ function paint(card: HTMLElement, api: AppApi, book: Book): void {
     card.append(
       hd,
       why,
-      el('p', 's', isComputerDevice() ? '也可以用自己的校准：在 GXR Studio 里导出校准数据，再点下面的按钮选这个文件。' : `也可以用自己的校准：在 Mac 的 GXR Studio 里导出，用隔空投送发到${thisDevice()}。`),
+      el('p', 's', isComputerDevice() ? '也可以用自己的校准：在 Mac 的 GXR Studio 桌面版里导出校准数据，再点下面的按钮选这个文件。' : `也可以用自己的校准：在 Mac 的 GXR Studio 里导出，用隔空投送发到${thisDevice()}。`),
       importButton(api, book, '选择校准数据文件', true),
     );
   }

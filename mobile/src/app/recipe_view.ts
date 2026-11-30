@@ -1,35 +1,21 @@
 // 编辑器 128pt 单带里的配方视图：配方卡横条（带首「配方 | LUT」切换）、点击已选卡进入微调子页、顶部筛选与状态说明。
 // 状态照设计稿：06c 没校准（中性转换，可以选）、06d 没有相机配方文件（卡片置灰）、06e 只有 JPG。
 
-import type { Engine, Geometry } from '../../../frontend/src/index';
-import { unitOfLens, type Unit } from '../lib/calib';
-import { mergeMeta } from '../lib/exif';
+import type { Engine } from '../../../frontend/src/index';
 import { NEUTRAL_BAKE_KEY } from '../lib/neutral';
-import {
-  adoptedSelectionOf,
-  cameraRecipeErrorOf,
-  cardTag,
-  DEFAULT_CARD,
-  effective,
-  KNOB_NAMES,
-  namesOnly,
-  recipeUnitOf,
-  shelf,
-} from '../lib/recipes';
-import type { AdoptedSelection, CameraRecipeError, Card, Control, Shelf, Shelves } from '../lib/recipes';
+import { cardTag, DEFAULT_CARD, effective, KNOB_NAMES, namesOnly, shelf } from '../lib/recipes';
+import type { Card, Control, Shelf } from '../lib/recipes';
 import { recipeSwitch } from '../lib/recipe_memory';
-import type { UnitState } from './book';
 import { isCatalogMismatch, openMismatchDatSheet, showMismatchHint } from './camfiles_ui';
 import { button, el, icon } from './dom';
 import { exportPaused } from './export_pause';
 import { CardBakeController, lookCache, renderCardThumb } from './looks';
 import { ensureCameraRecipe, needsCameraRecipe, onCameraRecipe, type AppApi, type Photo } from './model';
 import {
-  bitmapId,
   buildIpadRecipeMeta,
   buildKnobRow,
   knobLockNote,
-  centerStripCard,
+  LIVE_KNOBS,
   makeRecipeFilterTile,
   makeRecipeLutSwitch,
   makeRecipeStatusTile,
@@ -41,43 +27,17 @@ import {
   shelfCount,
   type AskSheetHandle,
 } from './recipe_band';
+import { autoShowHelpOnce, helpButton, mountPanelHelp, mountPanelStatus } from './recipe_help';
+import { KNOB_PILL, KNOB_TAB, RESTORE } from './recipe_names';
+import { baselineOf, differs, knobTools, markApplyingRows, openRecipeSheet, restoreLevels } from './recipe_sheet';
+import { activeCardOf, ADJUST, bitmapId, centerStripCard, GEOMETRY, levelsOfCard, orderedControls, sceneOf, shotOf, type Scene, type StageHooks } from './recipe_view_parts';
+
+export type { StageHooks };
 
 const CHECK = 'M5 12.5l4.5 4.5L19 7.5';
-const GEOMETRY: Geometry = { straighten: 0, rotate90: 0, flip: false, vertical: 0, horizontal: 0, distortion: 0, box: null };
-const ADJUST = {
-  exposure_ev: 0,
-  wb: { warm: 0, tint: 0 },
-  contrast: 0,
-  highlight: 0,
-  shadow: 0,
-  black_point: 0,
-  saturation: 0,
-  vibrance: 0,
-  vignette: 0,
-};
-const MINE_EMPTY = '电脑上还没有我的配方。';
+const MINE_EMPTY = '相机配方文件里没有自定义配方。';
 const NEUTRAL_LABEL = '中性转换';
-const PREDICTED_LABEL = '电脑预测';
-
-export interface StageHooks {
-  /** 照片现在是显卡上的 RAW、显卡上的相机 JPG，还是静态图。 */
-  mode(): 'raw' | 'jpg' | 'still';
-  /** 换成这张烘焙表，并写舞台上的标签。 */
-  look(key: string, label: string): void;
-  dragging(): boolean;
-  /** 「配方」页现在开着没有。 */
-  recipeTab(): boolean;
-  /** 几何与裁切框（给配方卡小图裁剪预览）。 */
-  geometry(): Promise<{ geometry: Geometry; cropped: boolean }>;
-  /** 点带首「LUT」切到 LUT 子视图。 */
-  openLut?(): void;
-  /** 当前照片是否选中了 LUT（控制「LUT」键蓝点）。 */
-  lutActive?(): boolean;
-  /** 配方微调拖动时的数值胶囊。 */
-  onScrub?(text: string | null): void;
-  /** 配方改动后刷新底栏圆点。 */
-  onEditedChanged?(): void;
-}
+const PREDICTED_LABEL = '配方预览';
 
 interface Slot {
   card: Card;
@@ -87,20 +47,6 @@ interface Slot {
   sub: HTMLElement;
 }
 
-interface Scene {
-  raw: boolean;
-  gpu: boolean;
-  dat: boolean;
-  photoUnit: Unit | null;
-  unit: Unit;
-  iso: number | null;
-  state: UnitState;
-  list: Shelves | null;
-  generation: number | null;
-  adopted: AdoptedSelection | null;
-  camError: CameraRecipeError | null;
-}
-
 export class RecipeView {
   private token = 0;
   private which: Shelf = 'all';
@@ -108,6 +54,8 @@ export class RecipeView {
   private stripKeys: string[] = [];
   private fineTune = false;
   private activeKnob = '';
+  /** 松手才换的旋钮刚松手、新的表还没换上：这一行的数值变暗，写「套用中…」。 */
+  private applyingKnob: string | null = null;
   private lastScrolledCardId: string | null = null;
   private scrollRaf = 0;
   private readonly head = el('div', 'recipe-head band-recipe-hd');
@@ -169,6 +117,7 @@ export class RecipeView {
     if (this.ipadMode === on) return;
     this.ipadMode = on;
     if (on) this.fineTune = false;
+    if (on) mountPanelHelp(this.panel);
     this.modeSwitchEl?.remove();
     this.modeSwitchEl = on ? null : this.makeModeSwitch();
     if (this.modeSwitchEl) this.panel.prepend(this.modeSwitchEl);
@@ -224,6 +173,7 @@ export class RecipeView {
   /** 「配方」页打开时：没有相机配方文件就提示一次（06d）。 */
   tabOpened(): void {
     if (this.photo.dng && !this.api.book().dat && !this.asked) this.ask();
+    else if (this.ipadMode && this.fineBox.querySelector('.knobs')) autoShowHelpOnce(this.shellEl());
   }
 
   /** 舞台现在该用的那张表的键（长按看原图时由编辑器换成中性）。 */
@@ -237,27 +187,7 @@ export class RecipeView {
   }
 
   private scene(): Scene {
-    const book = this.api.book();
-    const rawDat = book.dat;
-    const dat = book.usableDatFor(this.photo);
-    const adopted = adoptedSelectionOf(this.photo, dat);
-    const camError = cameraRecipeErrorOf(this.photo, rawDat);
-    const meta = mergeMeta(this.photo.jpgMeta, this.photo.dngMeta);
-    const photoUnit = unitOfLens(meta.lens);
-    const unit = recipeUnitOf(this.photo.choice, adopted, photoUnit);
-    return {
-      raw: this.photo.dng !== null,
-      gpu: this.engine !== null,
-      dat: dat !== null,
-      photoUnit,
-      unit,
-      iso: meta.iso,
-      state: book.unitStateFor(this.photo, unit),
-      list: book.shelvesFor(this.photo, unit),
-      generation: dat?.generation ?? null,
-      adopted,
-      camError,
-    };
+    return sceneOf(this.api.book(), this.engine !== null, this.photo);
   }
 
   private cardsOf(scene: Scene): Card[] {
@@ -266,39 +196,15 @@ export class RecipeView {
   }
 
   private levelsOf(card: Card, scene: Scene): Record<string, number> | undefined {
-    const choice = this.photo.choice;
-    if (choice?.id === card.id) return this.photo.levels.get(card.id);
-    if (!choice && scene.adopted?.choice.id === card.id) return scene.adopted.levels;
-    if (!choice && !scene.adopted && card.id === DEFAULT_CARD) return undefined;
-    return this.photo.memory.get(card.id);
-  }
-
-  private chosen(scene: Scene): Card | null {
-    const choice = this.photo.choice;
-    if (!choice || !scene.list || choice.unit !== scene.unit) return null;
-    return shelf(scene.list, 'all').find((card) => card.id === choice.id) ?? null;
-  }
-
-  private adoptedCard(scene: Scene): Card | null {
-    const adopted = scene.adopted;
-    if (!adopted || !scene.list || adopted.choice.unit !== scene.unit) return null;
-    return shelf(scene.list, 'all').find((card) => card.id === adopted.choice.id) ?? null;
+    return levelsOfCard(this.photo, card, scene);
   }
 
   private activeCard(scene: Scene): Card | null {
-    return this.chosen(scene) ?? this.adoptedCard(scene);
+    return activeCardOf(this.photo, scene);
   }
 
   private target(scene: Scene): Card | null {
-    const active = this.activeCard(scene);
-    if (active) return active;
-    return scene.list?.builtin.find((card) => card.id === DEFAULT_CARD) ?? null;
-  }
-
-  private orderedControls(card: Card): Control[] {
-    const amount = card.controls.filter((c) => c.name === 'amount');
-    const rest = card.controls.filter((c) => c.name !== 'amount');
-    return [...amount, ...rest];
+    return this.activeCard(scene) ?? scene.list?.builtin.find((card) => card.id === DEFAULT_CARD) ?? null;
   }
 
   private build(): void {
@@ -535,8 +441,20 @@ export class RecipeView {
       return;
     }
     const target = this.target(scene);
+    const knobs = Boolean(target && scene.raw && scene.state.state === 'ready' && target.controls.length);
+    if (this.fineTune && target && !this.ipadMode) {
+      // 手机配方参数页：标题「配方参数 · 配方名」，右头「相机配方表」和「?」。
+      this.head.append(el('b', 'rname', `${KNOB_TAB} · ${target.name}`), knobTools(() => undefined, () => this.openSheet(target), false, false).root, helpButton());
+      return;
+    }
     this.head.append(el('b', 'rname', target?.name ?? ''));
     if (target) this.head.append(el('span', 'tag neutral-tag', cardTag(target)));
+    if (knobs && target && !this.ipadMode) {
+      const pill = button('knob-pill', KNOB_PILL);
+      pill.dataset.act = 'recipe-knobs';
+      pill.addEventListener('click', () => this.enterFineTune(target));
+      this.head.append(pill);
+    }
   }
 
   private openStatusSheet(scene: Scene): void {
@@ -554,14 +472,17 @@ export class RecipeView {
   private buildFineBox(scene: Scene): void {
     this.fineBox.replaceChildren();
     const target = this.target(scene);
-    if (this.ipadMode) {
-      this.fineBox.append(buildIpadRecipeMeta(scene, target?.name ?? '', target ? cardTag(target) : '', Boolean(this.photo.diptych), this.api.book().datError, (a) => this.handleStatusAction(scene, a), this.hooks.mode() === 'jpg' ? '相机 JPG' : NEUTRAL_LABEL));
-    }
+    const meta = this.ipadMode ? buildIpadRecipeMeta(scene, target?.name ?? '', target ? cardTag(target) : '', Boolean(this.photo.diptych), this.api.book().datError, (a) => this.handleStatusAction(scene, a), this.hooks.mode() === 'jpg' ? '相机 JPG' : NEUTRAL_LABEL) : null;
+    if (meta) this.fineBox.append(meta);
+    if (meta) mountPanelStatus(this.panel, meta.querySelector<HTMLElement>('.ipad-status-btn')); // 状态挪到面板顶上那一行，每个工具都看得见
     if (!scene.raw || !scene.dat || scene.state.state !== 'ready' || !target || !target.controls.length) return;
-    const controls = this.orderedControls(target);
+    const controls = orderedControls(target);
     if (!controls.some((c) => c.name === this.activeKnob)) this.activeKnob = controls[0].name;
     const knobsBox = this.knobs(scene, target, controls);
-    if (this.ipadMode) {
+    const canRestore = differs(target, this.levelsOf(target, scene), this.baseline(scene, target));
+    if (meta) {
+      // 配方名那一行的右头：「还原」「相机配方表」。
+      meta.querySelector('.rmeta')?.append(knobTools(() => this.restore(target), () => this.openSheet(target), canRestore).root);
       this.fineBox.append(knobsBox);
       return;
     }
@@ -580,6 +501,11 @@ export class RecipeView {
       });
       knobChips.append(chip);
     }
+    const restore = button('chip restore-chip', RESTORE);
+    restore.dataset.act = 'recipe-restore';
+    restore.disabled = !canRestore;
+    restore.addEventListener('click', () => this.restore(target));
+    knobChips.append(restore);
     topRow.append(back, knobChips);
     this.fineBox.append(topRow, knobsBox);
   }
@@ -590,6 +516,7 @@ export class RecipeView {
     box.dataset.disabled = scene.gpu ? '0' : '1';
     if (!scene.gpu) box.append(knobLockNote());
     const saved = this.levelsOf(card, scene);
+    const base = this.baseline(scene, card);
     for (const control of controls) {
       const row = buildKnobRow(
         control,
@@ -598,11 +525,73 @@ export class RecipeView {
         (level) => this.setLevel(card, control.name, level),
         (text) => this.hooks.onScrub?.(text),
         !scene.gpu,
+        (level) => this.live(card, control.name, level),
+        { base: base[control.name] },
       );
       row.hidden = !this.ipadMode && control.name !== this.activeKnob;
       box.append(row);
     }
+    this.markApplying(this.applyingKnob, box);
     return box;
+  }
+
+  /** 「还原」回到的档位：拍摄配方用拍摄时记下的，别的配方用默认（不看现在选了什么）。 */
+  private baseline(scene: Scene, card: Card): Record<string, number> {
+    return baselineOf(card, scene.unit, shotOf(this.photo, this.api.book()));
+  }
+
+  private markApplying(name: string | null, box: ParentNode = this.fineBox): void {
+    this.applyingKnob = name;
+    markApplyingRows(box, name);
+  }
+
+  /** 「还原」：这一张卡的档位回到 baseline，一次落定（rev 加一）。 */
+  private restore(card: Card): void {
+    const scene = this.scene();
+    if (this.target(scene)?.id !== card.id || !restoreLevels(this.photo, card, scene.unit, shotOf(this.photo, this.api.book()), this.levelsOf(card, scene))) return;
+    this.applyingKnob = null;
+    const next = this.scene();
+    this.syncSubView(next);
+    this.applyLook(next, true);
+    this.hooks.onEditedChanged?.();
+    void this.renderCards(next, this.token);
+  }
+
+  private openSheet(card: Card): void {
+    const shell = this.shellEl();
+    const scene = this.scene();
+    if (shell && this.target(scene)?.id === card.id) openRecipeSheet(shell, card, scene.unit, this.levelsOf(card, scene));
+  }
+
+  private enterFineTune(card: Card): void {
+    this.fineTune = true;
+    this.activeKnob = orderedControls(card)[0]?.name ?? '';
+    this.syncSubView(this.scene());
+    autoShowHelpOnce(this.shellEl());
+  }
+
+  /**
+   * 拖 `LIVE_KNOBS` 里的旋钮：这一档马上烘焙、换舞台（Book.latest，新的盖掉旧的），不改照片的档位和 rev，松手照旧走 setLevel。
+   * `null` 是拖完了：在跑的结果作废；松手没有提交（拖回原档、指针被取消）就换回提交的那张。
+   */
+  private live(card: Card, name: string, level: number | null): void {
+    const { photo } = this;
+    const book = this.api.book();
+    const scene = this.scene();
+    const [rev, version, session] = [photo.rev, photo.version, this.api.session()];
+    const alive = () =>
+      this.panel.isConnected && this.api.photo(photo.id) === photo && photo.rev === rev && photo.version === version &&
+      this.api.session() === session && this.scene().generation === scene.generation && this.target(this.scene())?.id === card.id;
+    if (level === null) {
+      void book.latest(null);
+      setTimeout(() => alive() && this.applyLook(this.scene()), 0);
+      return;
+    }
+    if (this.target(scene)?.id !== card.id) return;
+    const levels = { ...(this.levelsOf(card, scene) ?? {}), [name]: level };
+    void book.latest(() => book.bake(card, scene.unit, scene.iso, levels)).then((key) => {
+      if (key && alive()) this.show(key, PREDICTED_LABEL);
+    }, () => undefined);
   }
 
   private setLevel(card: Card, name: string, level: number): void {
@@ -629,9 +618,17 @@ export class RecipeView {
     }
     const nextScene = this.scene();
     this.buildHead(nextScene);
+    this.syncRestore(card, nextScene);
+    this.markApplying(!LIVE_KNOBS.has(name) && this.engine && this.hooks.mode() === 'raw' ? name : null);
     this.applyLook(nextScene, true);
     this.hooks.onEditedChanged?.();
     void this.renderCards(nextScene, this.token);
+  }
+
+  /** 改了一格以后「还原」和改过的数值颜色跟着变（旋钮行不重建，正在拖的那根不动）。 */
+  private syncRestore(card: Card, scene: Scene): void {
+    const can = differs(card, this.levelsOf(card, scene), this.baseline(scene, card));
+    for (const btn of this.panel.querySelectorAll<HTMLButtonElement>('[data-act="recipe-restore"]')) btn.disabled = !can;
   }
 
   /** 点一张卡：切配方；再点已选卡则进入 128pt 微调子页。 */
@@ -658,11 +655,7 @@ export class RecipeView {
       card,
     );
     if (switched.same) {
-      if (!this.ipadMode && scene.state.state === 'ready' && card.controls.length > 0) {
-        this.fineTune = true;
-        this.activeKnob = this.orderedControls(card)[0]?.name ?? '';
-        this.syncSubView(scene);
-      }
+      if (!this.ipadMode && scene.state.state === 'ready' && card.controls.length > 0) this.enterFineTune(card);
       return;
     }
     this.photo.memory = switched.memory;
@@ -689,6 +682,7 @@ export class RecipeView {
       this.wanted = NEUTRAL_BAKE_KEY;
       this.bakeCtrl.clearStage();
       this.show(NEUTRAL_BAKE_KEY, NEUTRAL_LABEL);
+      this.markApplying(null);
       return;
     }
     const levels = this.levelsOf(target, scene);
@@ -697,6 +691,7 @@ export class RecipeView {
       this.wanted = key;
       this.bakeCtrl.clearStage();
       this.show(key, PREDICTED_LABEL);
+      this.markApplying(null);
       return;
     }
     if (!this.shown) this.show(NEUTRAL_BAKE_KEY, NEUTRAL_LABEL);
@@ -708,10 +703,14 @@ export class RecipeView {
         if (this.wanted === want && this.panel.isConnected) {
           this.wanted = made;
           this.show(made, PREDICTED_LABEL);
+          this.markApplying(null);
         }
         this.bakeCtrl.endStage(want, target.id);
       },
-      () => this.bakeCtrl.endStage(want, target.id),
+      () => {
+        if (this.wanted === want) this.markApplying(null);
+        this.bakeCtrl.endStage(want, target.id);
+      },
     );
   }
 
@@ -766,7 +765,7 @@ export class RecipeView {
           onError: (err) => {
             const slot = this.slots.find((s) => s.card.id === card.id);
             if (!slot) return;
-            slot.sub.textContent = '无法生成电脑预测';
+            slot.sub.textContent = '无法生成配方预览';
             slot.node.classList.add('lockd');
             slot.node.title = err instanceof Error ? err.message : String(err);
           },

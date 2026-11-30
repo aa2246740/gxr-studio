@@ -581,6 +581,8 @@ async function computerOthers(browser) {
     await pickAll(page, { count: 1 }, manifest.mismatchFiles);
     step.mismatch = await escSheet(page, async () => {
       await page.locator('.gscroll .cell').first().click();
+      // 电脑打开照片先在「调整」（ux-final-editor）：状态瓷砖在「配方参数」那一页。
+      await page.locator('.editor .toolbar [data-tool="recipe"]').click();
       // L13：不匹配的表不再自己弹出，点配方状态瓷砖才开。
       const tile = '.editor [data-act="recipe-status"][data-state="camfiles-mismatch"]';
       await page.waitForSelector(tile, { timeout: 60_000 });

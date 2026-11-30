@@ -246,7 +246,7 @@ GXR_COLOR_DAT_SWEEP=1 GXR_REQUIRE_CORE=1 GXR_REQUIRE_SAMPLES=1 uv run --frozen p
 
 ### WASM
 
-`color_bake(entry, stock, menu_json, ctx_npz, ring_json, params_json)` 返回 `ColorBake`（`bytes()`、`meta`、`summary`），`color_apply(bake_bin, meta_json, codes_f32, params_json)` 返回 uint8；`color_listing(dat_bytes?, library_bytes?)`、`color_controls(dat_bytes?, unit: f64, slot: f64, library_bytes?)`、`color_resolve(dat_bytes, recipe_json, library_bytes?)` 返回带换行的 JSON 字符串（失败抛出含 `kind`、`message` 和可选 `detail` 的核心错误 JSON）。`color_controls` 会先校验有限整数与 `unit`（0..2）/ `slot`（1..8）范围，避免 JS `Number` 转 `i32` 回绕。比较用例在 `mobile/scripts/wasm_cases/color.mjs`，对拍在 `tests/test_core_parity_resolve.py`（另含完整错误 JSON 与非有限/小数边界对比）。
+`color_bake(entry, stock, menu_json, ctx_npz, ring_json, params_json, prior_key?, prior_table?)` 返回 `ColorBake`（`bytes()`、`meta`、`summary`、`grid_key`、`reused`），`color_apply(bake_bin, meta_json, codes_f32, params_json)` 返回 uint8；`color_listing(dat_bytes?, library_bytes?)`、`color_controls(dat_bytes?, unit: f64, slot: f64, library_bytes?)`、`color_resolve(dat_bytes, recipe_json, library_bytes?)` 返回带换行的 JSON 字符串（失败抛出含 `kind`、`message` 和可选 `detail` 的核心错误 JSON）。`color_controls` 会先校验有限整数与 `unit`（0..2）/ `slot`（1..8）范围，避免 JS `Number` 转 `i32` 回绕。比较用例在 `mobile/scripts/wasm_cases/color.mjs`，对拍在 `tests/test_core_parity_resolve.py`（另含完整错误 JSON 与非有限/小数边界对比）。
 
 ## 边框和日期戳（frame）
 
@@ -539,7 +539,16 @@ export-source 的显示域 LUT 和桌面在这台 Mac 上有差：numpy 的矩�
 
 「配方」页在已校准时列出这个配方的全部旋钮（`KNOB_NAMES`，强度在最前），滑块的位置是档位的序号，旧版相机（第 135 代以前）对比度、高光、阴影、饱和度只到 ±5。拖动时只改右边的数字；松手（`change`）才记下档位、重新 resolve 和烘焙。新表做好之前照片留着上一张。每个配方各记各的档位（`photo.levels`），没选配方时动旋钮就选上现在显示的这个。
 
+不动增益网格的旋钮跟手（`LIVE_KNOBS`：对比度、高光、阴影、褪色、色温、色调、分离色调、黑白滤镜）：增益网格（`bake_chroma` 里 683×683 次 `table.forward`，约 0.7 秒）只读 `entry[0]`、扇区字 `entry[115:211]`、原厂 04 的查表矩阵行、模型（`unit_model(stock, ctx, ring)`）和 `step`；这八个旋钮只改曲线字节或条目自己的矩阵行，强度和饱和度改扇区字。`gxr-color` 的 `grid_key` 正是网格读的这些字节的 sha256，`grid_tests.rs` 在真 DAT 上逐配方、逐档证明：键相同网格才相同，复用网格出来的整张表和整张烘焙逐字节一样，八个旋钮的键从来不变。前台烘焙把舞台那张表和它的键当 prior 交给 `color_bake`，键一样 Rust 就拷网格，不一样照常算；不另设缓存，每个 Worker 的峰值内存不比整张烘焙高，JS 里还是 16 张。拖这些旋钮时每换一档就烘焙、换舞台（`Book.latest`：同一时间一个，排着的被新的盖掉），不改档位和 rev；松手照旧 `change` 提交，拖回原档或指针被取消就换回提交的那张。强度、饱和度、键盘和读屏照旧松手才换（松手那次也带 prior）。导出自己用 `EXPORT_STEP` 整张烘焙，不经过这条路。
+
 导入和打开页面恢复时，存之前先跑核心的包级检查 `color_calib_pack`（`gxr-cli color-calib-check --dir` 不带 `--unit`：版本、单元集合、每个单元的文件清单和 SHA-256），旧版本、单元为空或不认得的包不存。`iso` 两边都用 `gxr_color::checked_iso`（f64，有限整数，±(2**53−1) 以内）。单元能不能用交给核心的 `color_calib_check`（`gxr-cli color-calib-check --dir` 背后的 `model_for` 检查：版本、单元、原厂 04 指纹、文件清单、SHA-256、按 ISO 选模型并建模型），两个 ISO 分支各调一次，选出来的 ctx、ring 文件名就是烘焙用的。TS 里只剩 zip 这一层的完整性检查。`color_calib_check(manifest, index_json, blob, stock04, unit, iso)`：manifest 之外的文件拼成一块 `blob`，`index_json` 是 `{"名字": [偏移, 长度]}`，每段先查边界；`iso` 是 f64，必须是有限的整数。和 CLI 的比较用例在 `wasm_cases/color.mjs` 的 `calib`。
+
+### 配方参数页（ux-final-editor，2026-11-30）
+
+- 电脑和 iPad 打开照片先在「调整」（曝光），工具顺序 调整 · 裁剪 · 配方参数 · 更多（`data-tool="recipe"` 不变；下面那条在 LUT 时这一键叫「LUT 设置」）。手机照旧先「配方」，配方名旁边的「参数」胶囊进旋钮页，标题「配方参数 · <配方名>」。界面上的这几个名字和相机配方表的数字格式都在 `app/recipe_names.ts`，改名只改那一个文件。
+- 「?」卡片「两种调法」（`app/recipe_help.ts`）：这台设备第一次打开配方参数页时自己弹一次（`localStorage` 的 `gxr.mobile.recipe_help_seen`），以后只在点「?」时出来。
+- 「相机配方表」（`app/recipe_sheet.ts`）照 `color_listing` 的旋钮顺序和 `label`（Amt Cont High Shad Fade Sat Warm Tint Split / Filt）列这个配方的每一档，改过的行带相机里现在的档位（listing 的 `default`）。Studio 只读存储卡，所以只给表和一句可以复制的话。「还原」回到拍摄时记下的档位（拍摄配方那张卡，回到采用拍摄配方）或配方默认，一次落定、rev 加一；双击旋钮回到同一个档位。
+- 电脑（`(hover: hover) and (pointer: fine)`）宽 >= 1440 时右边面板 512、旋钮两列；更窄时 13" 那一档直方图 104、旋钮一行 36；面板能滚时底边淡出，换工具时回到顶上。有触摸的 iPad 不变。
 
 ### 点卡和配方卡小图怎么分 Worker（`core/pool.ts`，perf-startup 第 8 轮）
 

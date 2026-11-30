@@ -38,6 +38,12 @@ export function isIpadLayout(mode: LayoutMode): boolean {
   return mode === 'ipad-landscape' || mode === 'ipad-portrait';
 }
 
+/** 打开一张照片时先在哪一页：电脑和 iPad 是「调整」（曝光），手机照旧是「配方」（ux-final-editor）。 */
+export function openingTool(shell: HTMLElement): 'adjust' | 'recipe' {
+  const { width, height } = viewportDims(shell);
+  return isIpadLayout(classifyLayout(width, height)) ? 'adjust' : 'recipe';
+}
+
 /** 区分 13 寸（1366×1024 / 1024×1366）与 11 寸及以下（1180×820 等），匹配样稿面板与底条尺寸。 */
 export function ipadSizeOf(width: number, height: number): IpadSize {
   const longEdge = Math.max(width, height);

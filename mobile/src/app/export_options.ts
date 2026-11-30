@@ -46,7 +46,7 @@ const QUALITIES: Array<[QualityTier, string]> = [
   ['low', '低'],
 ];
 /** 电脑浏览器上做好的文件直接下载（2026-11-26）。 */
-const FOOT_COMPUTER = '「下载」每次都按这里的设置做。做好后点「下载」，文件存到浏览器的下载文件夹。';
+const FOOT_COMPUTER = '「导出」每次都按这里的设置做。做好后点「下载 JPG」，文件存到浏览器的下载文件夹。';
 const NO_DAT_GUIDE = '未导入相机配方文件时，导出不会带上相机配方效果：有相机 JPG 的照片导出相机 JPG；只有 RAW、又套用了配方的照片可能导不出。';
 
 function timeRange(photos: Photo[]): string {
@@ -243,7 +243,7 @@ export function mountExportSheet(
   });
   const foot = el('p', 'foot', isComputer() ? FOOT_COMPUTER : '「存到相册」每次都按这里的设置做。做好后点「存进相册」，在系统面板里点「存储图像」。');
   if (isIpadPopover) {
-    sheet.append(el('i', 'arrow up'), head, el('p', 'lead', `「${saveWord()}」每次都按这里的设置做。`), form, go);
+    sheet.append(el('i', 'arrow up'), head, el('p', 'lead', isComputer() ? FOOT_COMPUTER : `「${saveWord()}」每次都按这里的设置做。`), form, go);
   } else {
     sheet.append(el('div', 'grab'), head, el('p', 'lead', timeRange(photos)), form, go, foot);
   }

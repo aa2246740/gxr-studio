@@ -18,6 +18,7 @@ import { ADJUST_NO_GPU_REASON } from './adjust_view';
 import type { Book, UnitState } from './book';
 import { markControlDragEnd } from './drag_guard';
 import { button, el, icon } from './dom';
+import { RELEASE_CUE } from './recipe_names';
 import { registerSheet } from './sheet_lifecycle';
 
 const KNOB_LOCK_ID = 'knob-lock-reason';
@@ -74,7 +75,7 @@ export function makeRecipeLutSwitch(
 export function shelfShortLabel(which: Shelf): string {
   if (which === 'builtin') return '内置';
   if (which === 'looks') return 'Looks';
-  if (which === 'mine') return '我的';
+  if (which === 'mine') return '自定义';
   return '全部';
 }
 
@@ -195,7 +196,7 @@ export function openRecipeFilterSheet(
     ['builtin', '内置', list.builtin.length],
   ];
   if (list.looks.length) items.push(['looks', 'Looks', list.looks.length]);
-  items.push(['mine', '我的配方', list.users.length]);
+  items.push(['mine', '自定义配方', list.users.length]);
 
   const body = el('div', 'filter-list');
   for (const [which, title, count] of items) {
@@ -329,7 +330,7 @@ export function buildStatusBlock(scene: RecipeStatusScene, pickCalib: () => void
   const bring = button('btn primary block', '导入校准数据');
   bring.prepend(icon(PLUS));
   bring.addEventListener('click', pickCalib);
-  box.append(banner, bring, el('p', 'faint small', isComputerDevice() ? '在 GXR Studio 里导出校准数据，再点上面的按钮选这个文件。只需一次。' : `在 Mac 的 GXR Studio 里导出校准数据，用隔空投送发到${thisDevice()}，再点上面的按钮。只需一次。`));
+  box.append(banner, bring, el('p', 'faint small', isComputerDevice() ? '在 Mac 的 GXR Studio 桌面版里导出校准数据，再点上面的按钮选这个文件。只需一次。' : `在 Mac 的 GXR Studio 里导出校准数据，用隔空投送发到${thisDevice()}，再点上面的按钮。只需一次。`));
   return box;
 }
 
@@ -431,6 +432,18 @@ export function knobLockNote(): HTMLElement {
   return note;
 }
 
+/**
+ * 不动增益网格的旋钮：只改曲线或条目自己的矩阵行（core/crates/gxr-color/src/grid_tests.rs 在真 DAT 上逐配方、逐档
+ * 证明过；强度和饱和度改扇区字，不在里面）。拖动时每一档都交给 `onLive`（网格从舞台那张拿，不重算），照片跟着手指走；
+ * 别的旋钮照旧松手才换。哪天哪个 DAT 例外也只是慢，Rust 比过网格键才拿，字节不会错。
+ */
+export const LIVE_KNOBS: ReadonlySet<string> = new Set(['contrast', 'highlight', 'shadow', 'fade', 'warmth', 'tint', 'split', 'filter']);
+
+/**
+ * 一行微调滑块。松手（`change`，键盘和读屏也是它）才 `onLevel` 提交。`LIVE_KNOBS` 拖动中每换一档调 `onLive(档位)`，
+ * 拖完调 `onLive(null)`；`onLive` 不提交任何东西。不在 `LIVE_KNOBS` 里的拖动时数值胶囊后面写「松手生效」。
+ * `extra.base` 是「还原」回到的档位：不一样时数值用强调色；双击滑块回到它（照常走 `onLevel`）。
+ */
 export function buildKnobRow(
   control: Control,
   generation: number | null,
@@ -438,6 +451,8 @@ export function buildKnobRow(
   onLevel: (level: number) => void,
   onScrub?: (text: string | null) => void,
   locked = false,
+  onLive?: (level: number | null) => void,
+  extra: { base?: number } = {},
 ): HTMLElement {
   const levels = choices(control, generation);
   const current = effective(control, savedLevels);
@@ -454,10 +469,12 @@ export function buildKnobRow(
   input.setAttribute('aria-label', label);
   input.disabled = locked;
   if (locked) input.setAttribute('aria-describedby', KNOB_LOCK_ID);
+  const cue = LIVE_KNOBS.has(control.name) ? '' : ` · ${RELEASE_CUE}`;
   const paint = () => {
     const level = levels[Number(input.value)] ?? control.default;
     const text = levelText(control, level);
     value.textContent = text;
+    value.classList.toggle('changed', extra.base !== undefined && level !== extra.base);
     const span = Math.max(1, levels.length - 1);
     const zero = nearestIndex(levels, control.name === 'amount' ? levels[0] : 0);
     const at = Number(input.value);
@@ -467,20 +484,31 @@ export function buildKnobRow(
   };
   paint();
   let dragging = false;
+  const live = LIVE_KNOBS.has(control.name) ? onLive : undefined;
+  // 数值下面那一小格：松手才换的旋钮拖动时写「松手生效」，松手以后由配方视图换成「套用中…」（markApplyingRows）。
+  const tag = el('span', 'applying', '');
+  tag.hidden = true;
   input.addEventListener('pointerdown', () => {
     dragging = true;
-    onScrub?.(`${label} ${value.textContent ?? ''}`);
+    onScrub?.(`${label} ${value.textContent ?? ''}${cue}`);
+    if (cue && !locked) {
+      tag.textContent = RELEASE_CUE;
+      tag.hidden = false;
+    }
   });
   input.addEventListener('input', () => {
     const text = paint();
-    onScrub?.(`${label} ${text}`);
+    onScrub?.(`${label} ${text}${cue}`);
     if (!dragging) onScrub?.(null);
+    else live?.(levels[Number(input.value)] ?? control.default);
   });
   const end = () => {
     if (!dragging) return;
     dragging = false;
+    if (row.dataset.applying !== '1') tag.hidden = true;
     markControlDragEnd();
     onScrub?.(null);
+    live?.(null);
   };
   input.addEventListener('pointerup', end);
   input.addEventListener('pointercancel', end);
@@ -492,40 +520,16 @@ export function buildKnobRow(
     const level = levels[Number(input.value)];
     if (level !== undefined) onLevel(level);
   });
+  input.addEventListener('dblclick', () => {
+    if (locked || extra.base === undefined) return;
+    input.value = String(nearestIndex(levels, extra.base));
+    paint();
+    onLevel(extra.base);
+  });
   const track = el('div', 'slider');
   track.append(input);
-  row.append(el('span', 'lab', label), track, value);
+  row.append(el('span', 'lab', label), track, value, tag);
   return row;
-}
-
-export function centerStripCard(strip: HTMLElement, cardId: string): boolean {
-  if (!strip.isConnected || strip.clientWidth <= 0) return false;
-  const active = strip.querySelector<HTMLElement>('.rc.on');
-  if (!active || active.dataset.card !== cardId) return false;
-  const sr = strip.getBoundingClientRect();
-  const cr = active.getBoundingClientRect();
-  let targetLeft = strip.scrollLeft + (cr.left - sr.left) + cr.width / 2 - sr.width / 2;
-  const usable = (el: Element | null): HTMLElement | null =>
-    el instanceof HTMLElement && el.classList.contains('rc') && !el.classList.contains('lockd') ? el : null;
-  const neighbor = usable(active.nextElementSibling) ?? usable(active.previousElementSibling);
-  if (neighbor) {
-    const nr = neighbor.getBoundingClientRect();
-    const pairLeft = Math.min(cr.left, nr.left);
-    const pairWidth = Math.max(cr.right, nr.right) - pairLeft;
-    const gap = Math.max(0, pairWidth - cr.width - nr.width);
-    // 390pt 竖屏下横条可视宽约 231pt，只把选中卡放正中会把左右邻卡各裁切一截；
-    // 让「选中卡 + 一张邻卡」靠边缘完整落入视口，另一侧邻卡中心也保留在视口内，兼顾完整邻卡点击与三卡中心可达。
-    if (pairWidth <= sr.width && (sr.width - cr.width) / 2 < nr.width + gap) {
-      const edgeInset = Math.max(2, Math.min(6, Math.floor(sr.width - pairWidth - gap - cr.width / 2 - 2)));
-      targetLeft =
-        nr.left >= cr.left
-          ? strip.scrollLeft + (nr.right - sr.right) + edgeInset
-          : strip.scrollLeft + (nr.left - sr.left) - edgeInset;
-    }
-  }
-  const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
-  strip.scrollLeft = Math.max(0, Math.min(maxScroll, targetLeft));
-  return true;
 }
 
 export function buildIpadRecipeMeta(
@@ -563,8 +567,6 @@ export function buildIpadRecipeMeta(
   return wrap;
 }
 
-const bitmapIds = new WeakMap<ImageBitmap, number>();
-let nextBitmapId = 1;
 let nextLutMenuSeq = 1;
 
 export interface LutPinMenuHandle {
@@ -786,13 +788,4 @@ export function createLutPinMenu(onImport: () => void, onSpace: () => void): Lut
       document.removeEventListener('focusin', onDocFocusIn);
     },
   };
-}
-
-export function bitmapId(bitmap: ImageBitmap): number {
-  let id = bitmapIds.get(bitmap);
-  if (!id) {
-    id = nextBitmapId++;
-    bitmapIds.set(bitmap, id);
-  }
-  return id;
 }

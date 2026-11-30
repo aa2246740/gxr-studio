@@ -48,6 +48,12 @@ export interface BakeArgs {
   ctx: ArrayBuffer;
   ring: ArrayBuffer;
   params: string;
+  /**
+   * 一张做好的表（`bake_bytes`）和它的增益网格键。键和这次的一样时 Rust 直接拿它的增益网格，不再重算；
+   * 不一样就照常算。出来的字节两种情况都一样。
+   */
+  priorKey?: string | null;
+  prior?: ArrayBuffer | null;
 }
 
 /** `color_resolve`：这份 DAT 上的一个配方选择（桌面 RecipeSel 的 JSON）。`library` 是同卡的 GXRFX.BIN。 */

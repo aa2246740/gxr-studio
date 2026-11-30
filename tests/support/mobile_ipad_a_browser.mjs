@@ -396,6 +396,8 @@ async function auditLayout(page, session, spec, lAspect, shotDir) {
   const cardBtn = page.locator('[data-recipes="1"] .rc[data-card]:not(.on)').first();
   hits.recipe_pick = await checkHit(page, cardBtn, `${spec.label} recipe_pick`, { click: true });
   if (spec.ipad) {
+    // 电脑和 iPad 打开照片先在「调整」（ux-final-editor）：点开「配方参数」再看旋钮。
+    await checkHit(page, '.toolbar [data-tool="recipe"]', `${spec.label} tool_recipe`, { click: true });
     const visibleKnobs = await page.locator('.panel.recipe .krow').filter({ visible: true }).count();
     check(visibleKnobs >= 1, `${spec.label}: fine-tune knobs not shown directly in Recipe panel (${visibleKnobs})`);
     hits.recipe_finetune = await checkHit(page, '.panel.recipe .krow input[type="range"]', `${spec.label} recipe_finetune`);

@@ -44,19 +44,22 @@ export interface ReadyEntry {
   hdrRequested: boolean;
   result?: Record<string, unknown>;
   cameraRecipeNote?: string;
+  /** 开始导出时这张照片的编辑版本 `rev`（没有就当作不知道）。 */
+  rev?: number;
 }
 
 /**
- * 主按钮文案：单张「第 N 张做好了 · 存进相册」，多张「K 张做好了 · 存进相册」，多批时追加批号。电脑上是「下载」；
+ * 主按钮文案：单张「第 N 张做好了 · 存进相册」，多张「K 张做好了 · 存进相册」，多批时追加批号。电脑上单个文件是「下载 JPG」；
  * 电脑上 2 个以上的文件打成一个 ZIP：「下载（K 张，ZIP）」，拆成几包时「下载第 1/2 包（共 K 张，ZIP）」。
  */
 export function readyShareLabel(positions: ReadonlyArray<number | null>, chunk: number, totalChunks: number): string {
   const n = positions.length;
   const only = n === 1 ? positions[0] : null;
-  const word = readyWord();
-  if (n > 1 && isComputer()) {
+  const computer = isComputer();
+  if (n > 1 && computer) {
     return totalChunks > 1 ? `下载第 ${chunk + 1}/${totalChunks} 包（共 ${n} 张，ZIP）` : `下载（${n} 张，ZIP）`;
   }
+  const word = computer ? '下载 JPG' : readyWord(); // 电脑上单个文件：「第 N 张做好了 · 下载 JPG」
   const base = n === 1 && typeof only === 'number' && only > 0 ? `第 ${only} 张做好了 · ${word}` : `${n} 张做好了 · ${word}`;
   if (totalChunks <= 1) return base;
   return `${base}（第 ${chunk + 1} 批，共 ${totalChunks} 批）`;
@@ -67,7 +70,7 @@ export function readyShareAriaLabel(positions: ReadonlyArray<number | null>, chu
   const n = positions.length;
   const only = n === 1 ? positions[0] : null;
   if (n > 1 && isComputer()) return `${readyShareLabel(positions, chunk, totalChunks)}，${n} 张做好了`;
-  const act = isComputer() ? '下载' : '存进相册，打开系统分享';
+  const act = isComputer() ? '下载 JPG' : '存进相册，打开系统分享'; // 和看得见的字一样（Label in Name）
   const base = n === 1 && typeof only === 'number' && only > 0 ? `第 ${only} 张做好了，${act}` : `${n} 张做好了，${act}`;
   if (totalChunks <= 1) return base;
   return `${base}，第 ${chunk + 1} 批，共 ${totalChunks} 批`;
@@ -358,6 +361,19 @@ export function mountExportDock(
 
 export type PhotoExportState = 'idle' | 'busy' | 'ready';
 
+/**
+ * 编辑状态（photo.rev）在各个面板里改，没有统一的事件：用户每次松手、点按、按键以后，等这些处理函数跑完回调一次，
+ * 再隔 400ms 补一次（有的修改落定得晚一点）。只有两个一次性计时器，不轮询。
+ */
+export function watchEdits(shell: HTMLElement, onEdit: () => void): void {
+  let timers: Array<ReturnType<typeof setTimeout>> = [];
+  const kick = (): void => {
+    for (const t of timers) clearTimeout(t);
+    timers = [setTimeout(onEdit, 0), setTimeout(onEdit, 400)];
+  };
+  for (const type of ['change', 'click', 'pointerup', 'keyup']) shell.addEventListener(type, kick, true);
+}
+
 const READY_BLUE_STATES = new Set(['ready', 'stopped-ready', 'partial-fail', 'running-ready']);
 
 /** 就绪条显示蓝色「存进相册」时把底栏「存到相册」降为次级非蓝按钮，避免同屏两个相近蓝按钮。 */
@@ -407,5 +423,47 @@ export function paintExportMemory(
   if (perf && !perf.hidden) {
     const avg = times.length ? `${Math.round(times.reduce((a, b) => a + b, 0) / times.length)} ms` : '—';
     perf.textContent = `导出 WASM ${mib(marks.wasm)} MiB · JS ${mib(marks.js)} MiB · 待存 ${mib(stagedHigh)} MiB · 每张 ${avg}`;
+  }
+}
+
+/** 导出状态的读屏播报区（从 export_ui.ts 原样搬来，文件不超过 800 行）：同一个 key 不重复播。 */
+export class ExportAnnouncer {
+  private region: HTMLElement | null = null;
+  private lastKey = '';
+  private readonly shell: HTMLElement;
+
+  constructor(shell: HTMLElement) {
+    this.shell = shell;
+  }
+
+  ensure(): HTMLElement {
+    if (!this.region || !this.region.isConnected) {
+      const region = el('div', 'sr-only');
+      region.setAttribute('aria-live', 'polite');
+      region.setAttribute('aria-atomic', 'true');
+      region.dataset.role = 'export-announcer';
+      this.shell.append(region);
+      this.region = region;
+    }
+    return this.region;
+  }
+
+  announce(text: string | null, key: string): void {
+    if (!text || key === this.lastKey) return;
+    this.lastKey = key;
+    const region = this.ensure();
+    region.textContent = '';
+    region.textContent = text;
+  }
+
+  /** 下一次同样的状态照样播。 */
+  forget(): void {
+    this.lastKey = '';
+  }
+
+  /** 收起导出条：忘掉播过的，并清空播报区。 */
+  reset(): void {
+    this.lastKey = '';
+    if (this.region) this.region.textContent = '';
   }
 }

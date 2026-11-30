@@ -10,17 +10,19 @@ import { loadExportHalfframe, loadExportHdr, loadExportQuality, loadExportSize }
 import { cameraRecipeErrorOf } from '../lib/recipes';
 import type { Book } from './book';
 import { el } from './dom';
-import { ExportBatch, PAGE_BUDGET_BYTES, STAGE_CAP_BYTES, STAGE_CAP_HDR_BYTES, type BatchHost, type BatchItem } from './export_batch';
+import { ExportBatch, ScreenWake, PAGE_BUDGET_BYTES, STAGE_CAP_BYTES, STAGE_CAP_HDR_BYTES, type BatchHost, type BatchItem } from './export_batch';
 import { estimatePeak, type BatchFonts } from './export_budget';
 import { handOff, handOffChunks, showDownloadBackup, type DownloadBackup } from './export_handoff';
 import { mountExportSheet, type OpenedExportSheet } from './export_options';
 import { setExportPaused } from './export_pause';
 import { calibGate } from './export_calib_wait';
 import { dev } from './export_dev';
-import { basePhotoId, ExportQueueState, type ExportOptions } from './export_queue';
+import { basePhotoId, ExportQueueState, type ExportOptions, type QueuedJob } from './export_queue';
 import {
+  ExportAnnouncer,
   mountExportDock,
   paintExportMemory,
+  watchEdits,
   paintReadyBar,
   paintRunningSlot,
   stateAnnouncement,
@@ -87,18 +89,19 @@ export class ExportFlow {
   private slotBand: HTMLElement | null = null;
   private sheet: OpenedExportSheet | null = null;
   private readonly detailsSheet: ExportDetailsSheet;
-  private liveRegion: HTMLElement | null = null;
-  private lastAnnouncedKey = '';
+  private readonly announcer: ExportAnnouncer;
   private view: View = 'progress';
   private detailsOpen = false;
   private chunk = 0;
   private chunks: number[][] = [];
   private chunkEntryCount = 0;
-  private wake: { release(): Promise<void> } | null = null;
+  private readonly wake = new ScreenWake();
   /** 队列、待存成片与失败保留状态机（供双击去重、失败后续跑、分批不重发与运行中保存共用）。 */
   private readonly queue = new ExportQueueState<Photo>();
   /** 下载兜底的对象 URL 全记在这里，重画、交出、清空、新的一批和批次结束时统一撤销（Sol r1 P2-03）。 */
   private readonly urls = new Set<string>();
+  /** 就绪条蓝色主胶囊点下去做的事和它交出哪几张（没有时为 null）：编辑器主按钮在照片没改过时走同一条路。 */
+  private pill: { run: () => void; photos: ReadonlySet<string> } | null = null;
   /** 电脑上一次下载几个文件后的兜底链接表：自己抄着文件和 URL，不跟着队列走。 */
   private backup: DownloadBackup | null = null;
   /** 默认校准还在路上时，开始导出前先等它落定（最多几秒，见 export_calib_wait.ts）。 */
@@ -111,6 +114,8 @@ export class ExportFlow {
   ) {
     flowByShell.set(shell, this);
     this.detailsSheet = new ExportDetailsSheet(shell);
+    this.announcer = new ExportAnnouncer(shell);
+    watchEdits(shell, () => this.onEdit());
     const hooks = dev();
     if (hooks) {
       hooks.flow = this;
@@ -132,21 +137,39 @@ export class ExportFlow {
     return this.openSheet(ids, { title: '导出选项', onStart });
   }
 
-  /** 编辑器单点「存到相册」：直接按记住的选项开始导出，不先弹导出选项表；已在导出/排队/待存中的照片不重复发起。 */
+  /** 编辑器单点主按钮：按记住的选项开始导出；导出/排队中的不重复发起。已做好且没再改：和点就绪条一样同步交出；改过：重做，旧的作废。 */
   startQuick(ids: string[], onStart?: () => void): boolean {
-    if (!this.orderedPhotos(ids).length) return false;
+    const asked = this.orderedPhotos(ids), pill = this.pill;
+    if (!asked.length) return false;
     this.closeSheet();
-    this.whenCalib(() => {
-      const photos = this.queue.filterQuickPhotos(this.orderedPhotos(ids), this.batch);
-      if (!photos.length) {
-        this.paint();
-        return;
-      }
-      onStart?.();
-      const hdr = hdrAvailable(photos) && loadExportHdr();
-      const halfframe = photos.some((p) => Boolean(p.diptych)) ? loadExportHalfframe() : 'diptych';
-      this.start(photos, { size: loadExportSize(), quality: loadExportQuality(), hdr, halfframe });
-    });
+    if (pill && asked.every((p) => pill.photos.has(p.id) && this.queue.photoExportState(p.id, this.batch, p.rev) === 'ready')) { pill.run(); return true; } // 前面不能 await
+    this.whenCalib(() => this.quick(ids, onStart));
+    return true;
+  }
+
+  /** 按记住的选项导出这几张，跳过导出/排队中和做好以后没再改的。等校准时可能又改过：按现在的照片和 rev 判断。 */
+  private quick(ids: readonly string[], onStart?: () => void): void {
+    const photos = this.queue.filterQuickPhotos(this.orderedPhotos([...ids]), this.batch);
+    if (!photos.length) return this.paint();
+    onStart?.();
+    const halfframe = photos.some((p) => Boolean(p.diptych)) ? loadExportHalfframe() : 'diptych';
+    this.start(photos, { size: loadExportSize(), quality: loadExportQuality(), hdr: hdrAvailable(photos) && loadExportHdr(), halfframe });
+  }
+
+  /** 重做做好以后又改过的那几张（排在正在跑的后面）。 */
+  private redo(ids: readonly string[]): void { if (ids.length) this.whenCalib(() => this.quick(ids)); }
+
+  /** 用户松手、点按或按键以后：改过的照片的旧成片作废、就绪条重画；主按钮的「已做好」跟着现在的 rev。 */
+  private onEdit(): void { if (this.dropStale().length && this.dock) this.paint(); else this.syncSave(); }
+
+  private dropStale(): Photo[] { return this.queue.dropStale(this.batch, (id) => this.app.photo(id)); }
+
+  /** 交出之前再查一次：点的这几份里有做好以后又改过的，就不交了，改成重做（新的做好后和别的一起再给）。 */
+  private redoStale(picked: readonly ReadyEntry[]): boolean {
+    this.dropStale();
+    if (picked.every((e) => this.queue.current(e))) return false;
+    const owed = this.queue.takeOwed();
+    if (owed.length) this.redo(owed); else this.paint(); // 已经在重做了：只重画
     return true;
   }
 
@@ -158,7 +181,7 @@ export class ExportFlow {
     this.detailsSheet.close(false);
     this.queue.clear();
     this.detailsOpen = false;
-    this.lastAnnouncedKey = '';
+    this.announcer.forget();
     this.chunks = [];
     this.chunk = 0;
     this.chunkEntryCount = 0;
@@ -173,7 +196,7 @@ export class ExportFlow {
     this.syncSave();
   }
   private syncSave(): void { // 编辑器顶栏记着这张的 id（同名的两张 stem 一样）；没有再按 stem 找
-    syncExportSaveButton(this.shell, this.dock, (s) => this.queue.photoExportState(this.shell.querySelector<HTMLElement>('.screen.editor .nav')?.dataset.photoId ?? this.app.photos().find((p) => p.stem === s)?.id ?? '', this.batch)); }
+    syncExportSaveButton(this.shell, this.dock, (s) => { const id = this.shell.querySelector<HTMLElement>('.screen.editor .nav')?.dataset.photoId ?? this.app.photos().find((p) => p.stem === s)?.id ?? ''; return this.queue.photoExportState(id, this.batch, this.app.photo(id)?.rev); }); }
 
   /** 现在还没撤销的对象 URL 有几个（开发服务器的测试读）。 */
   liveUrls(): number {
@@ -237,6 +260,7 @@ export class ExportFlow {
   private batchEntries(batch: ExportBatch): ReadyEntry[] {
     return batch.staged.map((s) => {
       const item = batch.item(s.id);
+      const rev = batch.revs.get(basePhotoId(s.id));
       return {
         id: s.id,
         stem: photoName({ stem: item?.stem ?? s.id, copy: this.app.photo(basePhotoId(s.id))?.copy }),
@@ -245,6 +269,7 @@ export class ExportFlow {
         hdrRequested: Boolean(item?.req.hdr),
         result: batch.results.get(s.id),
         ...(item?.cameraRecipeNote ? { cameraRecipeNote: item.cameraRecipeNote } : {}),
+        ...(rev === undefined ? {} : { rev }),
       };
     });
   }
@@ -257,6 +282,9 @@ export class ExportFlow {
 
   /** 开始或排队一批导出：保留未共享的成片与失败记录，不丢结果。 */
   private start(photos: Photo[], options: ExportOptions): void {
+    // 任何入口（主按钮、网格「导出 N 张」、导出选项）：这几张改过以后的旧成片作废，不再欠重做。
+    this.queue.supersede(photos);
+    this.queue.forgetOwed(photos.map((p) => p.id));
     this.revokeUrls();
     this.view = 'progress';
     const current = this.batch;
@@ -324,6 +352,7 @@ export class ExportFlow {
     this.chunks = [];
     this.chunkEntryCount = 0;
     const batch = new ExportBatch(items, host, options.hdr ? STAGE_CAP_HDR_BYTES : STAGE_CAP_BYTES);
+    batch.revs = new Map(photos.map((p) => [p.id, p.rev])); // 和上面的请求同一刻取：成片就是这个 rev 的样子
     this.batch = batch;
     const begin = (luts: Parameters<ExportCore['begin']>[0]['luts'], f: BatchFonts): void => {
       const packedLogos = logoStore.packLogos(logoIds);
@@ -388,19 +417,7 @@ export class ExportFlow {
 
   private busy(on: boolean): void {
     setExportPaused(on);
-    if (on && !this.wake) {
-      const lock = (navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock;
-      lock?.request('screen').then(
-        (sentinel) => {
-          if (this.batch?.phase === 'running') this.wake = sentinel;
-          else void sentinel.release().catch(() => undefined);
-        },
-        () => undefined,
-      );
-    } else if (!on && this.wake) {
-      void this.wake.release().catch(() => undefined);
-      this.wake = null;
-    }
+    this.wake.set(on, () => this.batch?.phase === 'running');
   }
 
   private clearSlotFlag(): void {
@@ -415,33 +432,14 @@ export class ExportFlow {
     this.slotBand = mountExportDock(this.shell, this.dock, this.slotBand);
   }
 
-  private ensureLiveRegion(): HTMLElement {
-    if (!this.liveRegion || !this.liveRegion.isConnected) {
-      const region = el('div', 'sr-only');
-      region.setAttribute('aria-live', 'polite');
-      region.setAttribute('aria-atomic', 'true');
-      region.dataset.role = 'export-announcer';
-      this.shell.append(region);
-      this.liveRegion = region;
-    }
-    return this.liveRegion;
-  }
-
-  private announce(text: string | null, key: string): void {
-    if (!text || key === this.lastAnnouncedKey) return;
-    this.lastAnnouncedKey = key;
-    const region = this.ensureLiveRegion();
-    region.textContent = '';
-    region.textContent = text;
-  }
-
   private removeDock(): void {
     this.revokeUrls();
     this.detailsSheet.close(false);
     this.detailsOpen = false;
-    this.lastAnnouncedKey = '';
-    if (this.liveRegion) this.liveRegion.textContent = '';
+    this.announcer.reset();
     this.clearSlotFlag();
+    this.queue.takeOwed(); // 就绪条收起：欠着的重做不再自己开始
+    this.pill = null;
     this.dock?.remove();
     this.dock = null;
     this.shell.removeAttribute('data-export');
@@ -450,6 +448,7 @@ export class ExportFlow {
 
   /** 44pt 顶槽 / 40pt 贴底导出条与「详情」底部工作表重画。 */
   private paint(): void {
+    this.dropStale();
     const batch = this.batch;
     // 当前批次进入任意非运行、非 held 状态（含失败后 ready / closed / stopped）且还有排队任务：保留未共享成片与失败，自动跑下一项。
     const next = this.queue.takeNextQueued(batch, (b) => this.batchEntries(b as ExportBatch));
@@ -471,9 +470,10 @@ export class ExportFlow {
       this.dock.setAttribute('role', 'region');
       this.dock.setAttribute('aria-label', '导出状态');
     }
-    this.ensureLiveRegion();
+    this.announcer.ensure();
     this.mountDock();
     const dock = this.dock;
+    this.pill = null;
     const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const dockFocusAct = !this.detailsOpen && activeEl && dock.contains(activeEl) ? (activeEl.dataset.act ?? null) : null;
     // 重画会丢掉旧的下载链接：它们的 URL 先撤销，需要的话导出详情表再建。
@@ -540,6 +540,7 @@ export class ExportFlow {
         onStop: stopNow,
         onToggleDetails: toggleDetails,
       });
+      if (picked.length) this.pill = { run: () => this.shareCarryover(picked), photos: new Set(picked.map((e) => basePhotoId(e.id))) };
       this.syncSave();
       if (this.detailsOpen) {
         this.detailsSheet.render({
@@ -580,8 +581,14 @@ export class ExportFlow {
       this.chunkEntryCount = entries.length;
     }
     const failures = this.queue.allFailures(batch);
+    if (!entries.length && !failures.length && batch?.phase === 'ready') { // 做好的都作废了：收起，等主按钮重做
+      this.batch = null;
+      batch.cancel();
+      this.removeDock();
+      return;
+    }
     const ann = stateAnnouncement(phase, entries, failures, (id) => this.positionOf(id));
-    if (ann) this.announce(ann.text, ann.key);
+    if (ann) this.announcer.announce(ann.text, ann.key);
 
     const onShare = () => this.share(batch, this.chunkEntries(entries));
     paintReadyBar({
@@ -598,6 +605,7 @@ export class ExportFlow {
       onRetry: () => this.retry(batch),
       onToggleDetails: toggleDetails, onDismiss: () => this.dismiss(batch),
     });
+    if (entries.length) this.pill = { run: onShare, photos: new Set(entries.map((e) => basePhotoId(e.id))) };
     this.syncSave();
 
     const showSheet = this.detailsOpen || (this.view === 'noshare' && entries.length > 0);
@@ -635,24 +643,12 @@ export class ExportFlow {
   repicked(photoIds: readonly string[]): void {
     const batch = this.batch;
     const rows = batch?.repickRows(photoIds) ?? [];
-    const carried = this.takeCarriedRepicks(photoIds);
+    const carried = this.queue.takeCarriedRepicks(photoIds, (id) => this.app.photo(id));
     if (rows.length || carried.length) this.retry(batch, rows, carried);
   }
 
-  /** 前一批留下的失败里，读不了、照片还是同一张（没去掉）、这次选回来了的那几行：取出来做成重试任务，别的留着。 */
-  private takeCarriedRepicks(photoIds: readonly string[]): ReturnType<ExportQueueState<Photo>['takeCarriedRetryJobs']> {
-    const want = new Set(photoIds);
-    const failures = this.queue.carriedFailures;
-    const keep = [...failures].filter(([, c]) => c.failure.kind !== 'read' || !want.has(c.photo.id) || this.app.photo(c.photo.id) !== c.photo);
-    if (keep.length === failures.size) return [];
-    for (const [id] of keep) failures.delete(id);
-    const jobs = this.queue.takeCarriedRetryJobs((p) => this.app.photo(p.id) ?? p);
-    for (const [id, c] of keep) failures.set(id, c);
-    return jobs;
-  }
-
   /** `rows` / `picked`：重新选了照片以后自动重试，只做这几行和这几个前一批留下的任务；没给就是手点「重试」，全部重做。 */
-  private retry(batch: ExportBatch | null, rows?: readonly string[], picked?: ReturnType<ExportQueueState<Photo>['takeCarriedRetryJobs']>): void {
+  private retry(batch: ExportBatch | null, rows?: readonly string[], picked?: QueuedJob<Photo>[]): void {
     this.detailsOpen = false;
     this.chunks = [];
     this.chunk = 0;
@@ -710,10 +706,12 @@ export class ExportFlow {
 
   /** 运行中直接保存已做好待存的 carryover：同步在点击里调用 navigator.share（电脑上直接下载），绝不在前面 await。 */
   private shareCarryover(picked: ReadyEntry[]): void {
+    if (this.redoStale(picked)) return;
     const session = this.app.session();
     const ids = picked.map((e) => e.id);
     const done = () => {
       if (this.app.session() !== session) return;
+      const owed = this.queue.takeOwed();
       this.view = 'progress';
       this.detailsOpen = false;
       this.queue.consumeCarryover(ids);
@@ -721,6 +719,7 @@ export class ExportFlow {
       this.chunk = 0;
       this.chunkEntryCount = 0;
       this.paint();
+      this.redo(owed);
     };
     // 取消共享面板：保留 carryover，仍在栏上。
     this.handedOff(handOff(picked.map((e) => e.file), done), picked, done);
@@ -728,17 +727,19 @@ export class ExportFlow {
 
   /** 必须在点击里同步调用，前面不能有 await：共享面板（电脑上是下载）要这次点击的用户激活。 */
   private share(batch: ExportBatch | null, picked: ReadyEntry[]): void {
+    if (this.redoStale(picked)) return;
     const ids = picked.map((e) => e.id);
     const done = () => {
       if (this.batch !== batch) return;
+      const owed = this.queue.takeOwed(); // 交完再重做改过的那几张（先交出去的不会被拷回 carryover）
       if (this.chunk + 1 < this.chunks.length) {
         this.queue.markChunkShared(ids);
         this.chunk += 1;
         this.paint();
-        return;
+      } else {
+        this.finishShare(batch); // 最后一批交出后自动收起，不再多点一次「好」。
       }
-      // 最后一批交出后自动收起，不再多点一次「好」。
-      this.finishShare(batch);
+      this.redo(owed);
     };
     // 关掉了面板（AbortError）或别的失败：留在就绪条，文件还在。
     this.handedOff(handOff(picked.map((e) => e.file), done), picked, done);

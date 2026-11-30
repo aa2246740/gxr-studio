@@ -9,7 +9,9 @@ use gxr_raw::CoreError;
 use crate::cplx::{C, J};
 use crate::hull::equations;
 use crate::matrix::{MatrixRow, matvec};
-use crate::model::{Codes, Coefficients, ENTRY_BYTES, UnitModel, clip, input_codes};
+use crate::model::{
+    Codes, Coefficients, ENTRY_BYTES, Model, SECTOR_WORDS, UnitModel, clip, input_codes,
+};
 use crate::tones::{Table, apply_table, clip_f32};
 
 /// `CODE_MAX`.
@@ -91,25 +93,91 @@ fn grid_cells(nx: u64, ny: u64) -> Result<(usize, usize, usize), CoreError> {
     ))
 }
 
-/// Port of gxr_studio/render/chain.py:224 bake_chroma
-pub fn bake_chroma(model: &UnitModel, entry: &[u8], step: f64) -> Result<ChromaBake, CoreError> {
+/// The lookup matrix row of the factory entry, which places the grid on the (Cb, Cr) plane.
+pub const LOOKUP_ROW: core::ops::Range<usize> = 216..244;
+
+/// Everything the gain grid reads apart from the unit model. `gain_grid` takes nothing else
+/// from the entry or the factory entry, and [`grid_key`] hashes exactly these fields, so two
+/// bakes with the same model and the same key have the same grid.
+#[derive(Clone, Copy, Debug)]
+pub struct GridInputs<'a> {
+    /// `entry[0]`. 3 has no sector model: every cell is a gain of 1.
+    pub kind: u8,
+    /// `entry[SECTOR_WORDS]`, the 24 sector words.
+    pub sectors: &'a [u8],
+    /// `factory[LOOKUP_ROW]`.
+    pub lookup: &'a [u8],
+    /// The grid spacing.
+    pub step: f64,
+}
+
+/// The [`GridInputs`] of a bake, after the same checks `bake_chroma` makes first.
+pub fn grid_inputs<'a>(
+    model: &'a UnitModel,
+    entry: &'a [u8],
+    step: f64,
+) -> Result<GridInputs<'a>, CoreError> {
     if entry.len() != ENTRY_BYTES {
         return Err(value("entry must be 552 bytes"));
     }
     if !(step.is_finite() && step > 0.0) {
         return Err(value("step must be a positive number"));
     }
-    let ramp: Vec<[f64; 3]> = (0..=CODE_MAX)
-        .map(|v| {
-            let x = f64::from(u16::try_from(v).unwrap_or(u16::MAX));
-            [x, x, x]
-        })
-        .collect();
-    let pre = model.model.pre(entry, &ramp)?;
-    let row = MatrixRow::from_bytes(&entry[216..244])?;
-    let m = row.effective();
-    let off = centred(&row);
-    let lookup = MatrixRow::from_bytes(&model.factory[216..244])?;
+    let lookup = model
+        .factory
+        .get(LOOKUP_ROW)
+        .ok_or_else(|| value("factory entry must be 552 bytes"))?;
+    Ok(GridInputs {
+        kind: entry[0],
+        sectors: &entry[SECTOR_WORDS],
+        lookup,
+        step,
+    })
+}
+
+/// The identity of a gain grid: sha256 (hex) over the bytes the unit model is built from
+/// (`unit_model(stock, ctx, ring)`, a pure function of them) and every field of
+/// [`GridInputs`], each length-prefixed. Equal keys mean equal grids.
+pub fn grid_key(model_source: [&[u8]; 3], inputs: &GridInputs<'_>) -> String {
+    let GridInputs {
+        kind,
+        sectors,
+        lookup,
+        step,
+    } = *inputs;
+    let mut text = Vec::with_capacity(
+        64 + model_source.iter().map(|b| b.len() + 8).sum::<usize>() + sectors.len() + 40,
+    );
+    let mut put = |part: &[u8]| {
+        text.extend_from_slice(&(part.len() as u64).to_le_bytes());
+        text.extend_from_slice(part);
+    };
+    put(b"gxr gain grid 1");
+    for part in model_source {
+        put(part);
+    }
+    put(&[kind]);
+    put(sectors);
+    put(lookup);
+    put(&step.to_bits().to_le_bytes());
+    gxr_raw::sha256::sha256_hex(&text)
+}
+
+/// Where the grid lies: the lookup matrix, the eight RGB-cube corners on the (Cb, Cr) plane,
+/// the origin, and the size.
+struct Frame {
+    lookup_matrix: [[f64; 3]; 3],
+    lookup_offset: [f64; 3],
+    corners: Vec<[f64; 2]>,
+    lo: [f64; 2],
+    nx: usize,
+    ny: usize,
+    cells: usize,
+}
+
+fn frame(inputs: &GridInputs<'_>) -> Result<Frame, CoreError> {
+    let step = inputs.step;
+    let lookup = MatrixRow::from_bytes(inputs.lookup)?;
     let lookup_matrix = lookup.effective();
     let lookup_offset = centred(&lookup);
     let mut corners = Vec::with_capacity(8);
@@ -135,13 +203,28 @@ pub fn bake_chroma(model: &UnitModel, entry: &[u8], step: f64) -> Result<ChromaB
     let nx = round_count((hi[0] - lo[0]) / step)? + 1;
     let ny = round_count((hi[1] - lo[1]) / step)? + 1;
     let (nx, ny, cells) = grid_cells(nx, ny)?;
-    let cb: Vec<f64> = (0..nx).map(|k| lo[0] + step * index_f64(k)).collect();
-    let cr: Vec<f64> = (0..ny).map(|k| lo[1] + step * index_f64(k)).collect();
-    let mut gain = crate::size::try_vec(cells, C::new(1.0, 0.0))?;
-    if entry[0] != 3 {
-        let zrow = model.model.sector_z(entry)?;
-        let q = model.model.table.coupling(&zrow);
-        let eqs = equations(&corners)?;
+    Ok(Frame {
+        lookup_matrix,
+        lookup_offset,
+        corners,
+        lo,
+        nx,
+        ny,
+        cells,
+    })
+}
+
+/// The complex gain grid of `bake_chroma`, (ny, nx, 2) float32: one `table.forward` per cell
+/// near the hull, a gain of 1 elsewhere. It reads only `model`, `g` and `f` (`frame(g)`).
+fn gain_grid(model: &Model, g: &GridInputs<'_>, f: &Frame) -> Result<Vec<f32>, CoreError> {
+    let (step, nx, ny) = (g.step, f.nx, f.ny);
+    let cb: Vec<f64> = (0..nx).map(|k| f.lo[0] + step * index_f64(k)).collect();
+    let cr: Vec<f64> = (0..ny).map(|k| f.lo[1] + step * index_f64(k)).collect();
+    let mut gain = crate::size::try_vec(f.cells, C::new(1.0, 0.0))?;
+    if g.kind != 3 {
+        let zrow = model.sector_z(g.sectors)?;
+        let q = model.table.coupling(&zrow);
+        let eqs = equations(&f.corners)?;
         let thr = 2.0 * step * 2.0f64.sqrt();
         for iy in 0..ny {
             for ix in 0..nx {
@@ -155,17 +238,78 @@ pub fn bake_chroma(model: &UnitModel, entry: &[u8], step: f64) -> Result<ChromaB
                     continue;
                 }
                 let probe = if c.abs() < 1e-9 { C::new(1e-3, 0.0) } else { c };
-                gain[iy * nx + ix] = model.model.table.forward(probe, &q)?.over(probe);
+                gain[iy * nx + ix] = model.table.forward(probe, &q)?.over(probe);
             }
         }
     }
-    let mut g = Vec::new();
-    g.try_reserve_exact(cells * 2)
+    let mut out = Vec::new();
+    out.try_reserve_exact(f.cells * 2)
         .map_err(|_| crate::size::too_big())?;
     for v in &gain {
-        g.push(v.re as f32);
-        g.push(v.im as f32);
+        out.push(v.re as f32);
+        out.push(v.im as f32);
     }
+    Ok(out)
+}
+
+/// Port of gxr_studio/render/chain.py:224 bake_chroma
+pub fn bake_chroma(model: &UnitModel, entry: &[u8], step: f64) -> Result<ChromaBake, CoreError> {
+    let g = grid_inputs(model, entry, step)?;
+    let f = frame(&g)?;
+    let gain = gain_grid(&model.model, &g, &f)?;
+    bake_parts(model, entry, &g, &f, gain)
+}
+
+/// `bake_bytes(bake_chroma(model, entry, step))`, taking the gain grid from `prior` when
+/// `prior`'s key equals this bake's [`grid_key`]. `prior` is that earlier bake's key and whole
+/// `bake_bytes` table; its grid bytes are copied as they are, so the table is the same either
+/// way. Returns the table, the bake (its `gain` left empty when the grid was copied; the meta
+/// does not read it), this bake's grid key, and whether the grid was copied.
+pub fn bake_table_keyed(
+    model: &UnitModel,
+    entry: &[u8],
+    step: f64,
+    model_source: [&[u8]; 3],
+    prior: Option<(&str, &[u8])>,
+) -> Result<(Vec<u8>, ChromaBake, String, bool), CoreError> {
+    let g = grid_inputs(model, entry, step)?;
+    let key = grid_key(model_source, &g);
+    let f = frame(&g)?;
+    let grid = prior
+        .filter(|(k, _)| *k == key)
+        .and_then(|(_, table)| table.get(HEAD_FLOATS * 4..))
+        .filter(|bytes| bytes.len() == f.cells * 8);
+    if let Some(bytes) = grid {
+        let head = bake_parts(model, entry, &g, &f, Vec::new())?;
+        let mut out = bake_bytes(&head);
+        out.try_reserve_exact(bytes.len())
+            .map_err(|_| crate::size::too_big())?;
+        out.extend_from_slice(bytes);
+        return Ok((out, head, key, true));
+    }
+    let gain = gain_grid(&model.model, &g, &f)?;
+    let bk = bake_parts(model, entry, &g, &f, gain)?;
+    Ok((bake_bytes(&bk), bk, key, false))
+}
+
+/// The bake for `entry` with grid inputs `g`, frame `f` and gain grid `gain`.
+fn bake_parts(
+    model: &UnitModel,
+    entry: &[u8],
+    g: &GridInputs<'_>,
+    f: &Frame,
+    gain: Vec<f32>,
+) -> Result<ChromaBake, CoreError> {
+    let ramp: Vec<[f64; 3]> = (0..=CODE_MAX)
+        .map(|v| {
+            let x = f64::from(u16::try_from(v).unwrap_or(u16::MAX));
+            [x, x, x]
+        })
+        .collect();
+    let pre = model.model.pre(entry, &ramp)?;
+    let row = MatrixRow::from_bytes(&entry[216..244])?;
+    let m = row.effective();
+    let off = centred(&row);
     let mut pre32 = Vec::with_capacity(pre.len() * 3);
     for p in &pre {
         pre32.extend(p.iter().map(|&v| v as f32));
@@ -174,17 +318,17 @@ pub fn bake_chroma(model: &UnitModel, entry: &[u8], step: f64) -> Result<ChromaB
         pre: pre32,
         matrix: f32x9(&m),
         offset: [off[0] as f32, off[1] as f32, off[2] as f32],
-        gain: g,
-        nx,
-        ny,
-        origin: lo,
-        step,
+        gain,
+        nx: f.nx,
+        ny: f.ny,
+        origin: f.lo,
+        step: g.step,
         input_coefficients: Some(model.coefficients.clone()),
-        lookup_matrix: f32x9(&lookup_matrix),
+        lookup_matrix: f32x9(&f.lookup_matrix),
         lookup_offset: [
-            lookup_offset[0] as f32,
-            lookup_offset[1] as f32,
-            lookup_offset[2] as f32,
+            f.lookup_offset[0] as f32,
+            f.lookup_offset[1] as f32,
+            f.lookup_offset[2] as f32,
         ],
     })
 }
@@ -402,3 +546,7 @@ pub fn from_bytes(
         lookup_offset: take3(12339),
     })
 }
+
+#[cfg(test)]
+#[path = "grid_tests.rs"]
+mod grid_tests;

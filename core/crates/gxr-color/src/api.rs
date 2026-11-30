@@ -4,7 +4,7 @@
 use gxr_raw::{CoreError, Json, sha256::sha256_hex};
 
 use crate::calib::unit_model;
-use crate::chain::{STEP, bake_bytes, bake_chroma, chroma_u8, from_bytes};
+use crate::chain::{STEP, bake_table_keyed, chroma_u8, from_bytes};
 use crate::json_in::{Value, parse};
 use crate::knobs::apply;
 use crate::model::Codes;
@@ -24,6 +24,35 @@ pub fn bake_with_params(
     ring: &[u8],
     params: &[u8],
 ) -> Result<(Vec<u8>, String), CoreError> {
+    let out = bake_reusing(entry, stock, menu, ctx, ring, params, None)?;
+    Ok((out.bytes, out.meta))
+}
+
+/// What [`bake_reusing`] returns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Baked {
+    /// The `bake_bytes` table, the same bytes as [`bake_with_params`].
+    pub bytes: Vec<u8>,
+    /// The meta JSON text, the same as [`bake_with_params`].
+    pub meta: String,
+    /// This table's gain-grid key (`grid_key`).
+    pub grid_key: String,
+    /// The gain grid came from `prior` instead of being computed.
+    pub reused: bool,
+}
+
+/// [`bake_with_params`], plus the table's gain-grid key. `prior` is an earlier table and its
+/// grid key: when that key equals this bake's, its gain grid is copied instead of computed.
+/// The output bytes are the same with or without `prior`.
+pub fn bake_reusing(
+    entry: &[u8],
+    stock: &[u8],
+    menu: Option<&[u8]>,
+    ctx: &[u8],
+    ring: &[u8],
+    params: &[u8],
+    prior: Option<(&str, &[u8])>,
+) -> Result<Baked, CoreError> {
     let params = parse(params)?;
     let step = match params.get("step") {
         None | Some(Value::Null) => STEP,
@@ -41,8 +70,14 @@ pub fn bake_with_params(
         }
     };
     let model = unit_model(stock, ctx, ring)?;
-    let bk = bake_chroma(&model, &entry, step)?;
-    Ok((bake_bytes(&bk), bake_meta(&bk).render()))
+    let (bytes, bk, grid_key, reused) =
+        bake_table_keyed(&model, &entry, step, [stock, ctx, ring], prior)?;
+    Ok(Baked {
+        bytes,
+        meta: bake_meta(&bk).render(),
+        grid_key,
+        reused,
+    })
 }
 
 /// What `color-bake` prints and `color_bake` returns as `summary`: the table's size and

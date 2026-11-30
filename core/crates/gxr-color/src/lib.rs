@@ -26,7 +26,7 @@ mod sector;
 mod size;
 mod tones;
 
-pub use api::{apply_with_params, bake_summary, bake_with_params};
+pub use api::{Baked, apply_with_params, bake_reusing, bake_summary, bake_with_params};
 pub use calib::{
     Context, CtxArrays, ISO_SPLIT, Pick, check_pack, checked_iso, context, load_ctx, model_for,
     unit_model,

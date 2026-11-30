@@ -443,6 +443,9 @@ async function lockGroup(browser, url, engine, kind, vp) {
       // 手机：再点一下选中的配方卡进微调。
       await page.locator('.editor .band .rc.on').first().click();
       await settle(page, 300);
+    } else {
+      // 电脑和 iPad 打开照片先在「调整」（ux-final-editor）：点开「配方参数」再看旋钮。
+      await tool(page, 'recipe');
     }
     out.recipe = await readLocks(page);
     out.recipeClip = await measureClip(page);
