@@ -459,6 +459,9 @@
 .app[data-layout^="ipad"] .ipad-hist-area[data-nogpu="1"] .phead:not(:has(> .phead-status:not([hidden]))),
 .app[data-layout^="ipad"] .ipad-hist-area[data-nogpu="1"] .phead .histbtn,
 .app[data-layout^="ipad"] .ipad-hist-area[data-nogpu="1"] .ipad-hist-slot { display: none; }
+/* 下面那条切到 LUT 时不出配方状态：它只管配方，LUT 页以前也没有它。没有显卡时这一行就整行收起，和改之前一样。 */
+.app[data-layout^="ipad"] .ipad-hist-area[data-sub="lut"] .phead .phead-status,
+.app[data-layout^="ipad"] .ipad-hist-area[data-nogpu="1"][data-sub="lut"] .phead { display: none; }
 .app[data-layout^="ipad"] .nogpu-notice,
 .app[data-layout="phone-landscape"] .nogpu-notice {
   display: flex; align-items: flex-start; gap: 8px; flex: none;
