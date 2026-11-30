@@ -14,6 +14,8 @@ use crate::sector::hue_deg;
 
 /// Entries are always 552 bytes on this path (`datcodec` assembles them).
 pub const ENTRY_BYTES: usize = 552;
+/// The 24 sector words of an entry (four bytes each), all that [`Model::sector_z`] reads.
+pub const SECTOR_WORDS: core::ops::Range<usize> = 115..211;
 
 fn value(message: impl Into<String>) -> CoreError {
     CoreError::new("value", message)
@@ -316,10 +318,15 @@ impl Model {
     }
 
     /// `_sector_z` / the coefficient lines of `predict`: decode, check symmetry, `Z_of_words`.
-    pub fn sector_z(&self, b: &[u8]) -> Result<[C; 24], CoreError> {
+    ///
+    /// `words` is `entry[SECTOR_WORDS]`, the only entry bytes it reads.
+    pub fn sector_z(&self, words: &[u8]) -> Result<[C; 24], CoreError> {
+        if words.len() != SECTOR_WORDS.len() {
+            return Err(value("sector words must be 96 bytes"));
+        }
         let mut ab = [[0i64; 2]; 24];
         for (s, slot) in ab.iter_mut().enumerate() {
-            let w: Vec<i64> = b[115 + 4 * s..119 + 4 * s]
+            let w: Vec<i64> = words[4 * s..4 * s + 4]
                 .iter()
                 .map(|&v| dec(i64::from(v), 128))
                 .collect();
@@ -435,7 +442,7 @@ pub fn predict(
     let pre = model.pre(b, &codes)?;
     let at = 216 + half * 28;
     let row = MatrixRow::from_bytes(&b[at..at + 28])?;
-    let zrow = model.sector_z(b)?;
+    let zrow = model.sector_z(&b[SECTOR_WORDS])?;
     let q = model.table.coupling(&zrow);
     let m = row.effective();
     let lookup = if b[0] != 3 && flavour == Flavour::Unit {

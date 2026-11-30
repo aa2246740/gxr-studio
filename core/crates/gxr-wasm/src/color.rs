@@ -21,7 +21,8 @@ fn rejected_resolve(err: gxr_color::resolve::ResolveError) -> JsValue {
 pub struct ColorBake {
     bytes: Vec<u8>,
     meta: String,
-    summary: String,
+    grid_key: String,
+    reused: bool,
 }
 
 #[wasm_bindgen]
@@ -33,9 +34,24 @@ impl ColorBake {
     }
 
     /// `{"bytes", "sha256", "meta"}`, the CLI's stdout including the newline `println!` adds.
+    /// Hashed when asked: the phone's worker never reads it, and a sha256 of the 3.7 MB table
+    /// costs more in WASM than a bake that reuses its grid.
     #[wasm_bindgen(getter)]
     pub fn summary(&self) -> String {
-        self.summary.clone()
+        format!("{}\n", gxr_color::bake_summary(&self.bytes, &self.meta))
+    }
+
+    /// The table's gain-grid key. A later bake given this key and these bytes as its prior
+    /// copies the grid when its own key is the same.
+    #[wasm_bindgen(getter)]
+    pub fn grid_key(&self) -> String {
+        self.grid_key.clone()
+    }
+
+    /// The gain grid was copied from the prior table instead of computed.
+    #[wasm_bindgen(getter)]
+    pub fn reused(&self) -> bool {
+        self.reused
     }
 
     /// The little-endian float32 table (`bake_bytes`). Consumes the object.
@@ -46,8 +62,11 @@ impl ColorBake {
 
 /// Bake `entry` for the unit whose original 04 entry is `stock`, from a calibration pack's
 /// ctx npz and ring JSON. `params_json` is `{"step", "knobs"}` (both optional); `menu_json`
-/// is `final.json` (may be empty when `knobs` is absent).
+/// is `final.json` (may be empty when `knobs` is absent). `prior_key` and `prior_table` are an
+/// earlier bake's `grid_key` and bytes (both or neither): when the key equals this bake's, the
+/// gain grid is copied from that table. The bytes are the same either way.
 #[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
 pub fn color_bake(
     entry: &[u8],
     stock: &[u8],
@@ -55,20 +74,22 @@ pub fn color_bake(
     ctx_npz: &[u8],
     ring_json: &[u8],
     params_json: &[u8],
+    prior_key: Option<String>,
+    prior_table: Option<Vec<u8>>,
 ) -> Result<ColorBake, JsValue> {
     let menu = if menu_json.is_empty() {
         None
     } else {
         Some(menu_json)
     };
-    let (bytes, meta) =
-        gxr_color::bake_with_params(entry, stock, menu, ctx_npz, ring_json, params_json)
-            .map_err(rejected)?;
-    let summary = format!("{}\n", gxr_color::bake_summary(&bytes, &meta));
+    let prior = prior_key.as_deref().zip(prior_table.as_deref());
+    let made = gxr_color::bake_reusing(entry, stock, menu, ctx_npz, ring_json, params_json, prior)
+        .map_err(rejected)?;
     Ok(ColorBake {
-        bytes,
-        meta,
-        summary,
+        bytes: made.bytes,
+        meta: made.meta,
+        grid_key: made.grid_key,
+        reused: made.reused,
     })
 }
 

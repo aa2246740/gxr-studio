@@ -329,10 +329,12 @@ function bake(id: number, args: BakeArgs): void {
     new Uint8Array(args.ctx),
     new Uint8Array(args.ring),
     new TextEncoder().encode(args.params),
+    args.priorKey ?? undefined,
+    args.prior ? new Uint8Array(args.prior) : undefined,
   );
-  const meta = made.meta;
+  const reply = JSON.stringify({ meta: made.meta, gridKey: made.grid_key, reused: made.reused });
   const bytes = made.bytes();
-  ok(id, meta, [own(bytes)]);
+  ok(id, reply, [own(bytes)]);
 }
 
 async function headSlice(file: File | null): Promise<Uint8Array | null> {
