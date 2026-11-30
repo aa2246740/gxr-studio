@@ -30,7 +30,7 @@ from support.mobile_ui_calib import pack_files
 from test_g250 import _need_g185_or_g250
 from test_mobile_ui_browser import PKG, RUNTIME, _drive, _need, _pairs
 
-pytestmark = pytest.mark.browser_serial
+pytestmark = [pytest.mark.browser_serial, pytest.mark.browser_alone]
 
 REPO = Path(__file__).resolve().parents[1]
 DRIVER = REPO / "tests" / "support" / "mobile_ux_final_editor_browser.mjs"
