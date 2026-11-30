@@ -49,16 +49,17 @@ export interface ReadyEntry {
 }
 
 /**
- * 主按钮文案：单张「第 N 张做好了 · 存进相册」，多张「K 张做好了 · 存进相册」，多批时追加批号。电脑上是「下载」；
+ * 主按钮文案：单张「第 N 张做好了 · 存进相册」，多张「K 张做好了 · 存进相册」，多批时追加批号。电脑上单个文件是「下载 JPG」；
  * 电脑上 2 个以上的文件打成一个 ZIP：「下载（K 张，ZIP）」，拆成几包时「下载第 1/2 包（共 K 张，ZIP）」。
  */
 export function readyShareLabel(positions: ReadonlyArray<number | null>, chunk: number, totalChunks: number): string {
   const n = positions.length;
   const only = n === 1 ? positions[0] : null;
-  const word = readyWord();
-  if (n > 1 && isComputer()) {
+  const computer = isComputer();
+  if (n > 1 && computer) {
     return totalChunks > 1 ? `下载第 ${chunk + 1}/${totalChunks} 包（共 ${n} 张，ZIP）` : `下载（${n} 张，ZIP）`;
   }
+  const word = computer ? '下载 JPG' : readyWord(); // 电脑上单个文件：「第 N 张做好了 · 下载 JPG」
   const base = n === 1 && typeof only === 'number' && only > 0 ? `第 ${only} 张做好了 · ${word}` : `${n} 张做好了 · ${word}`;
   if (totalChunks <= 1) return base;
   return `${base}（第 ${chunk + 1} 批，共 ${totalChunks} 批）`;

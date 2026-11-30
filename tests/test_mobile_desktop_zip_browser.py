@@ -136,7 +136,7 @@ def test_mobile_desktop_batch_downloads_one_zip(tmp_path: Path) -> None:
         check(row["dockGone"] is True, "a 1-photo download closes the ready bar")
         singles[row["names"][0]] = _sha(out_dir / f"single-{row['names'][0]}")
     check(len(singles) == 14, f"14 distinct single downloads (got {len(singles)})")
-    check(pc["singles"][0]["label"].endswith("做好了 · 下载"), "a single file keeps its label")
+    check(pc["singles"][0]["label"].endswith("做好了 · 下载 JPG"), "a single file says 下载 JPG")
 
     for key, prefix, n in (("b11", "zip11-", 11), ("b14", "zip14-", 14)):
         row = pc[key]

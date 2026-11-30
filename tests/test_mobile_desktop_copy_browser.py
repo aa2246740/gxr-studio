@@ -120,7 +120,7 @@ def test_mobile_desktop_copy_computer_has_no_phone_words(tmp_path: Path, monkeyp
         check(hits == [], f"computer: {name} has no phone-only words: {sorted(set(hits))}")
     start = screens["start"]
     check(start["hero"]["phone"] is False and start["hero"]["device"] == "computer", "computer: the start picture draws no phone")
-    check("选照片，换配方，下载" in start["text"], "computer: heading says 下载")
+    check("选照片，换配方，导出" in start["text"], "computer: heading says 导出")
     check("这台电脑" in start["text"], "computer: privacy line says 这台电脑")
     check("怎么把存储卡接到电脑" in start["text"], "computer: help link wording")
     help_text = screens["help"]["text"]
@@ -133,7 +133,7 @@ def test_mobile_desktop_copy_computer_has_no_phone_words(tmp_path: Path, monkeyp
         check(line in help_text, f"computer help sheet: {line}")
     check("把存储卡接到这台电脑，在弹出的窗口里选照片。" in screens["remembered"]["text"], "computer: remembered lead text")
     check("怎么把存储卡接到电脑" in screens["gridMore"]["text"], "computer: grid ⋯ help row")
-    check("换配方、下载" in screens["pulled"]["text"], "computer: pulled-card sheet says 下载")
+    check("换配方、导出" in screens["pulled"]["text"], "computer: pulled-card sheet says 导出")
     calib_line = "在 GXR Studio 里导出校准数据，再点上面的按钮选这个文件"
     check(calib_line in screens["recipeStatus"]["text"], "computer: calibration line has no AirDrop")
     check("选择 GXRCE.DAT 和 GXRFX.BIN" in screens["askDat"]["text"], "computer: camera-files button has no 「文件」")
@@ -145,7 +145,7 @@ def test_mobile_desktop_copy_computer_has_no_phone_words(tmp_path: Path, monkeyp
     check(screens.get("offImageGo") == "下载", f"computer: off-image button says 下载 (F4): {screens.get('offImageGo')!r}")
     check("标志只保存在这台电脑上" in screens["logo"]["text"], "computer: logo footnote")
     glyphs = screens["exportOptions"]["glyphs"]
-    check(any(g["text"] == "下载" for g in glyphs), f"computer: export options has a 下载 button: {glyphs}")
+    check(any(g["text"] == "导出" for g in glyphs), f"computer: export options has an 导出 button: {glyphs}")
     check(all(g["share"] is False for g in glyphs), f"computer: no share glyph on download buttons: {glyphs}")
 
 
