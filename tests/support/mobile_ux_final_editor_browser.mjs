@@ -1,5 +1,5 @@
 // ux-final-editor（2026-11-30）：电脑和 iPad 打开照片先在「调整」、工具顺序和「配方参数 / LUT 设置」、「?」卡片自己弹一次、
-// 「对照表」三种配方的行、「还原」一次落定、双击回到打开时的档位、松手才换的旋钮的「松手生效 / 套用中…」、手机「参数」胶囊。
+// 「相机配方表」三种配方的行、「还原」一次落定、双击回到打开时的档位、松手才换的旋钮的「松手生效 / 套用中…」、手机「参数」胶囊。
 // 开发服务器（读得到 __gxrEdits）、SwiftShader、上传合成校准包。stdout 只打一行 JSON，没有照片名、拍摄时间或 EXIF。
 
 import { readFileSync } from 'node:fs';
@@ -179,7 +179,7 @@ async function computer(out) {
     await frames(page);
     c.outside = await help(page);
 
-    // 对照表：彩色（9 行）、原厂标准（8 行，没有 Amt）、黑白（Cont High Shad Fade Filt）。
+    // 相机配方表：彩色（9 行）、原厂标准（8 行，没有 Amt）、黑白（Cont High Shad Fade Filt）。
     await pickCard(page, 'builtin:1', 9);
     const color = await readSheet(page);
     await pickCard(page, 'builtin:4', 8);
@@ -188,7 +188,7 @@ async function computer(out) {
     const mono = await readSheet(page);
     out.sheets = { color, stock, mono };
 
-    // 改两格 → 对照表标出来、「还原」能点、数值是强调色；「还原」只加一次 rev，档位回去。
+    // 改两格 → 相机配方表标出来、「还原」能点、数值是强调色；「还原」只加一次 rev，档位回去。
     await pickCard(page, 'builtin:1', 9);
     const r0 = await restoreState(page);
     const plain = await knobVal(page, 'contrast');

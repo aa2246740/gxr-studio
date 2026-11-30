@@ -4,11 +4,11 @@
 - 电脑 1512×982 和 iPad 1366×1024 打开照片在「调整」（曝光），顺序 调整 · 裁剪 · 配方参数 · 更多；下面那条在 LUT 时那一键叫「LUT 设置」，
   里面是 LUT 面板。手机照旧先「配方」。
 - 「?」卡片：配方参数页第一次打开时自己弹一次，最宽 320；Esc、点外面、「知道了」关；以后只在点「?」时出来（换照片也不弹）。
-- 「对照表」：彩色 9 行、原厂标准 8 行没有 Amt、黑白 Cont High Shad Fade Filt；相机的写法、中文名、大号等宽数字；改过的行有圆点和
+- 「相机配方表」：彩色 9 行、原厂标准 8 行没有 Amt、黑白 Cont High Shad Fade Filt；相机的写法、中文名、大号等宽数字；改过的行有圆点和
   相机里的档位；表头、表尾和「复制文字」那一句。电脑居中最宽 460，手机是底部面板。
 - 「还原」：改过才能点，点一次 rev 只加 1、档位回到打开时；双击一根旋钮回到打开时的档位；改过的数值是强调色。
 - 饱和度（松手才换）：拖动时「松手生效」，松手以后「套用中…」直到新表换上。
-- 手机：配方名旁边「参数」，点开是「配方参数 · <配方名>」，右头「对照表」和「?」，旋钮条末尾「还原」；再点选中的卡照样进去。
+- 手机：配方名旁边「参数」，点开是「配方参数 · <配方名>」，右头「相机配方表」和「?」，旋钮条末尾「还原」；再点选中的卡照样进去。
 - 换工具时面板回到顶上；配方卡写「配方预览」，筛选表写「自定义配方」。
 
 报告里没有文件名、拍摄时间或 EXIF。`GXR_UX_EDITOR_REPORT=<文件>` 把整份报告写下来；`GXR_UX_EDITOR_SHOTS=<目录>` 存截图。
@@ -51,7 +51,7 @@ CN = {
 }
 HELP = (
     "两种调法 调整：修这张照片。曝光、对比度、颜色都在这里，只算进导出的照片。"
-    " 配方参数：改配方本身。数字和相机菜单一样，点「对照表」可以在相机里照着设。"
+    " 配方参数：改配方本身。数字和相机菜单一样，点「相机配方表」可以在相机里照着设。"
     " GXR Studio 只读存储卡，不会改相机里的配方。 知道了"
 )
 FOOT = "GXR Studio 只读存储卡，请照表在相机里设置。"
@@ -93,7 +93,7 @@ def _sheet_rows(sheet: dict[str, Any], want: list[str]) -> None:
     assert [r["cam"] for r in rows] == want, rows
     assert [r["cn"] for r in rows] == [CN[c] for c in want]
     assert all(r["digits"] >= 20 and "tabular-nums" in r["tabular"] for r in rows), rows
-    assert sheet["title"] == "对照表" and sheet["foot"] == FOOT and sheet["copyBtn"] == "复制文字"
+    assert sheet["title"] == "相机配方表" and sheet["foot"] == FOOT and sheet["copyBtn"] == "复制文字"
 
 
 def test_editor_opens_on_adjust_with_knob_page_sheet_and_restore(tmp_path: Path) -> None:
@@ -127,7 +127,7 @@ def test_editor_opens_on_adjust_with_knob_page_sheet_and_restore(tmp_path: Path)
     assert ip["qInTop"] == 1 and ip["help"]["open"] is True  # iPad 也是这台设备第一次
     assert ph["autoOpen"]["open"] is True and ph["helpAgain"]["open"] is False
 
-    # 3. 对照表：三种配方的行；表头；电脑居中最宽 460。
+    # 3. 相机配方表：三种配方的行；表头；电脑居中最宽 460。
     sheets = got["sheets"]
     _sheet_rows(sheets["color"], COLOR_ROWS)
     _sheet_rows(sheets["stock"], STOCK_ROWS)
@@ -138,7 +138,7 @@ def test_editor_opens_on_adjust_with_knob_page_sheet_and_restore(tmp_path: Path)
     assert box["width"] <= 460 and abs(box["left"] - box["right"]) <= 1 and abs(box["top"] - box["bottom"]) <= 1, box
     assert not any(r["changed"] for r in sheets["color"]["rows"]) and sheets["color"]["copied"] == "GR 正片（相机里 · 01）：和相机里一样"
 
-    # 4. 还原：没改不能点；改了对比度两格、褪色一格：强调色、对照表两行有圆点、复制那一句；点一次 rev +1，档位回去。
+    # 4. 还原：没改不能点；改了对比度两格、褪色一格：强调色、相机配方表两行有圆点、复制那一句；点一次 rev +1，档位回去。
     r = got["restore"]
     assert r["r0"] == {"text": "还原", "disabled": True}
     assert r["plain"]["changed"] is False and r["changedVal"]["changed"] is True and r["changedVal"]["color"] != r["plain"]["color"]
@@ -164,7 +164,7 @@ def test_editor_opens_on_adjust_with_knob_page_sheet_and_restore(tmp_path: Path)
     assert ph["cards"]["pill"] == "参数" and ph["cards"]["fine"] is False
     name = ph["cards"]["name"]
     assert ph["knobs"]["name"] == f"配方参数 · {name}" and ph["knobs"]["fine"] is True
-    assert ph["knobs"]["sheetBtn"] == "对照表" and ph["knobs"]["q"] is True and ph["knobs"]["qRightOfSheet"] is True
+    assert ph["knobs"]["sheetBtn"] == "相机配方表" and ph["knobs"]["q"] is True and ph["knobs"]["qRightOfSheet"] is True
     assert ph["knobs"]["chips"][-1] == "还原" and ph["knobs"]["lbl"] == ph["cards"]["lbl"]
     assert ph["viaCard"]["fine"] is True and ph["viaCard"]["name"] == "配方参数 · GR 正片" and ph["viaCard"]["chips"][-1] == "还原"
     sb = ph["sheetBox"]
@@ -245,7 +245,7 @@ def test_wide_computer_panel_fits_all_knobs(tmp_path: Path) -> None:
         assert 500 <= row["panelW"] <= 520, (size, row["panelW"])
         rec, adj = row["recipe"], row["adjust"]
         assert rec["knobs"] == 9 and rec["knobsVisible"] == 9 and rec["columns"] == 2, (size, rec)
-        assert rec["target"] is True, (size, "对照表 visible", rec)
+        assert rec["target"] is True, (size, "相机配方表 visible", rec)
         assert adj["target"] is True, (size, "全部重置 visible", adj)
         before, after = row["photo"]["before"], row["photo"]["after"]
         assert before and after and after["w"] >= before["w"] - 4 and after["h"] >= before["h"] - 4, (size, row["photo"])

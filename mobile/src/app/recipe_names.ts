@@ -1,4 +1,4 @@
-// 配方参数页的名字和对照表的数字格式（ux-final-editor，2026-11-30）。名字还没最后定，界面上的叫法都从这里拿，改名只改这一个文件。
+// 配方参数页的名字和相机配方表的数字格式（ux-final-editor，2026-11-30）。名字机主 11-30 定了（配方参数、相机配方表），界面上的叫法都从这里拿，改名只改这一个文件。
 
 import { levelText, type Control } from '../lib/recipes';
 
@@ -9,7 +9,7 @@ export const LUT_TAB = 'LUT 设置';
 /** 手机配方名旁边进旋钮页的小胶囊。 */
 export const KNOB_PILL = '参数';
 /** 照着在相机里设的那张表。 */
-export const SHEET_NAME = '对照表';
+export const SHEET_NAME = '相机配方表';
 /** 「?」卡片的标题。 */
 export const HELP_TITLE = '两种调法';
 /** 回到打开这张照片时的档位。 */
@@ -29,7 +29,7 @@ export const RELEASE_CUE = '松手生效';
 export const APPLYING = '套用中…';
 
 /**
- * 对照表上的数字。相机屏幕上怎么写（`+7` 还是 `7`、`100` 还是 `100%`）还要机主看一眼；在那之前和旋钮一样（`+7`、`0`、`-2`、强度 `100`）。
+ * 相机配方表上的数字。相机屏幕上怎么写（`+7` 还是 `7`、`100` 还是 `100%`）还要机主看一眼；在那之前和旋钮一样（`+7`、`0`、`-2`、强度 `100`）。
  */
 export function sheetLevel(control: Control, level: number): string {
   return levelText(control, level);

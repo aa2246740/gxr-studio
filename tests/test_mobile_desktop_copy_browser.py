@@ -60,7 +60,7 @@ COMPUTER_SCREENS = (
 COMPARED = tuple(name for name in COMPUTER_SCREENS if name != "editorPage")
 # ux-final-export（2026-11-30）的文案。
 HELP_PULL = "拔卡前，先确认照片已经{}。GXR Studio 只读存储卡，不会改动卡上的任何文件。"
-FIRST_RUN_COMPUTER = "先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。也可以点「选文件夹」选整张卡，一次读完。"
+FIRST_RUN_COMPUTER = "先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。"
 FIRST_RUN_TOUCH = "先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。"
 CALIB_COMPUTER = "也可以用自己的校准：在 Mac 的 GXR Studio 桌面版里导出校准数据，再点下面的按钮选这个文件。"
 EXPORT_LEAD_COMPUTER = "「导出」每次都按这里的设置做。做好后点「下载 JPG」，文件存到浏览器的下载文件夹。"

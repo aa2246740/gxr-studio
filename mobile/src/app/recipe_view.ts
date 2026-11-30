@@ -443,7 +443,7 @@ export class RecipeView {
     const target = this.target(scene);
     const knobs = Boolean(target && scene.raw && scene.state.state === 'ready' && target.controls.length);
     if (this.fineTune && target && !this.ipadMode) {
-      // 手机配方参数页：标题「配方参数 · 配方名」，右头「对照表」和「?」。
+      // 手机配方参数页：标题「配方参数 · 配方名」，右头「相机配方表」和「?」。
       this.head.append(el('b', 'rname', `${KNOB_TAB} · ${target.name}`), knobTools(() => undefined, () => this.openSheet(target), false, false).root, helpButton());
       return;
     }
@@ -480,7 +480,7 @@ export class RecipeView {
     const knobsBox = this.knobs(scene, target, controls);
     const canRestore = differs(target, this.levelsOf(target, scene), this.baseline(scene, target));
     if (meta) {
-      // 配方名那一行的右头：「还原」「对照表」。
+      // 配方名那一行的右头：「还原」「相机配方表」。
       meta.querySelector('.rmeta')?.append(knobTools(() => this.restore(target), () => this.openSheet(target), canRestore).root);
       this.fineBox.append(knobsBox);
       return;

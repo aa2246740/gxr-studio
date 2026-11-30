@@ -1,4 +1,4 @@
-// 配方参数页的「对照表」和「还原」（ux-final-editor）。对照表：这个配方的每个旋钮，按相机菜单的顺序和相机自己的写法
+// 配方参数页的「相机配方表」和「还原」（ux-final-editor）。相机配方表：这个配方的每个旋钮，按相机菜单的顺序和相机自己的写法
 // （核心 listing 的 `label`，Amt / Cont / …），旁边中文名和大号数字；改过的那行带圆点和相机里现在的档位。
 // GXR Studio 只读存储卡，所以只给一张表照着在相机里设，外加一句可以复制的话。
 // 「还原」回到打开这张照片时的档位：拍摄配方用拍摄时记下的档位，别的配方用它自己的默认档位。
@@ -82,7 +82,7 @@ export interface KnobTools {
   sheet: HTMLButtonElement;
 }
 
-/** 配方名那一行右头的「还原」「对照表」（手机上「还原」另放在旋钮条末尾，这里只出「对照表」）。 */
+/** 配方名那一行右头的「还原」「相机配方表」（手机上「还原」另放在旋钮条末尾，这里只出「相机配方表」）。 */
 export function knobTools(onRestore: () => void, onSheet: () => void, canRestore: boolean, withRestore = true): KnobTools {
   const root = el('div', 'knob-tools');
   const restore = button('knob-tool', RESTORE);
@@ -124,7 +124,7 @@ async function copyText(text: string): Promise<boolean> {
   return ok;
 }
 
-/** 打开对照表。电脑和 iPad 居中、最宽 460；手机是底部面板。 */
+/** 打开相机配方表。电脑和 iPad 居中、最宽 460；手机是底部面板。 */
 export function openRecipeSheet(shell: HTMLElement, card: Card, unit: Unit, levels: Levels): () => void {
   const scrim = el('div', 'scrim');
   const sheet = el('div', 'ms recipe-sheet');

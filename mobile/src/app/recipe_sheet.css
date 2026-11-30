@@ -1,4 +1,4 @@
-/* 「对照表」和配方名一行右头的「还原」「对照表」（recipe_sheet.ts）。手机是底部面板；电脑和 iPad 由 ipad.css 的 .ms 居中，最宽 460。 */
+/* 「相机配方表」和配方名一行右头的「还原」「相机配方表」（recipe_sheet.ts）。手机是底部面板；电脑和 iPad 由 ipad.css 的 .ms 居中，最宽 460。 */
 .knob-tools { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
 .knob-tool {
   min-width: 44px;

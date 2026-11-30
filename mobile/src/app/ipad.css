@@ -1,6 +1,6 @@
 /* 电脑上的光标和悬停提示单独放在 pointer.css（ipad.css 由 boot.ts 和 editor.ts 引入，跟着一起进包）。 */
 @import './pointer.css';
-/* 配方参数页的「?」卡片和「对照表」（ux-final-editor）：和 ipad.css 一起进主包，编辑器那块懒加载的包里不能带 CSS。 */
+/* 配方参数页的「?」卡片和「相机配方表」（ux-final-editor）：和 ipad.css 一起进主包，编辑器那块懒加载的包里不能带 CSS。 */
 @import './recipe_help.css';
 @import './recipe_sheet.css';
 
@@ -549,7 +549,7 @@
 .app .panel.adjust[data-disabled="1"] .curves-chip:disabled { opacity: 0.42; color: var(--text-3); cursor: not-allowed; }
 
 /* ---------- 电脑（有悬停、指针精确）上的右边面板（ux-final-editor，2026-11-30）。有触摸的 iPad 匹配不到，尺寸不变。
-   面板能往下滚时底边淡出一截（EditorBand 写 data-fade）；配方参数页改过的档位用强调色，对照表在屏幕中间。 ---------- */
+   面板能往下滚时底边淡出一截（EditorBand 写 data-fade）；配方参数页改过的档位用强调色，相机配方表在屏幕中间。 ---------- */
 .app[data-layout^="ipad"] .panel.recipe .krow .val.changed { color: var(--accent-text); }
 .app[data-layout^="ipad"] .rmeta .knob-tools { margin-right: -10px; }
 .app[data-layout^="ipad"] .ms.recipe-sheet { top: 50%; bottom: auto; transform: translate(-50%, -50%); max-height: calc(100% - 48px); }

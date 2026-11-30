@@ -75,7 +75,7 @@ export function makeRecipeLutSwitch(
 export function shelfShortLabel(which: Shelf): string {
   if (which === 'builtin') return '内置';
   if (which === 'looks') return 'Looks';
-  if (which === 'mine') return '我的';
+  if (which === 'mine') return '自定义';
   return '全部';
 }
 
