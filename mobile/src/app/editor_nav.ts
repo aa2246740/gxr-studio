@@ -171,7 +171,7 @@ export function openEditorMoreSheet(host: HTMLElement, api: AppApi, photo: Photo
   const entries: Array<[string, string, string, () => void]> = [
     [
       'more-copy',
-      '复制调整',
+      '复制配方和调整',
       '选要复制的项目，套用到别的照片',
       () => openCopySheet(host, api, photo, () => undefined),
     ],

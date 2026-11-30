@@ -183,7 +183,7 @@ export function renderHelp(host: HTMLElement): HTMLElement {
     el(
       'p',
       'faint',
-      `拔卡前，先确认照片已经${isComputerDevice() ? '下载好' : '存到相册'}。除了在胶片柜里点「写入存储卡」，GXR Studio 不会改动存储卡上的文件。`,
+      `拔卡前，先确认照片已经${isComputerDevice() ? '导出好' : '存到相册'}。GXR Studio 只读存储卡，不会改动卡上的任何文件。`,
     ),
   );
   const licences = el('p', 'faint licence-links');
