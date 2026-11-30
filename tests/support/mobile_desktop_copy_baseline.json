@@ -14,7 +14,10 @@
    "text": "校准与配方文件\n完成\n相机配方文件\n未记住\n\n存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN。选一次就会留在这台 iPad，以后只选照片。\n\n选择相机配方文件…\n校准数据\n未校准\n\n默认校准没有下载下来，可能没联网。配方只显示中性转换，和相机里的颜色不同。\n\n也可以用自己的校准：在 Mac 的 GXR Studio 里导出，用隔空投送发到这台 iPad。\n\n选择校准数据文件"
   },
   "editor": {
-   "attrs": [],
+   "attrs": [
+    "aria-label=配方状态：未校准",
+    "title=未校准"
+   ],
    "text": "未校准"
   },
   "editorMore": {

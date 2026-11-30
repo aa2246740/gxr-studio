@@ -5,6 +5,7 @@
   aria-label / title / placeholder 都不含禁词；起始页的图不画手机；「下载」按钮不用共享图标。
 - WebKit 手机（390×844）和 iPad（1032×1376，Mac UA + 5 个触摸点）：同样这些屏，文字和属性与基线逐字相同
   （`support/mobile_desktop_copy_baseline.json`，3b5b535d 上抓的，2026-11-30 ux-final-export 只改了帮助、编辑器 ⋯ 那几句后重抓；
+  同一天 ux-final-editor 复审 P2 把配方状态挪到 iPad 面板顶上，编辑器那屏多了它的 aria-label 和 title，又重抓一次；
   日期和钟点换成 #）。
 - ux-final-export：三种设备上帮助那句、首次打开的起始页、编辑器 ⋯「这张照片」「复制配方和调整」、时间戳那行的「关」、
   套用前确认框的宽度（电脑和 iPad 最宽 460px、居中）。
