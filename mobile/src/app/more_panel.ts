@@ -31,7 +31,7 @@ export class MorePanel {
     this.list.replaceChildren();
 
     const frameName = FRAME_NAMES[photo.border.style] || '无';
-    const stampText = stampSummary(photo.stamp, photo.border);
+    const stampText = photo.stamp.enabled ? stampSummary(photo.stamp, photo.border) : '关'; // 没开时间戳时第二行写「关」
     const curveText = curveJson(photo.curve) ? '已调' : '';
 
     const rows: Array<{ key: string; title: string; sub: string; run: () => void }> = [

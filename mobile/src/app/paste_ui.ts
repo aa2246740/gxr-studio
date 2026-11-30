@@ -128,7 +128,7 @@ export function openCopySheet(host: HTMLElement, api: AppApi, photo: Photo, onCo
   const sheet = el('div', 'ms paste-sheet');
   sheet.dataset.state = 'copy-options';
   const head = el('div', 'hd');
-  head.append(el('h2', '', '复制调整'));
+  head.append(el('h2', '', '复制配方和调整'));
   const cancel = button('nb', '取消');
   head.append(cancel);
   const rows = el('div', 'popts');

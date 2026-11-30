@@ -138,7 +138,7 @@ def test_mobile_ui_group_copy_apply_pick_and_undo(tmp_path: Path) -> None:
     group = steps["group"]
     assert group["button"] == "复制 2 项"
     lead = "套用时只改勾选的项目，别的保持不变。勾选会记住，下次还是这几项。"
-    for line in ("复制调整", "配方 / 风格", "配方、LUT", "调整", "几何", "裁剪", "边框", "时间戳", "（这张没有设置）", lead):
+    for line in ("复制配方和调整", "配方 / 风格", "配方、LUT", "调整", "几何", "裁剪", "边框", "时间戳", "（这张没有设置）", lead):
         assert line in group["sheet"], line
     targets = len(group3) - 1
     where = group["where"]

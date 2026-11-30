@@ -158,7 +158,7 @@ export function openEditorMoreSheet(host: HTMLElement, api: AppApi, photo: Photo
   sheet.dataset.state = 'editor-more';
   if (isIpad) sheet.dataset.popover = '1';
   const head = el('div', 'hd');
-  head.append(el('h2', '', '更多'));
+  head.append(el('h2', '', '这张照片')); // 只有底栏那个叫「更多」（2026-11-30）
   const done = button('nb', '完成');
   head.append(done);
   const view = overlay(host, sheet, () => view.close());
@@ -171,7 +171,7 @@ export function openEditorMoreSheet(host: HTMLElement, api: AppApi, photo: Photo
   const entries: Array<[string, string, string, () => void]> = [
     [
       'more-copy',
-      '复制调整',
+      '复制配方和调整',
       '选要复制的项目，套用到别的照片',
       () => openCopySheet(host, api, photo, () => undefined),
     ],
@@ -341,7 +341,7 @@ export function mountEditorNav(shell: HTMLElement, api: AppApi, photo: Photo, in
 
   const more = button('nb plain', '…');
   more.dataset.act = 'editor-more';
-  more.setAttribute('aria-label', '更多');
+  more.setAttribute('aria-label', '这张照片');
   more.addEventListener('click', () => openEditorMoreSheet(shell, api, photo));
 
   right.append(hdrWrap, more);

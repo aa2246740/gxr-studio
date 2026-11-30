@@ -168,6 +168,8 @@ export class ExportBatch {
   /** 每张从交给 Worker 到拿回文件的毫秒数。 */
   readonly times: number[] = [];
   phase: Phase = 'running';
+  /** 开始这一批时每张照片（照片 id）的编辑版本 `rev`：做好以后又改过的，主按钮重新导出（2026-11-30）。 */
+  revs: ReadonlyMap<string, number> = new Map();
   /** 还没做的照片（按网格顺序）。停在上限时留着，交出去以后接着做（Sol r1 P2-02）。 */
   private queue: string[] = [];
   private loop: Promise<void> | null = null;
@@ -525,5 +527,26 @@ export class ExportBatch {
   /** 测试用：等这一轮跑完。 */
   settled(): Promise<void> {
     return this.loop ?? Promise.resolve();
+  }
+}
+
+/** 导出时不让屏幕睡（从 export_ui.ts 原样搬来，文件不超过 800 行）。拿到锁时 `running()` 已经不成立就马上放掉。 */
+export class ScreenWake {
+  private wake: { release(): Promise<void> } | null = null;
+
+  set(on: boolean, running: () => boolean): void {
+    if (on && !this.wake) {
+      const lock = (navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock;
+      lock?.request('screen').then(
+        (sentinel) => {
+          if (running()) this.wake = sentinel;
+          else void sentinel.release().catch(() => undefined);
+        },
+        () => undefined,
+      );
+    } else if (!on && this.wake) {
+      void this.wake.release().catch(() => undefined);
+      this.wake = null;
+    }
   }
 }
