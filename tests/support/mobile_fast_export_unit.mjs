@@ -510,6 +510,47 @@ test('export_queue: a ready file made before the last edit is stale; supersede d
   assert.equal(queue.photoExportState('p1', staleBatch, 3), 'ready', 'dismiss forgets superseded revs');
 });
 
+test('export_queue: dropStale drops ready files edited since and owes a redo; a running pre-edit export does not hide the main button (review r1)', async () => {
+  const { ExportQueueState } = await import('../../mobile/src/app/export_queue.ts');
+  const queue = new ExportQueueState();
+  const a = { id: 'a', rev: 2 };
+  const b = { id: 'b', rev: 5 };
+  const photos = new Map([['a', a], ['b', b]]);
+  const fileA = new File([new Uint8Array(3)], 'A_gxr.jpg');
+  const fileB = new File([new Uint8Array(4)], 'B_gxr.jpg');
+  // A ready ZIP batch with A (rev 2) and B made at rev 4; B was edited to rev 5 since.
+  const ready = { phase: 'ready', states: new Map([['a', 'ok'], ['b', 'ok']]), failures: new Map(), staged: [], revs: new Map([['a', 2], ['b', 4]]), savedCount: () => 0 };
+  const entries = [
+    { id: 'a', stem: 'A', file: fileA, position: 1, hdrRequested: false, rev: 2 },
+    { id: 'b', stem: 'B', file: fileB, position: 2, hdrRequested: false, rev: 4 },
+  ];
+  assert.deepEqual(queue.dropStale(ready, (id) => photos.get(id)).map((p) => p.id), ['b']);
+  assert.deepEqual(queue.readyEntries([], entries).map((e) => e.id), ['a'], 'B pre-edit file is never offered, A still is');
+  assert.equal(queue.current(entries[1]), false);
+  assert.deepEqual(queue.dropStale(ready, (id) => photos.get(id)), [], 'already dropped: nothing new');
+  assert.deepEqual(queue.takeOwed(), ['b']);
+  assert.deepEqual(queue.takeOwed(), [], 'taking clears the owed list');
+  // Carryover entries edited since are dropped the same way, and forgetOwed removes a photo that is exporting again.
+  const q2 = new ExportQueueState();
+  q2.carryover = [{ id: 'a', stem: 'A', file: fileA, position: 1, hdrRequested: false, rev: 1 }];
+  assert.deepEqual(q2.dropStale(null, (id) => photos.get(id)).map((p) => p.id), ['a']);
+  assert.deepEqual(q2.carryover, []);
+  q2.forgetOwed(['a']);
+  assert.deepEqual(q2.takeOwed(), []);
+  // Running batch started at rev 4, photo now rev 5: not "busy" for the main button, so a re-export can queue behind it.
+  const q3 = new ExportQueueState();
+  const running = { phase: 'running', states: new Map([['b', 'run']]), failures: new Map(), staged: [], revs: new Map([['b', 4]]), savedCount: () => 0 };
+  assert.equal(q3.photoExportState('b', running, 4), 'busy', 'unchanged since the start: still busy');
+  assert.equal(q3.photoExportState('b', running, 5), 'idle', 'edited since the start: the main button may queue a redo');
+  assert.equal(q3.enqueueOrPrepareStart([b], { size: 'small', quality: 'low', hdr: false }, running, () => []), 'queued');
+  q3.supersede([b]);
+  assert.equal(q3.photoExportState('b', running, 5), 'busy', 'once queued it is busy again, no double redo');
+  // When the pre-edit run finishes, its file is not offered and not owed (the redo is already queued).
+  const done = { ...running, phase: 'ready', states: new Map([['b', 'ok']]) };
+  assert.deepEqual(q3.dropStale(done, (id) => photos.get(id)), []);
+  assert.deepEqual(q3.readyEntries([], [{ id: 'b', stem: 'B', file: fileB, position: 2, hdrRequested: false, rev: 4 }]), []);
+});
+
 test('export_ready: photo positions are listed in grid order (r2 P3)', async () => {
   const { readyPositionsSummary } = await import('../../mobile/src/app/export_ready.ts');
   assert.equal(readyPositionsSummary([1, 6, 5]), '第 1 张、第 5 张、第 6 张');

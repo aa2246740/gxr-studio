@@ -74,6 +74,8 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
    * 免得就绪条同时（或先）给出改之前的那份。
    */
   private readonly superseded = new Map<string, number>();
+  /** 做好以后又改过、成片作废了、还没重做的照片 id：下一次从就绪条交出以后一起重做（就绪条收起就忘掉）。 */
+  private readonly owed = new Set<string>();
   private currentOptions: ExportOptions | null = null;
   private currentPhotos = new Map<string, TPhoto>();
   private carriedSaved = 0;
@@ -94,15 +96,19 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
     return this.carriedSaved + inBatch + this.sharedIds.size;
   }
 
-  /** 判断某张照片是否正在导出或排队等待导出（批次停止后不再算进行中）。 */
-  isInProgress(id: string, batch: ActiveBatchView | null): boolean {
+  /**
+   * 判断某张照片是否正在导出或排队等待导出（批次停止后不再算进行中）。给了 `rev` 时，正在跑的那份是改之前开始的就不算：
+   * 主按钮要能在它后面排一次重做（排着的任务开跑时才取请求，总是最新的）。
+   */
+  isInProgress(id: string, batch: ActiveBatchView | null, rev?: number): boolean {
     if (!id) return false;
     for (const job of this.pendingQueue) {
       if (job.photos.some((p) => p.id === id)) return true;
     }
     if (batch && (batch.phase === 'running' || batch.phase === 'held')) {
+      const made = batch.revs?.get(id);
       for (const [entryId, state] of batch.states) {
-        if (basePhotoId(entryId) === id && (state === 'wait' || state === 'run')) return true;
+        if (basePhotoId(entryId) === id && (state === 'wait' || state === 'run')) return this.currentRev(id, made) && revFresh(made, rev);
       }
     }
     return false;
@@ -133,7 +139,7 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
 
   /** 区分「正在导出/排队」「已做好待存」「未加入」三态，避免导出中误报「已做好」。给了 `rev` 时改过以后的旧成片算「未加入」。 */
   photoExportState(id: string, batch: ActiveBatchView | null, rev?: number): PhotoExportState {
-    if (this.isInProgress(id, batch)) return 'busy';
+    if (this.isInProgress(id, batch, rev)) return 'busy';
     if (this.isReadyUnsaved(id, batch, rev)) return 'ready';
     return 'idle';
   }
@@ -177,8 +183,45 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
     this.carryover = this.carryover.filter((entry) => this.current(entry));
   }
 
+  /**
+   * 就绪条里（carryover 和这一批做好的）做好以后又改过的照片：成片作废（同 supersede），记下欠一次重做。返回这几张。
+   * `photoNow` 取照片现在的样子；找不到的照片不算。
+   */
+  dropStale(batch: ActiveBatchView | null, photoNow: (id: string) => TPhoto | undefined): TPhoto[] {
+    const made = new Map<string, number | undefined>();
+    for (const entry of this.carryover) {
+      if (this.current(entry) && !this.sharedIds.has(entry.id)) made.set(basePhotoId(entry.id), entry.rev);
+    }
+    if (batch && batch.phase !== 'closed') {
+      for (const [entryId, state] of batch.states) {
+        const id = basePhotoId(entryId);
+        if (state === 'ok' && !this.sharedIds.has(entryId) && this.currentRev(id, batch.revs?.get(id))) made.set(id, batch.revs?.get(id));
+      }
+    }
+    const stale: TPhoto[] = [];
+    for (const [id, rev] of made) {
+      const photo = photoNow(id);
+      if (photo && !revFresh(rev, photo.rev)) stale.push(photo);
+    }
+    this.supersede(stale);
+    for (const photo of stale) this.owed.add(photo.id);
+    return stale;
+  }
+
+  /** 取出欠着重做的照片 id（取完就清空）。 */
+  takeOwed(): string[] {
+    const ids = [...this.owed];
+    this.owed.clear();
+    return ids;
+  }
+
+  /** 这几张要导出了：不再欠重做。 */
+  forgetOwed(ids: readonly string[]): void {
+    for (const id of ids) this.owed.delete(id);
+  }
+
   /** 这份成片没有被改过以后的重新导出顶掉。 */
-  private current(entry: ReadyEntry): boolean {
+  current(entry: ReadyEntry): boolean {
     return this.currentRev(basePhotoId(entry.id), entry.rev);
   }
 
@@ -363,6 +406,7 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
     this.carriedFailures.clear();
     this.sharedIds.clear();
     this.superseded.clear();
+    this.owed.clear();
     this.currentOptions = null;
     this.currentPhotos.clear();
     this.carriedSaved = 0;

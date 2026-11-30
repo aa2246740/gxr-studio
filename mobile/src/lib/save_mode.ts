@@ -20,7 +20,7 @@ export function readyWord(): string {
 /** 底栏主按钮的读屏名称（Label in Name：含按钮上的字）。`ready` / `busy`：就绪条亮着、当前照片已做好或正在导出。 */
 export function saveAria(state: 'default' | 'ready' | 'busy' = 'default'): string {
   const save = saveWord();
-  if (state === 'ready') return `${save}：当前照片已做好，请点上方${readyWord()}`;
+  if (state === 'ready') return `${save}：当前照片已做好，请点上方${isComputer() ? '下载 JPG' : readyWord()}`;
   if (state === 'busy') return `${save}：当前照片正在导出`;
   return isComputer() ? '导出当前照片并下载' : '导出当前照片并存到相册';
 }
