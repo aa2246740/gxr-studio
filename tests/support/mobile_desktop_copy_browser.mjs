@@ -238,6 +238,31 @@ async function walk(browser, label, options, inits) {
     await closeTop(page);
     return seen;
   });
+  // ux-final-export：底栏「更多」里「时间戳」那一行没开时第二行写「关」（手机是底部表，电脑和 iPad 是侧栏）。
+  await step('stampRow', async () => {
+    await visibleClick(page, '.editor .toolbar [data-tool="more"]');
+    const row = page.locator('[data-more="stamp"]').filter({ visible: true }).first();
+    await row.waitFor({ state: 'visible', timeout: 15_000 });
+    const sub = (await row.locator('small').innerText().catch(() => '')).trim();
+    if (await page.locator('.ms .more-list').count()) await closeTop(page);
+    await visibleClick(page, '.editor .toolbar [data-tool="recipe"]');
+    return { sub };
+  });
+  // ux-final-export：套用前的确认框（和应用同一个模块）在电脑和 iPad 上最宽 460px、居中；手机照旧左右各留 24px。
+  await step('confirmDlg', async () =>
+    page.evaluate(async () => {
+      const ui = await import('/src/app/paste_ui.ts');
+      const host = document.querySelector('.app');
+      ui.openConfirm(host, {}, { title: '套用到这一组的 0 张？', body: '', targets: [], range: '', afterApply: () => undefined });
+      const dlg = host.querySelector('.dlg.paste-dlg');
+      const r = dlg.getBoundingClientRect();
+      const h = host.getBoundingClientRect();
+      const seen = { width: r.width, left: r.left - h.left, right: h.right - r.right, appWidth: h.width };
+      dlg.querySelector('.acts button').click(); // 「取消」：走它自己的关闭
+      seen.closed = !host.querySelector('.dlg.paste-dlg');
+      return seen;
+    }),
+  );
   await step('exportOptions', async () => {
     await editorMore(page);
     await visibleClick(page, '[data-act="more-export-options"]');
@@ -246,7 +271,7 @@ async function walk(browser, label, options, inits) {
     const seen = await grab(page, '.ms[data-state="export-sheet"]');
     const glyphs = await page.evaluate((share) => {
       const sheet = document.querySelector('.ms[data-state="export-sheet"]');
-      const btns = [...(sheet?.querySelectorAll('button') ?? [])].filter((b) => /下载|存到相册/.test(b.textContent ?? ''));
+      const btns = [...(sheet?.querySelectorAll('button') ?? [])].filter((b) => /下载|导出|存到相册/.test(b.textContent ?? ''));
       return btns.map((b) => ({ text: b.textContent.trim(), share: [...b.querySelectorAll('svg path')].some((p) => p.getAttribute('d') === share) }));
     }, manifest.shareGlyph);
     await closeTop(page);
