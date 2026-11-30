@@ -579,7 +579,8 @@ export class Book {
       const lane = background ? new Lane() : null;
       job = whenExportIdle().then(() => {
         if (generation !== this.generation) throw new Error('相机配方文件或校准数据换了');
-        return this.io.bake({ entry: copy(entry), stock: copy(stock), menu: '', ctx: copy(files.ctx), ring: copy(files.ring), params: '{"step":0.375}' }, lane ?? false);
+        const prior = lane ? null : this.priorFor(`bake:${generation}:${unit}:${model}:`);
+        return this.io.bake({ entry: copy(entry), stock: copy(stock), menu: '', ctx: copy(files.ctx), ring: copy(files.ring), params: '{"step":0.375}', ...prior }, lane ?? false);
       });
       if (lane) this.laneOf.set(job, lane);
       this.bakes.set(key, job);
@@ -594,6 +595,39 @@ export class Book {
     } else if (!background) this.laneOf.get(job)?.promote();
     await job;
     return key;
+  }
+
+  /** 拖动时的烘焙（`latest`）：`liveSeq` 每来一个加一，`liveEpoch` 拖完加一。`liveTail` 是最后一个的尾巴。 */
+  private liveSeq = 0;
+  private liveEpoch = 0;
+  private liveTail: Promise<unknown> = Promise.resolve();
+
+  /**
+   * 拖动时用：同一时间只跑一个 `job`，排着的被新的盖掉就不跑（不攒旧的）。跑完的结果按先后交回，拖完（`job` 为 null）
+   * 以后还在跑的那个交回 null。被盖掉的、出错的也是 null。调用方拿到键以后还要自己核对照片和 rev。
+   */
+  latest(job: (() => Promise<string>) | null): Promise<string | null> {
+    const seq = ++this.liveSeq;
+    if (!job) {
+      this.liveEpoch += 1;
+      return Promise.resolve(null);
+    }
+    const epoch = this.liveEpoch;
+    const run = this.liveTail.then(() => (seq === this.liveSeq && epoch === this.liveEpoch ? job() : null));
+    this.liveTail = run.catch(() => null);
+    return run.then(
+      (key) => (epoch === this.liveEpoch ? key : null),
+      () => null,
+    );
+  }
+
+  /**
+   * 前台烘焙交给 Rust 的 prior：舞台正在用的那张（同一份文件和校准、同一单元和模型）的拷贝和增益网格键。拖色调旋钮时
+   * 两张的网格一样，Rust 直接拿来用；不一样 Rust 照常算，字节都一样。不另外缓存，内存还是 Book 的 16 张。
+   */
+  private priorFor(prefix: string): { priorKey: string; prior: ArrayBuffer } | null {
+    const made = this.pinned.startsWith(prefix) ? this.done.get(this.pinned) : undefined;
+    return made?.gridKey ? { priorKey: made.gridKey, prior: made.data.slice(0) } : null;
   }
 
   /** 这张表已经做好、还在 JS 的缓存里（不装进显卡，也不算用过一次）。网格上的预烘焙用它跳过做好的表。 */

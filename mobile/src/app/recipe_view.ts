@@ -2,7 +2,7 @@
 // 状态照设计稿：06c 没校准（中性转换，可以选）、06d 没有相机配方文件（卡片置灰）、06e 只有 JPG。
 
 import type { Engine, Geometry } from '../../../frontend/src/index';
-import { unitOfLens, type Unit } from '../lib/calib';
+import { unitOfLens } from '../lib/calib';
 import { mergeMeta } from '../lib/exif';
 import { NEUTRAL_BAKE_KEY } from '../lib/neutral';
 import {
@@ -16,9 +16,8 @@ import {
   recipeUnitOf,
   shelf,
 } from '../lib/recipes';
-import type { AdoptedSelection, CameraRecipeError, Card, Control, Shelf, Shelves } from '../lib/recipes';
+import type { Card, Control, Shelf } from '../lib/recipes';
 import { recipeSwitch } from '../lib/recipe_memory';
-import type { UnitState } from './book';
 import { isCatalogMismatch, openMismatchDatSheet, showMismatchHint } from './camfiles_ui';
 import { button, el, icon } from './dom';
 import { exportPaused } from './export_pause';
@@ -29,7 +28,6 @@ import {
   buildIpadRecipeMeta,
   buildKnobRow,
   knobLockNote,
-  centerStripCard,
   makeRecipeFilterTile,
   makeRecipeLutSwitch,
   makeRecipeStatusTile,
@@ -41,6 +39,9 @@ import {
   shelfCount,
   type AskSheetHandle,
 } from './recipe_band';
+import { centerStripCard, type Scene, type StageHooks } from './recipe_view_parts';
+
+export type { StageHooks };
 
 const CHECK = 'M5 12.5l4.5 4.5L19 7.5';
 const GEOMETRY: Geometry = { straighten: 0, rotate90: 0, flip: false, vertical: 0, horizontal: 0, distortion: 0, box: null };
@@ -59,46 +60,12 @@ const MINE_EMPTY = '电脑上还没有我的配方。';
 const NEUTRAL_LABEL = '中性转换';
 const PREDICTED_LABEL = '电脑预测';
 
-export interface StageHooks {
-  /** 照片现在是显卡上的 RAW、显卡上的相机 JPG，还是静态图。 */
-  mode(): 'raw' | 'jpg' | 'still';
-  /** 换成这张烘焙表，并写舞台上的标签。 */
-  look(key: string, label: string): void;
-  dragging(): boolean;
-  /** 「配方」页现在开着没有。 */
-  recipeTab(): boolean;
-  /** 几何与裁切框（给配方卡小图裁剪预览）。 */
-  geometry(): Promise<{ geometry: Geometry; cropped: boolean }>;
-  /** 点带首「LUT」切到 LUT 子视图。 */
-  openLut?(): void;
-  /** 当前照片是否选中了 LUT（控制「LUT」键蓝点）。 */
-  lutActive?(): boolean;
-  /** 配方微调拖动时的数值胶囊。 */
-  onScrub?(text: string | null): void;
-  /** 配方改动后刷新底栏圆点。 */
-  onEditedChanged?(): void;
-}
-
 interface Slot {
   card: Card;
   node: HTMLButtonElement;
   thumb: HTMLElement;
   nameEl: HTMLElement;
   sub: HTMLElement;
-}
-
-interface Scene {
-  raw: boolean;
-  gpu: boolean;
-  dat: boolean;
-  photoUnit: Unit | null;
-  unit: Unit;
-  iso: number | null;
-  state: UnitState;
-  list: Shelves | null;
-  generation: number | null;
-  adopted: AdoptedSelection | null;
-  camError: CameraRecipeError | null;
 }
 
 export class RecipeView {
@@ -598,11 +565,36 @@ export class RecipeView {
         (level) => this.setLevel(card, control.name, level),
         (text) => this.hooks.onScrub?.(text),
         !scene.gpu,
+        (level) => this.live(card, control.name, level),
       );
       row.hidden = !this.ipadMode && control.name !== this.activeKnob;
       box.append(row);
     }
     return box;
+  }
+
+  /**
+   * 拖色调旋钮：这一档马上烘焙、换舞台（Book.latest，新的盖掉旧的），不改照片的档位和 rev，松手照旧走 setLevel。
+   * `null` 是拖完了：在跑的结果作废；松手没有提交（拖回原档、指针被取消）就换回提交的那张。
+   */
+  private live(card: Card, name: string, level: number | null): void {
+    const { photo } = this;
+    const book = this.api.book();
+    const scene = this.scene();
+    const [rev, version, session] = [photo.rev, photo.version, this.api.session()];
+    const alive = () =>
+      this.panel.isConnected && this.api.photo(photo.id) === photo && photo.rev === rev && photo.version === version &&
+      this.api.session() === session && this.scene().generation === scene.generation && this.target(this.scene())?.id === card.id;
+    if (level === null) {
+      void book.latest(null);
+      setTimeout(() => alive() && this.applyLook(this.scene()), 0);
+      return;
+    }
+    if (this.target(scene)?.id !== card.id) return;
+    const levels = { ...(this.levelsOf(card, scene) ?? {}), [name]: level };
+    void book.latest(() => book.bake(card, scene.unit, scene.iso, levels)).then((key) => {
+      if (key && alive()) this.show(key, PREDICTED_LABEL);
+    }, () => undefined);
   }
 
   private setLevel(card: Card, name: string, level: number): void {

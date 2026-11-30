@@ -431,6 +431,16 @@ export function knobLockNote(): HTMLElement {
   return note;
 }
 
+/**
+ * 只改色调曲线、不动增益网格的旋钮（core/crates/gxr-color/src/grid_tests.rs 在真 DAT 上逐配方、逐档证明过）。
+ * 拖动时每一档都交给 `onLive`（网格从舞台那张拿，不重算），照片跟着手指走；别的旋钮照旧松手才换。
+ */
+export const TONE_ONLY_KNOBS: ReadonlySet<string> = new Set(['contrast', 'highlight', 'shadow', 'fade']);
+
+/**
+ * 一行微调滑块。松手（`change`，键盘和读屏也是它）才 `onLevel` 提交。色调旋钮拖动中每换一档调 `onLive(档位)`，
+ * 拖完调 `onLive(null)`；`onLive` 不提交任何东西。
+ */
 export function buildKnobRow(
   control: Control,
   generation: number | null,
@@ -438,6 +448,7 @@ export function buildKnobRow(
   onLevel: (level: number) => void,
   onScrub?: (text: string | null) => void,
   locked = false,
+  onLive?: (level: number | null) => void,
 ): HTMLElement {
   const levels = choices(control, generation);
   const current = effective(control, savedLevels);
@@ -467,6 +478,7 @@ export function buildKnobRow(
   };
   paint();
   let dragging = false;
+  const live = TONE_ONLY_KNOBS.has(control.name) ? onLive : undefined;
   input.addEventListener('pointerdown', () => {
     dragging = true;
     onScrub?.(`${label} ${value.textContent ?? ''}`);
@@ -475,12 +487,14 @@ export function buildKnobRow(
     const text = paint();
     onScrub?.(`${label} ${text}`);
     if (!dragging) onScrub?.(null);
+    else live?.(levels[Number(input.value)] ?? control.default);
   });
   const end = () => {
     if (!dragging) return;
     dragging = false;
     markControlDragEnd();
     onScrub?.(null);
+    live?.(null);
   };
   input.addEventListener('pointerup', end);
   input.addEventListener('pointercancel', end);
@@ -496,36 +510,6 @@ export function buildKnobRow(
   track.append(input);
   row.append(el('span', 'lab', label), track, value);
   return row;
-}
-
-export function centerStripCard(strip: HTMLElement, cardId: string): boolean {
-  if (!strip.isConnected || strip.clientWidth <= 0) return false;
-  const active = strip.querySelector<HTMLElement>('.rc.on');
-  if (!active || active.dataset.card !== cardId) return false;
-  const sr = strip.getBoundingClientRect();
-  const cr = active.getBoundingClientRect();
-  let targetLeft = strip.scrollLeft + (cr.left - sr.left) + cr.width / 2 - sr.width / 2;
-  const usable = (el: Element | null): HTMLElement | null =>
-    el instanceof HTMLElement && el.classList.contains('rc') && !el.classList.contains('lockd') ? el : null;
-  const neighbor = usable(active.nextElementSibling) ?? usable(active.previousElementSibling);
-  if (neighbor) {
-    const nr = neighbor.getBoundingClientRect();
-    const pairLeft = Math.min(cr.left, nr.left);
-    const pairWidth = Math.max(cr.right, nr.right) - pairLeft;
-    const gap = Math.max(0, pairWidth - cr.width - nr.width);
-    // 390pt 竖屏下横条可视宽约 231pt，只把选中卡放正中会把左右邻卡各裁切一截；
-    // 让「选中卡 + 一张邻卡」靠边缘完整落入视口，另一侧邻卡中心也保留在视口内，兼顾完整邻卡点击与三卡中心可达。
-    if (pairWidth <= sr.width && (sr.width - cr.width) / 2 < nr.width + gap) {
-      const edgeInset = Math.max(2, Math.min(6, Math.floor(sr.width - pairWidth - gap - cr.width / 2 - 2)));
-      targetLeft =
-        nr.left >= cr.left
-          ? strip.scrollLeft + (nr.right - sr.right) + edgeInset
-          : strip.scrollLeft + (nr.left - sr.left) - edgeInset;
-    }
-  }
-  const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
-  strip.scrollLeft = Math.max(0, Math.min(maxScroll, targetLeft));
-  return true;
 }
 
 export function buildIpadRecipeMeta(
