@@ -176,3 +176,76 @@ def test_editor_opens_on_adjust_with_knob_page_sheet_and_restore(tmp_path: Path)
 
     for key in ("computerErrors", "ipadErrors", "phoneErrors"):
         assert got[key] == [], (key, got[key])
+
+
+WIDE_DRIVER = REPO / "tests" / "support" / "mobile_wide_panel_browser.mjs"
+WIDE_DIST = Path(os.environ.get("GXR_WIDE_PANEL_DIST", "") or REPO / "mobile" / "dist")
+# MacBook Pro 14″ / 16″ 全屏和放大的浏览器窗口（council R3 量过的那五种）。
+WIDE_CASES = [(1440, 900), (1512, 982), (1728, 1117), (1512, 857), (1728, 992)]
+# 宽不到 1440 的电脑窗口：13" 那一档直方图 104，11" 那一档照旧 84；旋钮一行 36，一列；面板能滚时底边淡出。
+NARROW_CASES = {(1366, 900): ("13", 392, 104), (1280, 800): ("11", 360, 84)}
+
+
+def test_wide_computer_panel_fits_all_knobs(tmp_path: Path) -> None:
+    """第 5 项：生产 dist、Metal。面板约 512、旋钮两列、9 个旋钮和「全部重置」都看得见、3:2 照片最多窄 4 px（比原来的面板宽）。"""
+    import subprocess
+
+    from conftest import REAL_HOME
+
+    _need(shutil.which("node") is not None, "node is required")
+    _need(RUNTIME.is_file(), "pinned Playwright runtime is missing")
+    _need((WIDE_DIST / "index.html").is_file(), "mobile/dist is missing; run make mobile-build")
+    files = _pairs()[:2]
+    _need(len(files) == 2, "need one a12-50 DNG+JPG pair")
+    _raw, _lib, dat250, fx250 = _need_g185_or_g250(250)
+    out = tmp_path / "report.json"
+    manifest = tmp_path / "manifest.json"
+    shots = os.environ.get("GXR_UX_EDITOR_SHOTS", "")
+    manifest.write_text(
+        json.dumps(
+            {
+                "distDir": str(WIDE_DIST),
+                "files": [str(p) for p in files] + [str(dat250), str(fx250)],
+                "cases": [list(c) for c in [*WIDE_CASES, *NARROW_CASES]],
+                "out": str(out),
+                "shotsDir": shots or None,
+            }
+        ),
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        ["node", str(WIDE_DRIVER), str(RUNTIME), str(manifest)],
+        cwd=REPO,
+        env={**os.environ, "HOME": str(REAL_HOME)},
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert proc.returncode == 0, _redact(proc.stderr)
+    report = json.loads(out.read_text(encoding="utf-8"))
+    dump = os.environ.get("GXR_WIDE_PANEL_REPORT", "")
+    if dump:
+        Path(dump).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    rows = {row["size"]: row for row in report["rows"]}
+    for row in rows.values():
+        assert "error" not in row, f"{row['size']}: {row.get('error')}"
+        assert row["errors"] == [], (row["size"], row["errors"])
+        assert row["layout"] == "ipad-landscape", row["size"]
+    for (w, h), (klass, panel, hist) in NARROW_CASES.items():
+        rec = rows[f"{w}x{h}"]["recipe"]
+        assert rows[f"{w}x{h}"]["ipadSize"] == klass and rows[f"{w}x{h}"]["panelW"] == panel, rows[f"{w}x{h}"]
+        assert rec["histH"] == hist and rec["rowH"] == 36 and rec["columns"] == 1, (w, h, rec)
+        if rec["scroll"]:
+            assert rec["fade"] == "1" and "gradient" in rec["mask"] and rec["fadeAtEnd"] == "0", (w, h, rec)
+    assert any(rows[f"{w}x{h}"]["recipe"]["scroll"] for w, h in NARROW_CASES), "one narrow case scrolls (fade checked)"
+    for w, h in WIDE_CASES:
+        row = rows[f"{w}x{h}"]
+        size = row["size"]
+        assert 500 <= row["panelW"] <= 520, (size, row["panelW"])
+        rec, adj = row["recipe"], row["adjust"]
+        assert rec["knobs"] == 9 and rec["knobsVisible"] == 9 and rec["columns"] == 2, (size, rec)
+        assert rec["target"] is True, (size, "对照表 visible", rec)
+        assert adj["target"] is True, (size, "全部重置 visible", adj)
+        before, after = row["photo"]["before"], row["photo"]["after"]
+        assert before and after and after["w"] >= before["w"] - 4 and after["h"] >= before["h"] - 4, (size, row["photo"])
