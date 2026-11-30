@@ -21,7 +21,6 @@ fn rejected_resolve(err: gxr_color::resolve::ResolveError) -> JsValue {
 pub struct ColorBake {
     bytes: Vec<u8>,
     meta: String,
-    summary: String,
     grid_key: String,
     reused: bool,
 }
@@ -35,9 +34,11 @@ impl ColorBake {
     }
 
     /// `{"bytes", "sha256", "meta"}`, the CLI's stdout including the newline `println!` adds.
+    /// Hashed when asked: the phone's worker never reads it, and a sha256 of the 3.7 MB table
+    /// costs more in WASM than a bake that reuses its grid.
     #[wasm_bindgen(getter)]
     pub fn summary(&self) -> String {
-        self.summary.clone()
+        format!("{}\n", gxr_color::bake_summary(&self.bytes, &self.meta))
     }
 
     /// The table's gain-grid key. A later bake given this key and these bytes as its prior
@@ -84,11 +85,9 @@ pub fn color_bake(
     let prior = prior_key.as_deref().zip(prior_table.as_deref());
     let made = gxr_color::bake_reusing(entry, stock, menu, ctx_npz, ring_json, params_json, prior)
         .map_err(rejected)?;
-    let summary = format!("{}\n", gxr_color::bake_summary(&made.bytes, &made.meta));
     Ok(ColorBake {
         bytes: made.bytes,
         meta: made.meta,
-        summary,
         grid_key: made.grid_key,
         reused: made.reused,
     })

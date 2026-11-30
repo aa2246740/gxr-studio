@@ -4,7 +4,7 @@
 use gxr_raw::{CoreError, Json, sha256::sha256_hex};
 
 use crate::calib::unit_model;
-use crate::chain::{STEP, bake_bytes, bake_chroma_keyed, chroma_u8, from_bytes};
+use crate::chain::{STEP, bake_table_keyed, chroma_u8, from_bytes};
 use crate::json_in::{Value, parse};
 use crate::knobs::apply;
 use crate::model::Codes;
@@ -70,10 +70,10 @@ pub fn bake_reusing(
         }
     };
     let model = unit_model(stock, ctx, ring)?;
-    let (bk, grid_key, reused) =
-        bake_chroma_keyed(&model, &entry, step, [stock, ctx, ring], prior)?;
+    let (bytes, bk, grid_key, reused) =
+        bake_table_keyed(&model, &entry, step, [stock, ctx, ring], prior)?;
     Ok(Baked {
-        bytes: bake_bytes(&bk),
+        bytes,
         meta: bake_meta(&bk).render(),
         grid_key,
         reused,

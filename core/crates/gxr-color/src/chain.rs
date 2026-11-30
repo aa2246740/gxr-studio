@@ -255,37 +255,51 @@ fn gain_grid(model: &Model, g: &GridInputs<'_>, f: &Frame) -> Result<Vec<f32>, C
 /// Port of gxr_studio/render/chain.py:224 bake_chroma
 pub fn bake_chroma(model: &UnitModel, entry: &[u8], step: f64) -> Result<ChromaBake, CoreError> {
     let g = grid_inputs(model, entry, step)?;
-    bake_from(model, entry, &g, None).map(|(bk, _)| bk)
+    let f = frame(&g)?;
+    let gain = gain_grid(&model.model, &g, &f)?;
+    bake_parts(model, entry, &g, &f, gain)
 }
 
-/// [`bake_chroma`] that takes its gain grid from `prior` when `prior`'s key equals this
-/// bake's [`grid_key`]. `prior` is that earlier bake's key and whole `bake_bytes` table.
-/// Returns the bake, this bake's grid key, and whether the grid was reused. The bake is the
-/// same either way.
-pub fn bake_chroma_keyed(
+/// `bake_bytes(bake_chroma(model, entry, step))`, taking the gain grid from `prior` when
+/// `prior`'s key equals this bake's [`grid_key`]. `prior` is that earlier bake's key and whole
+/// `bake_bytes` table; its grid bytes are copied as they are, so the table is the same either
+/// way. Returns the table, the bake (its `gain` left empty when the grid was copied; the meta
+/// does not read it), this bake's grid key, and whether the grid was copied.
+pub fn bake_table_keyed(
     model: &UnitModel,
     entry: &[u8],
     step: f64,
     model_source: [&[u8]; 3],
     prior: Option<(&str, &[u8])>,
-) -> Result<(ChromaBake, String, bool), CoreError> {
+) -> Result<(Vec<u8>, ChromaBake, String, bool), CoreError> {
     let g = grid_inputs(model, entry, step)?;
     let key = grid_key(model_source, &g);
-    let reuse = prior
+    let f = frame(&g)?;
+    let grid = prior
         .filter(|(k, _)| *k == key)
-        .and_then(|(_, table)| table.get(HEAD_FLOATS * 4..));
-    let (bk, reused) = bake_from(model, entry, &g, reuse)?;
-    Ok((bk, key, reused))
+        .and_then(|(_, table)| table.get(HEAD_FLOATS * 4..))
+        .filter(|bytes| bytes.len() == f.cells * 8);
+    if let Some(bytes) = grid {
+        let head = bake_parts(model, entry, &g, &f, Vec::new())?;
+        let mut out = bake_bytes(&head);
+        out.try_reserve_exact(bytes.len())
+            .map_err(|_| crate::size::too_big())?;
+        out.extend_from_slice(bytes);
+        return Ok((out, head, key, true));
+    }
+    let gain = gain_grid(&model.model, &g, &f)?;
+    let bk = bake_parts(model, entry, &g, &f, gain)?;
+    Ok((bake_bytes(&bk), bk, key, false))
 }
 
-/// The bake for `entry` with grid inputs `g`. `reuse`, the little-endian float32 grid of a
-/// bake with the same grid key, is used in place of [`gain_grid`] when its size fits.
-fn bake_from(
+/// The bake for `entry` with grid inputs `g`, frame `f` and gain grid `gain`.
+fn bake_parts(
     model: &UnitModel,
     entry: &[u8],
     g: &GridInputs<'_>,
-    reuse: Option<&[u8]>,
-) -> Result<(ChromaBake, bool), CoreError> {
+    f: &Frame,
+    gain: Vec<f32>,
+) -> Result<ChromaBake, CoreError> {
     let ramp: Vec<[f64; 3]> = (0..=CODE_MAX)
         .map(|v| {
             let x = f64::from(u16::try_from(v).unwrap_or(u16::MAX));
@@ -296,26 +310,11 @@ fn bake_from(
     let row = MatrixRow::from_bytes(&entry[216..244])?;
     let m = row.effective();
     let off = centred(&row);
-    let f = frame(g)?;
-    let (gain, reused) = match reuse.filter(|b| b.len() == f.cells * 8) {
-        Some(bytes) => {
-            let mut v = Vec::new();
-            v.try_reserve_exact(f.cells * 2)
-                .map_err(|_| crate::size::too_big())?;
-            v.extend(
-                bytes
-                    .chunks_exact(4)
-                    .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-            );
-            (v, true)
-        }
-        None => (gain_grid(&model.model, g, &f)?, false),
-    };
     let mut pre32 = Vec::with_capacity(pre.len() * 3);
     for p in &pre {
         pre32.extend(p.iter().map(|&v| v as f32));
     }
-    let bk = ChromaBake {
+    Ok(ChromaBake {
         pre: pre32,
         matrix: f32x9(&m),
         offset: [off[0] as f32, off[1] as f32, off[2] as f32],
@@ -331,8 +330,7 @@ fn bake_from(
             f.lookup_offset[1] as f32,
             f.lookup_offset[2] as f32,
         ],
-    };
-    Ok((bk, reused))
+    })
 }
 
 /// A grid index (below `MAX_CELLS`) as float64.

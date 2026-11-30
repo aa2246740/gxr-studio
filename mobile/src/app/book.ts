@@ -688,12 +688,20 @@ export class Book {
     return this.slotUse.find((slot) => this.ownerOf.get(slot) !== this.pinned) ?? null;
   }
 
-  /** 记下一张做好的表，按最近用过的顺序；超过上限丢最久没用的。 */
+  /**
+   * 记下一张做好的表，按最近用过的顺序；超过上限丢最久没用的。舞台那张不丢（下一次前台烘焙要拿它当 prior，见 priorFor）；
+   * 上限不变。
+   */
   private keep(key: string, made: Bake): void {
     this.done.delete(key);
     this.done.set(key, made);
     while (this.done.size > KEEP_BAKES) {
-      const oldest = this.done.keys().next().value;
+      let oldest: string | undefined;
+      for (const k of this.done.keys()) {
+        if (k === this.pinned) continue;
+        oldest = k;
+        break;
+      }
       if (oldest === undefined) break;
       this.done.delete(oldest);
       this.bakes.delete(oldest);

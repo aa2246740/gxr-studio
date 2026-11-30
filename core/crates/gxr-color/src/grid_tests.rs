@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{HEAD_FLOATS, STEP, bake_bytes, bake_chroma, bake_chroma_keyed, grid_inputs, grid_key};
+use super::{HEAD_FLOATS, STEP, bake_bytes, bake_chroma, bake_table_keyed, grid_inputs, grid_key};
 use crate::api::{Baked, bake_reusing, bake_with_params};
 use crate::calib::unit_model;
 use crate::json_in::{Value, parse};
@@ -413,8 +413,9 @@ fn bake_on(
     step: f64,
     prior: Option<(&str, &[u8])>,
 ) -> (Vec<u8>, String, bool) {
-    let (bk, key, reused) = bake_chroma_keyed(model, entry, step, unit.source(), prior).unwrap();
-    (bake_bytes(&bk), key, reused)
+    let (bytes, _, key, reused) =
+        bake_table_keyed(model, entry, step, unit.source(), prior).unwrap();
+    (bytes, key, reused)
 }
 
 fn sweep_unit(unit: &Unit<'_>, cards: &[Card], tally: &mut Tally) {
