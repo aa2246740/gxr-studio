@@ -44,6 +44,8 @@ export interface ReadyEntry {
   hdrRequested: boolean;
   result?: Record<string, unknown>;
   cameraRecipeNote?: string;
+  /** 开始导出时这张照片的编辑版本 `rev`（没有就当作不知道）。 */
+  rev?: number;
 }
 
 /**
