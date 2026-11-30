@@ -464,7 +464,11 @@ async function runViewport(page, session, vp, shotDir) {
   await page.locator('.editor .toolbar [data-tool="adjust"]').click();
   await frame(page, 2);
 
-  // Release gate -> real export finishes -> STATE 3: Ready (1 finished)
+  // ux-final-export (2026-11-30): the scrub, crop and reset checks above edit the photo while its export runs, so the
+  // result started before them is never offered. Press the main button: it queues a re-export behind the held one.
+  await page.locator('.editor .toolbar [data-act="export"]').click();
+  await page.waitForFunction(() => (window.__devExport?.flow?.queue?.queuedCount() ?? 0) > 0, null, { timeout: 10_000 });
+  // Release gate -> real export finishes (dropped as pre-edit) -> the queued re-export -> STATE 3: Ready (1 finished)
   await setHold(page, false);
   await page.waitForFunction(() => document.querySelector('.pdock')?.dataset.visualState === 'ready', null, { timeout: 180_000 });
   await frame(page, 3);
@@ -518,13 +522,21 @@ async function runViewport(page, session, vp, shotDir) {
     const shareGuarded = await page.evaluate(() => window.__shareLog.calls.length);
     check(shareGuarded === shareBeforeGuard, `${vp.label} 250ms drag guard failed: share fired immediately`);
   }
-  // Wait > 250ms and verify export bar responds normally again
+  // Wait > 250ms and verify export bar responds normally again.
+  // ux-final-export (2026-11-30): the drag above (and the 全部重置 that undoes it) are edits, so the ready file made before
+  // them is dropped from the bar. Reset first, then export again from the main button and wait for the bar, so the rest
+  // of this walk starts from the same ready state as before.
   await page.waitForTimeout(350);
+  await page.locator('.editor .panel.adjust button', { hasText: '全部重置' }).first().click().catch(() => {});
+  await frame(page, 2);
+  if (sb2) {
+    await page.waitForFunction(() => !document.querySelector('.pdock [data-act="share"]'), null, { timeout: 10_000 });
+    await page.locator('.editor .toolbar [data-act="export"]').click();
+    await page.waitForFunction(() => document.querySelector('.pdock')?.dataset.visualState === 'ready', null, { timeout: 180_000 });
+  }
   await page.locator('.pdock [data-act="toggle-details"]').click();
   await page.waitForSelector('.export-sheet', { timeout: 5_000 });
   await page.locator('.export-sheet [data-act="close-details"]').click();
-  await frame(page, 2);
-  await page.locator('.editor .panel.adjust button', { hasText: '全部重置' }).first().click().catch(() => {});
   await frame(page, 2);
 
   // === STATE 2: Running + some finished (switch to portrait2, export with hold) ===
