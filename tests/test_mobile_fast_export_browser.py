@@ -133,6 +133,7 @@ def test_mobile_fast_export_acceptance(tmp_path: Path) -> None:
     dt = steps["doubleTap"]
     check(dt["callCount"] == 1 and dt["totalFiles"] == 1, "double tap exports once and shares 1 file")
     check("第 4 张做好了 · 存进相册" in dt["readyText"], "double tap ready bar stays single photo")
+    check(dt["thirdTapNoExport"] is True, "a third tap while ready and unchanged hands off without a new export")
 
     # Acceptance 3: HDR top bar (including filled accent contrast on vs off)
     hdr = steps["hdr"]
@@ -152,11 +153,11 @@ def test_mobile_fast_export_acceptance(tmp_path: Path) -> None:
     # Acceptance 4: Working ⋯ (hides paste/apply before copying, shows all 6 after copying, approved footnote)
     more = steps["more"]
     check(
-        more["moreEntriesBeforeCopy"] == ["复制调整", "导出选项", "做成关机图", "照片信息"],
+        more["moreEntriesBeforeCopy"] == ["复制配方和调整", "导出选项", "做成关机图", "照片信息"],
         "⋯ hides 粘贴 and 套用到这一组 before copying",
     )
     check(
-        more["moreEntriesAfterCopy"] == ["复制调整", "粘贴", "套用到这一组", "导出选项", "做成关机图", "照片信息"],
+        more["moreEntriesAfterCopy"] == ["复制配方和调整", "粘贴", "套用到这一组", "导出选项", "做成关机图", "照片信息"],
         "⋯ has all 6 entries in order after copying",
     )
     check(more["photoInfoHasStem"] is True, "照片信息 shows filename")
@@ -165,7 +166,7 @@ def test_mobile_fast_export_acceptance(tmp_path: Path) -> None:
         more["exportOptionsFoot"] == "「存到相册」每次都按这里的设置做。做好后点「存进相册」，在系统面板里点「存储图像」。",
         "导出选项 footnote matches manager-approved copy",
     )
-    check(more["copySheetOpened"] is True, "复制调整 opens copy sheet")
+    check(more["copySheetOpened"] is True, "复制配方和调整 opens copy sheet")
     check(more["applyGroupAfterCopy"] > 0, "套用到这一组 appears on grid after copying")
     check(more["pasteConfirmTitle"] == "套用到这张？", "粘贴 opens confirm sheet")
     check("套用到这一组的" in more["groupConfirmTitle"], "套用到这一组 opens confirm sheet")

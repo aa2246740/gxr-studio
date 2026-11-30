@@ -424,12 +424,13 @@ async function runDetailedAcceptances() {
   await visibleTap(page, exportBtnPhoto4, 'double tap 1');
   await exportBtnPhoto4.click();
   await page.waitForFunction(() => document.querySelector('.pdock')?.dataset.phase === 'ready', null, { timeout: 300_000 });
-  // Tapping again while ready-and-unsaved must also do nothing new
-  await exportBtnPhoto4.click();
-  await page.waitForTimeout(150);
   const doubleTapReadyText = (await page.locator('.pdock [data-act="share"]').innerText()).trim();
-  await visibleTap(page, page.locator('.pdock [data-act="share"]'), 'share after double tap');
+  // Tapping again while ready and unchanged starts no new export: it hands the ready file off, the same path as the
+  // ready pill (ux-final-export, 2026-11-30; it used to do nothing).
+  const batchBeforeThird = await page.evaluate(() => window.__devExport?.flow?.current()?.id ?? null);
+  await exportBtnPhoto4.click();
   await page.waitForFunction((k) => window.__shareLog.calls.length > k, shareBeforeDouble, { timeout: 30_000 });
+  const thirdTapNoExport = (await page.evaluate(() => window.__devExport?.flow?.current()?.id ?? null)) === batchBeforeThird;
   await page.waitForFunction(() => !document.querySelector('.pdock'), null, { timeout: 10_000 });
   const doubleTapShare = await page.evaluate((from) => {
     const calls = window.__shareLog.calls.slice(from);
@@ -440,6 +441,7 @@ async function runDetailedAcceptances() {
   }, shareBeforeDouble);
   out.steps.doubleTap = {
     readyText: doubleTapReadyText,
+    thirdTapNoExport,
     callCount: doubleTapShare.callCount,
     totalFiles: doubleTapShare.totalFiles,
   };
