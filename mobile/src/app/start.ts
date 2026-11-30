@@ -59,9 +59,7 @@ function paintStartBody(screen: HTMLElement, body: HTMLElement, api: AppApi): vo
       ? computer
         ? '把存储卡接到这台电脑，在弹出的窗口里选照片。'
         : `用读卡器把存储卡插到 ${dev}，在「文件」里选照片。`
-      : computer
-        ? '先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。也可以点「选文件夹」选整张卡，一次读完。'
-        : '先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。',
+      : '先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。',
   );
   const priv = el(
     'p',

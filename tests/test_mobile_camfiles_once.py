@@ -195,7 +195,7 @@ def test_mobile_camfiles_once_persist_start_mismatch_and_sooc(tmp_path: Path, mo
     cg = steps["mismatchCrossGen"]
     check(cg["before"]["promptOpen"] is False, "cross-gen mismatch does not open the sheet by itself (L13)")
     check(
-        cg["before"]["recipeKey"] in (None, "", "dev-neutral") and cg["before"]["label"] != "电脑预测",
+        cg["before"]["recipeKey"] in (None, "", "dev-neutral") and cg["before"]["label"] != "配方预览",
         f"no wrong recipe rendered: {cg['before']}",
     )
     check(
@@ -218,7 +218,7 @@ def test_mobile_camfiles_once_persist_start_mismatch_and_sooc(tmp_path: Path, mo
     dl = steps["mismatchSameGenDiffLib"]
     check(dl["before"]["promptOpen"] is False, "non-KUBIK vs KUBIK mismatch does not open the sheet by itself (L13)")
     check(
-        dl["before"]["recipeKey"] in (None, "", "dev-neutral") and dl["before"]["label"] != "电脑预测",
+        dl["before"]["recipeKey"] in (None, "", "dev-neutral") and dl["before"]["label"] != "配方预览",
         f"no wrong recipe rendered: {dl['before']}",
     )
     check(
@@ -248,7 +248,7 @@ def test_mobile_camfiles_once_persist_start_mismatch_and_sooc(tmp_path: Path, mo
     check(sooc["rawJpgOpen"]["label"] == "相机 JPG", f"RAW+JPG without files must show 相机 JPG, got {sooc['rawJpgOpen']}")
     check(sooc["rawJpgOpen"]["sheetCount"] == 0, "RAW+JPG open must not show blocking sheet")
     check("还差相机配方文件" in sooc["askSheetText"] and "每张卡选一次就行" not in sooc["askSheetText"], "recipe tap opens updated ask sheet")
-    check(sooc["afterDatPicked"]["label"] == "电脑预测", f"picking DAT upgrades open editor to RAW prediction: {sooc['afterDatPicked']}")
+    check(sooc["afterDatPicked"]["label"] == "配方预览", f"picking DAT upgrades open editor to RAW prediction: {sooc['afterDatPicked']}")
     raw_only = steps["rawOnlyDefault"]
     check(raw_only["label"] == "中性转换" and raw_only["sheetCount"] == 0, f"RAW-only without files keeps 中性转换: {raw_only}")
 

@@ -19,7 +19,7 @@ const FORBIDDEN_PORTS = new Set([60887, 18772, 18801, 18802, 18803, 5290]);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.zip': 'application/zip', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png' };
 const METAL_ARGS = ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal', '--enable-precise-memory-info'];
 const STEM = String(manifest.stem || '').toLowerCase();
-const PREDICTED = '电脑预测';
+const PREDICTED = '配方预览';
 
 function startServer(rootDir) {
   const root = path.resolve(rootDir);

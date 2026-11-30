@@ -1,5 +1,8 @@
 /* 电脑上的光标和悬停提示单独放在 pointer.css（ipad.css 由 boot.ts 和 editor.ts 引入，跟着一起进包）。 */
 @import './pointer.css';
+/* 配方参数页的「?」卡片和「相机配方表」（ux-final-editor）：和 ipad.css 一起进主包，编辑器那块懒加载的包里不能带 CSS。 */
+@import './recipe_help.css';
+@import './recipe_sheet.css';
 
 /* 响应式版式（iPad 方案 A + 手机横屏）：只在 .app[data-layout=...] 下生效，手机竖屏 0 影响。
    尺寸照 round-6/ipad-design-r2/mockups/alt-a-desktop.html（主屏幕打开：iPad 顶上 24 状态栏、底下 20 横条；
@@ -452,7 +455,9 @@
 .app .nogpu-notice { display: none; }
 .app[data-layout^="ipad"] .ipad-hist-area[data-nogpu="1"] { padding: 10px 16px; }
 .app[data-layout="ipad-portrait"] .ipad-hist-area[data-nogpu="1"] { padding: 12px 16px; justify-content: flex-end; }
-.app[data-layout^="ipad"] .ipad-hist-area[data-nogpu="1"] .phead,
+/* 没有显卡时不出直方图；顶上那一行只在有配方状态时留着（状态和「?」，复审 P2）。 */
+.app[data-layout^="ipad"] .ipad-hist-area[data-nogpu="1"] .phead:not(:has(> .phead-status:not([hidden]))),
+.app[data-layout^="ipad"] .ipad-hist-area[data-nogpu="1"] .phead .histbtn,
 .app[data-layout^="ipad"] .ipad-hist-area[data-nogpu="1"] .ipad-hist-slot { display: none; }
 .app[data-layout^="ipad"] .nogpu-notice,
 .app[data-layout="phone-landscape"] .nogpu-notice {
@@ -544,6 +549,34 @@
 .app:not([data-layout^="ipad"]) .panel.recipe .knobs[data-disabled="1"] .krow .slider input[type="range"] { height: 30px; }
 .app .panel.adjust[data-disabled="1"] .hist-toggle:disabled,
 .app .panel.adjust[data-disabled="1"] .curves-chip:disabled { opacity: 0.42; color: var(--text-3); cursor: not-allowed; }
+
+/* ---------- 电脑（有悬停、指针精确）上的右边面板（ux-final-editor，2026-11-30）。有触摸的 iPad 匹配不到，尺寸不变。
+   面板能往下滚时底边淡出一截（EditorBand 写 data-fade）；配方参数页改过的档位用强调色，相机配方表在屏幕中间。 ---------- */
+.app[data-layout^="ipad"] .panel.recipe .krow .val.changed { color: var(--accent-text); }
+.app[data-layout^="ipad"] .rmeta .knob-tools { margin-right: -10px; }
+/* 配方状态在面板顶上那一行的最左边（「?」和直方图键在右边），每个工具都看得见；太长时省略号收尾，整句在 title 和读屏里。 */
+.app[data-layout^="ipad"] .phead .phead-status { flex: 0 1 auto; min-width: 0; margin-right: auto; display: flex; }
+.app[data-layout^="ipad"] .phead .phead-status[hidden] { display: none; }
+.app[data-layout^="ipad"] .phead .phead-status .ipad-status-btn { align-self: center; max-width: 100%; min-width: 0; }
+.app[data-layout^="ipad"] .phead .phead-status .status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app[data-layout^="ipad"] .ms.recipe-sheet { top: 50%; bottom: auto; transform: translate(-50%, -50%); max-height: calc(100% - 48px); }
+@media (hover: hover) and (pointer: fine) {
+  .app[data-layout^="ipad"] .screen.editor .band-body[data-fade="1"] {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  }
+  /* 宽不到 1440：13" 那一档直方图 200 → 104，旋钮一行 36（11" 那一档本来就是 84 / 56）。 */
+  .app[data-layout="ipad-landscape"][data-ipad-size="13"] .ipad-hist-slot .hist { height: 104px; }
+  .app[data-layout="ipad-landscape"] .panel.recipe .krow { height: 36px; min-height: 36px; }
+}
+/* 宽 >= 1440（MacBook 的浏览器窗口）：面板 512，旋钮排两列（和 iPad 竖屏一样），直方图照上面（13" 104、11" 84），9 个旋钮和「全部重置」不用滚。
+   照片多半是被高度卡住的（下面两条横跨整屏），面板加宽只吃掉照片两边的空档。27 寸大屏照旧 456（下面那段在后面）。 */
+@media (hover: hover) and (pointer: fine) and (min-width: 1440px) {
+  .app[data-layout="ipad-landscape"] .screen.editor,
+  .app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor { grid-template-columns: minmax(0, 1fr) 512px; }
+  .app[data-layout="ipad-landscape"] .panel.recipe .knobs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 16px; }
+  .app[data-layout="ipad-landscape"] .panel.recipe .krow { height: 40px; min-height: 40px; grid-template-columns: 48px minmax(0, 1fr) 32px; }
+}
 
 /* ---------- 27 寸级大屏（机主 2026-11-28）：网页窗口宽 >= 2000、高 >= 1100 才放大，数和 layout.ts 的 BIG_SCREEN_* 一样。
    右边栏 392 → 456，网格角标和拉直尺上的度数 10 → 12 px；网格每格约 214–238 由 layout.ts 的 gridColumns 分列。

@@ -543,6 +543,13 @@ export-source 的显示域 LUT 和桌面在这台 Mac 上有差：numpy 的矩�
 
 导入和打开页面恢复时，存之前先跑核心的包级检查 `color_calib_pack`（`gxr-cli color-calib-check --dir` 不带 `--unit`：版本、单元集合、每个单元的文件清单和 SHA-256），旧版本、单元为空或不认得的包不存。`iso` 两边都用 `gxr_color::checked_iso`（f64，有限整数，±(2**53−1) 以内）。单元能不能用交给核心的 `color_calib_check`（`gxr-cli color-calib-check --dir` 背后的 `model_for` 检查：版本、单元、原厂 04 指纹、文件清单、SHA-256、按 ISO 选模型并建模型），两个 ISO 分支各调一次，选出来的 ctx、ring 文件名就是烘焙用的。TS 里只剩 zip 这一层的完整性检查。`color_calib_check(manifest, index_json, blob, stock04, unit, iso)`：manifest 之外的文件拼成一块 `blob`，`index_json` 是 `{"名字": [偏移, 长度]}`，每段先查边界；`iso` 是 f64，必须是有限的整数。和 CLI 的比较用例在 `wasm_cases/color.mjs` 的 `calib`。
 
+### 配方参数页（ux-final-editor，2026-11-30）
+
+- 电脑和 iPad 打开照片先在「调整」（曝光），工具顺序 调整 · 裁剪 · 配方参数 · 更多（`data-tool="recipe"` 不变；下面那条在 LUT 时这一键叫「LUT 设置」）。手机照旧先「配方」，配方名旁边的「参数」胶囊进旋钮页，标题「配方参数 · <配方名>」。界面上的这几个名字和相机配方表的数字格式都在 `app/recipe_names.ts`，改名只改那一个文件。
+- 「?」卡片「两种调法」（`app/recipe_help.ts`）：这台设备第一次打开配方参数页时自己弹一次（`localStorage` 的 `gxr.mobile.recipe_help_seen`），以后只在点「?」时出来。
+- 「相机配方表」（`app/recipe_sheet.ts`）照 `color_listing` 的旋钮顺序和 `label`（Amt Cont High Shad Fade Sat Warm Tint Split / Filt）列这个配方的每一档，改过的行带相机里现在的档位（listing 的 `default`）。Studio 只读存储卡，所以只给表和一句可以复制的话。「还原」回到拍摄时记下的档位（拍摄配方那张卡，回到采用拍摄配方）或配方默认，一次落定、rev 加一；双击旋钮回到同一个档位。
+- 电脑（`(hover: hover) and (pointer: fine)`）宽 >= 1440 时右边面板 512、旋钮两列；更窄时 13" 那一档直方图 104、旋钮一行 36；面板能滚时底边淡出，换工具时回到顶上。有触摸的 iPad 不变。
+
 ### 点卡和配方卡小图怎么分 Worker（`core/pool.ts`，perf-startup 第 8 轮）
 
 计算请求（`EAGER_WASM_OPS`：resolve、bake 等）先进池子里的两张先来先走的单子，前台一张、后台一张。只有 `pump()` 把计算请求交给 Worker，新请求、升级、回包、请求失败、Worker 坏掉和建 Worker 失败之后各调一次。状态全从在途请求（`pending`）算，不另外记数。共享的 WASM 模块还没编好（第一次用）时，计算请求都留在单子里、不先占 Worker；编好以后 `pump()` 按那一刻的单子重新挑，前台先。编译失败时单子里的计算请求都以这个错误结束，下一个请求重新下载。配方卡小图的请求是后台的。Book 给每个缓存项（一次 resolve、一次 bake）配一个自己的 `Lane`，一个 Lane 只给一个请求用（池子收到用过的 Lane 就抛错）。前台调用命中还没落定的项时只升这一项：还在单子里的挪到前台单子末尾，已经在 Worker 上的从此算前台。后台调用不改优先级。`CardBakeController`（`app/looks.ts`）只管吞吐量：可见卡同时最多 workers − 1 张，静默期离屏最多 workers − 2 张（最少 0，加上输入后的冷却），不给点击留 Worker。保证都在池子里：

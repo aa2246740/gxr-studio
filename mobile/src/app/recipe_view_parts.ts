@@ -1,9 +1,25 @@
-// 配方视图（recipe_view.ts）的两块独立代码，原样从 recipe_view.ts、recipe_band.ts 挪过来，免得两个文件超过 800 行。
+// 配方视图（recipe_view.ts）的几块独立代码，原样从 recipe_view.ts、recipe_band.ts 挪过来，免得两个文件超过 800 行。
 
 import type { Geometry } from '../../../frontend/src/index';
-import type { Unit } from '../lib/calib';
-import type { AdoptedSelection, CameraRecipeError, Shelves } from '../lib/recipes';
-import type { UnitState } from './book';
+import { unitOfLens, type Unit } from '../lib/calib';
+import { mergeMeta } from '../lib/exif';
+import { adoptedSelectionOf, cameraRecipeErrorOf, DEFAULT_CARD, recipeUnitOf, shelf } from '../lib/recipes';
+import type { AdoptedSelection, CameraRecipeError, Card, Control, Shelves } from '../lib/recipes';
+import type { Book, UnitState } from './book';
+import type { Photo } from './model';
+
+export const GEOMETRY: Geometry = { straighten: 0, rotate90: 0, flip: false, vertical: 0, horizontal: 0, distortion: 0, box: null };
+export const ADJUST = {
+  exposure_ev: 0,
+  wb: { warm: 0, tint: 0 },
+  contrast: 0,
+  highlight: 0,
+  shadow: 0,
+  black_point: 0,
+  saturation: 0,
+  vibrance: 0,
+  vignette: 0,
+};
 
 export interface StageHooks {
   /** 照片现在是显卡上的 RAW、显卡上的相机 JPG，还是静态图。 */
@@ -39,6 +55,59 @@ export interface Scene {
   camError: CameraRecipeError | null;
 }
 
+/** 配方视图现在的场景（原样从 recipe_view.ts 的 scene() 挪过来）。 */
+export function sceneOf(book: Book, gpu: boolean, photo: Photo): Scene {
+  const rawDat = book.dat;
+  const dat = book.usableDatFor(photo);
+  const adopted = adoptedSelectionOf(photo, dat);
+  const camError = cameraRecipeErrorOf(photo, rawDat);
+  const meta = mergeMeta(photo.jpgMeta, photo.dngMeta);
+  const photoUnit = unitOfLens(meta.lens);
+  const unit = recipeUnitOf(photo.choice, adopted, photoUnit);
+  return {
+    raw: photo.dng !== null,
+    gpu,
+    dat: dat !== null,
+    photoUnit,
+    unit,
+    iso: meta.iso,
+    state: book.unitStateFor(photo, unit),
+    list: book.shelvesFor(photo, unit),
+    generation: dat?.generation ?? null,
+    adopted,
+    camError,
+  };
+}
+
+/** 下面三个原样从 recipe_view.ts 挪过来：这张卡现在的档位、选中（或采用）的那张卡、旋钮顺序（强度在前）。 */
+export function levelsOfCard(photo: Photo, card: Card, scene: Scene): Record<string, number> | undefined {
+  const choice = photo.choice;
+  if (choice?.id === card.id) return photo.levels.get(card.id);
+  if (!choice && scene.adopted?.choice.id === card.id) return scene.adopted.levels;
+  if (!choice && !scene.adopted && card.id === DEFAULT_CARD) return undefined;
+  return photo.memory.get(card.id);
+}
+
+export function activeCardOf(photo: Photo, scene: Scene): Card | null {
+  const choice = photo.choice;
+  const adopted = scene.adopted;
+  const find = (id: string) => (scene.list ? (shelf(scene.list, 'all').find((card) => card.id === id) ?? null) : null);
+  if (choice && choice.unit === scene.unit) return find(choice.id);
+  if (!choice && adopted && adopted.choice.unit === scene.unit) return find(adopted.choice.id);
+  return null;
+}
+
+export function orderedControls(card: Card): Control[] {
+  const amount = card.controls.filter((c) => c.name === 'amount');
+  const rest = card.controls.filter((c) => c.name !== 'amount');
+  return [...amount, ...rest];
+}
+
+/** 这张照片的拍摄配方和拍摄时记下的档位，不看现在选了什么（「还原」用）。 */
+export function shotOf(photo: Photo, book: Book): AdoptedSelection | null {
+  return adoptedSelectionOf({ ...photo, choice: null, recipeOff: false }, book.usableDatFor(photo));
+}
+
 export function centerStripCard(strip: HTMLElement, cardId: string): boolean {
   if (!strip.isConnected || strip.clientWidth <= 0) return false;
   const active = strip.querySelector<HTMLElement>('.rc.on');
@@ -67,4 +136,17 @@ export function centerStripCard(strip: HTMLElement, cardId: string): boolean {
   const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
   strip.scrollLeft = Math.max(0, Math.min(maxScroll, targetLeft));
   return true;
+}
+
+/** 位图的身份号（原样从 recipe_band.ts 挪过来）。 */
+const bitmapIds = new WeakMap<ImageBitmap, number>();
+let nextBitmapId = 1;
+
+export function bitmapId(bitmap: ImageBitmap): number {
+  let id = bitmapIds.get(bitmap);
+  if (!id) {
+    id = nextBitmapId++;
+    bitmapIds.set(bitmap, id);
+  }
+  return id;
 }

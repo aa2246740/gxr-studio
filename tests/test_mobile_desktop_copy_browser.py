@@ -5,6 +5,7 @@
   aria-label / title / placeholder 都不含禁词；起始页的图不画手机；「下载」按钮不用共享图标。
 - WebKit 手机（390×844）和 iPad（1032×1376，Mac UA + 5 个触摸点）：同样这些屏，文字和属性与基线逐字相同
   （`support/mobile_desktop_copy_baseline.json`，3b5b535d 上抓的，2026-11-30 ux-final-export 只改了帮助、编辑器 ⋯ 那几句后重抓；
+  同一天 ux-final-editor 复审 P2 把配方状态挪到 iPad 面板顶上，编辑器那屏多了它的 aria-label 和 title，又重抓一次；
   日期和钟点换成 #）。
 - ux-final-export：三种设备上帮助那句、首次打开的起始页、编辑器 ⋯「这张照片」「复制配方和调整」、时间戳那行的「关」、
   套用前确认框的宽度（电脑和 iPad 最宽 460px、居中）。
@@ -60,7 +61,7 @@ COMPUTER_SCREENS = (
 COMPARED = tuple(name for name in COMPUTER_SCREENS if name != "editorPage")
 # ux-final-export（2026-11-30）的文案。
 HELP_PULL = "拔卡前，先确认照片已经{}。GXR Studio 只读存储卡，不会改动卡上的任何文件。"
-FIRST_RUN_COMPUTER = "先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。也可以点「选文件夹」选整张卡，一次读完。"
+FIRST_RUN_COMPUTER = "先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。"
 FIRST_RUN_TOUCH = "先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。"
 CALIB_COMPUTER = "也可以用自己的校准：在 Mac 的 GXR Studio 桌面版里导出校准数据，再点下面的按钮选这个文件。"
 EXPORT_LEAD_COMPUTER = "「导出」每次都按这里的设置做。做好后点「下载 JPG」，文件存到浏览器的下载文件夹。"
@@ -169,7 +170,7 @@ def test_mobile_desktop_copy_computer_has_no_phone_words(tmp_path: Path, monkeyp
     check(EXPORT_LEAD_COMPUTER in screens["exportOptions"]["text"], "computer: export options lead explains 下载 JPG")
     check(any(a == "aria-label=这张照片" for a in screens["editorPage"]["attrs"]), "computer: editor ⋯ aria-label 这张照片")
     _final_copy("computer", screens, computer=True)
-    calib_line = "在 GXR Studio 里导出校准数据，再点上面的按钮选这个文件"
+    calib_line = "在 Mac 的 GXR Studio 桌面版里导出校准数据，再点上面的按钮选这个文件"
     check(calib_line in screens["recipeStatus"]["text"], "computer: calibration line has no AirDrop")
     check("选择 GXRCE.DAT 和 GXRFX.BIN" in screens["askDat"]["text"], "computer: camera-files button has no 「文件」")
     check("双击圆点回到 0" in screens["adjust"]["text"], "computer: adjust hint says 双击")

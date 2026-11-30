@@ -1,0 +1,34 @@
+/* 「?」键和「两种调法」卡片（recipe_help.ts）。卡片最宽 320，位置由脚本按「?」算好。 */
+.help-q {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-2);
+  font: 600 15px/1 var(--font-ui);
+}
+.help-q[aria-expanded="true"] { color: var(--accent-text); background: var(--accent-weak); }
+
+.help-card {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-overlay);
+  color: var(--text-1);
+  box-shadow: var(--shadow-dialog);
+  font: 400 13px/19px var(--font-ui);
+}
+.help-card h3 { margin: 0 0 8px; font: 600 15px/20px var(--font-ui); }
+.help-card p { margin: 0 0 8px; color: var(--text-2); }
+.help-card p b { color: var(--text-1); font-weight: 600; }
+.help-card .help-done { display: flex; margin: 4px 0 0 auto; min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 14px; }

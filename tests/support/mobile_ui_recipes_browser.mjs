@@ -92,7 +92,7 @@ async function waitCards(page) {
       const strip = document.querySelector('.editor .strip[data-recipes]');
       if (strip?.dataset.state !== 'calibrated') return false;
       const cards = [...strip.querySelectorAll('.rc[data-card^="builtin:"] .th')];
-      return cards.length === 8 && cards.every((node) => node.dataset.source === '电脑预测');
+      return cards.length === 8 && cards.every((node) => node.dataset.source === '配方预览');
     },
     null,
     { timeout: 180_000 },
@@ -205,7 +205,7 @@ try {
     await page.waitForFunction((prev) => document.querySelector('.app')?.dataset.recipeKey !== prev, chosenKey, { timeout: 90_000 });
     const lookKey = await recipeKey(page);
     const drawn = await page
-      .waitForFunction((card) => document.querySelector(`.editor .strip[data-recipes] .rc[data-card="${card}"] .th`)?.dataset.source === '电脑预测', id, { timeout: 120_000 })
+      .waitForFunction((card) => document.querySelector(`.editor .strip[data-recipes] .rc[data-card="${card}"] .th`)?.dataset.source === '配方预览', id, { timeout: 120_000 })
       .then(() => true, () => false);
     // 第二次点已选卡片进入微调子页，再选一个非强度旋钮。
     await look.click();
