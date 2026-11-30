@@ -169,7 +169,7 @@ def test_mobile_desktop_copy_computer_has_no_phone_words(tmp_path: Path, monkeyp
     check(EXPORT_LEAD_COMPUTER in screens["exportOptions"]["text"], "computer: export options lead explains 下载 JPG")
     check(any(a == "aria-label=这张照片" for a in screens["editorPage"]["attrs"]), "computer: editor ⋯ aria-label 这张照片")
     _final_copy("computer", screens, computer=True)
-    calib_line = "在 GXR Studio 里导出校准数据，再点上面的按钮选这个文件"
+    calib_line = "在 Mac 的 GXR Studio 桌面版里导出校准数据，再点上面的按钮选这个文件"
     check(calib_line in screens["recipeStatus"]["text"], "computer: calibration line has no AirDrop")
     check("选择 GXRCE.DAT 和 GXRFX.BIN" in screens["askDat"]["text"], "computer: camera-files button has no 「文件」")
     check("双击圆点回到 0" in screens["adjust"]["text"], "computer: adjust hint says 双击")

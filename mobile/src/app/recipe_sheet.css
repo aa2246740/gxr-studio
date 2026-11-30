@@ -55,3 +55,5 @@
   font: 500 12px/24px var(--font-ui);
 }
 .fine-title { flex: none; max-width: 40%; font: 600 13px/18px var(--font-ui); color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 没有显卡时带头左边是说明条，地方不够；旋钮也停用着。这时不出「参数」，点两下选中的卡照样进配方参数页。 */
+.band-hd:has(.lbl.nogpu) .knob-pill { display: none; }

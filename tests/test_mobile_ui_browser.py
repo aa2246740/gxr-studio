@@ -339,12 +339,12 @@ def test_mobile_ui_recipes_calibration_and_bake_parity(tmp_path: Path) -> None:
 
     cards = steps["cards"]
     assert cards["names"][:4] == ["GR 正片", "GR 负片", "GR 高对比黑白", "原厂标准"]
-    assert cards["label"] == "电脑预测"
+    assert cards["label"] == "配方预览"
     assert "这项下一步做" not in cards["subs"]
     chosen = steps["chosen"]
-    assert chosen["on"] == "builtin:1" and chosen["label"] == "电脑预测" and chosen["changed"]
+    assert chosen["on"] == "builtin:1" and chosen["label"] == "配方预览" and chosen["changed"]
     assert "GR 正片" in chosen["panel"] and "相机里 · 01" in chosen["panel"]
-    assert "全部" in chosen["panel"] and "内置 8" in chosen["panel"] and "我的配方" in chosen["panel"]
+    assert "全部" in chosen["panel"] and "内置 8" in chosen["panel"] and "自定义配方" in chosen["panel"]
 
     stem = cards["stem"]
     pair = next(i for i in range(0, len(files), 2) if files[i].stem == stem)
@@ -364,7 +364,7 @@ def test_mobile_ui_recipes_calibration_and_bake_parity(tmp_path: Path) -> None:
         assert phone["meta"] == desktop[name]["meta"], (name, phone["meta"], desktop[name]["meta"])
     if "user" in steps:
         assert steps["user"]["bake"]["sha256"] == desktop["user"]["sha256"], (steps["user"], desktop["user"])
-    assert steps["hold"]["held"] == "原图" and steps["hold"]["after"] == "电脑预测"
+    assert steps["hold"]["held"] == "原图" and steps["hold"]["after"] == "配方预览"
     swipe = steps["swipe"]
     assert swipe["second"]["stem"] != stem and swipe["second"]["on"] == 0
     assert swipe["backOn"] == "builtin:1" and swipe["backKey"] == chosen["key"]

@@ -296,7 +296,7 @@ async function runMismatchCase(label, rememberedFiles, rememberedGen, photoFiles
           stripState: document.querySelector('.editor .strip[data-recipes]')?.dataset.state ?? null,
           cardCount: cards.length,
           allLocked: cards.length > 0 && cards.every((c) => c.classList.contains('lockd')),
-          predictedThumbs: cards.filter((c) => c.querySelector('.th')?.dataset.source === '电脑预测').length,
+          predictedThumbs: cards.filter((c) => c.querySelector('.th')?.dataset.source === '配方预览').length,
           bakeCalls: window.__camfilesBakeCalls ?? -1,
           bakesRecorded: window.__gxrBakes ? window.__gxrBakes.size : 0,
         };
@@ -366,7 +366,7 @@ async function runRawJpgDefaultAndRawOnly() {
     await page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.g266);
     await waitBookDat(page, 266);
     await page.waitForFunction(
-      () => !document.querySelector('.ask-sheet') && document.querySelector('.editor .lbl')?.textContent?.trim() === '电脑预测',
+      () => !document.querySelector('.ask-sheet') && document.querySelector('.editor .lbl')?.textContent?.trim() === '配方预览',
       null,
       { timeout: 60_000 },
     );
