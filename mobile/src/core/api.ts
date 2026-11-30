@@ -238,17 +238,25 @@ export interface Bake {
   data: ArrayBuffer;
   /** 核心给的整份 meta（多一个 `input_coefficients`）。引擎只看 `meta`；对拍要拿整份。 */
   fullMeta: Record<string, unknown>;
+  /** 增益网格键（`grid_key`）。下一次烘焙把它和 `data` 当 prior 交回去，键一样就不重算网格。 */
+  gridKey?: string;
+  /** 这张表的增益网格是从 prior 拿的。 */
+  reused?: boolean;
 }
 
 /** 在 Worker 里跑 color_bake。失败抛核心的原话。`background`：配方卡小图的后台烘焙（Lane 可以后来升成前台）。 */
 export async function bakeIn(args: BakeArgs, background: boolean | Lane = false): Promise<Bake> {
   const transfer = [args.entry, args.stock, args.ctx, args.ring];
+  if (args.prior) transfer.push(args.prior);
   const { json, buffers } = await workers().request('bake', null, transfer, args, {}, background);
-  const fullMeta = JSON.parse(json) as BakeMeta & Record<string, unknown>;
+  const reply = JSON.parse(json) as { meta: string; gridKey: string; reused: boolean };
+  const fullMeta = JSON.parse(reply.meta) as BakeMeta & Record<string, unknown>;
   return {
     meta: { nx: fullMeta.nx, ny: fullMeta.ny, origin: fullMeta.origin, step: fullMeta.step },
     data: buffers[0] ?? new ArrayBuffer(0),
     fullMeta,
+    gridKey: reply.gridKey,
+    reused: reply.reused,
   };
 }
 
