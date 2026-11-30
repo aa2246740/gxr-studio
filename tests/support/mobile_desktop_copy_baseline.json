@@ -19,7 +19,7 @@
   },
   "editorMore": {
    "attrs": [],
-   "text": "更多\n完成\n复制调整\n选要复制的项目，套用到别的照片\n导出选项\n尺寸、品质与 HDR 说明\n做成关机图\n生成 640×480 的 GXROFF.JPG\n照片信息\n文件名、拍摄时间与镜头"
+   "text": "这张照片\n完成\n复制配方和调整\n选要复制的项目，套用到别的照片\n导出选项\n尺寸、品质与 HDR 说明\n做成关机图\n生成 640×480 的 GXROFF.JPG\n照片信息\n文件名、拍摄时间与镜头"
   },
   "env": {
    "fine": false,
@@ -44,7 +44,7 @@
   },
   "help": {
    "attrs": [],
-   "text": "怎么把卡插到 iPad\n完成\n1\n把存储卡放进读卡器\n用带 USB-C 接口的读卡器。卡面朝向读卡器上标的方向。\n2\n把读卡器插到 iPad 底部\n插好后不用等，不会有任何弹窗。\n3\n首次使用，先选相机配方文件\n在「文件」里找到存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN（和 DCIM 并排）。选一次就会记住，和照片一起选也行。\n4\n再选照片\n打开 DCIM 文件夹选要用的照片；以后每次只需选照片。没选配方文件也能先看相机 JPG。\n\n拔卡前，先确认照片已经存到相册。除了在胶片柜里点「写入存储卡」，GXR Studio 不会改动存储卡上的文件。\n\n字体许可：Atkinson Hyperlegible (OFL) · Inter Regular (OFL) · Inter SemiBold (OFL) · Courier Prime (OFL) · Patrick Hand (OFL) · DSEG7 Classic (SIL OFL)"
+   "text": "怎么把卡插到 iPad\n完成\n1\n把存储卡放进读卡器\n用带 USB-C 接口的读卡器。卡面朝向读卡器上标的方向。\n2\n把读卡器插到 iPad 底部\n插好后不用等，不会有任何弹窗。\n3\n首次使用，先选相机配方文件\n在「文件」里找到存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN（和 DCIM 并排）。选一次就会记住，和照片一起选也行。\n4\n再选照片\n打开 DCIM 文件夹选要用的照片；以后每次只需选照片。没选配方文件也能先看相机 JPG。\n\n拔卡前，先确认照片已经存到相册。GXR Studio 只读存储卡，不会改动卡上的任何文件。\n\n字体许可：Atkinson Hyperlegible (OFL) · Inter Regular (OFL) · Inter SemiBold (OFL) · Courier Prime (OFL) · Patrick Hand (OFL) · DSEG7 Classic (SIL OFL)"
   },
   "logo": {
    "attrs": [
@@ -85,7 +85,7 @@
   },
   "rememberedHelp": {
    "attrs": [],
-   "text": "怎么把卡插到 iPad\n完成\n1\n把存储卡放进读卡器\n用带 USB-C 接口的读卡器。卡面朝向读卡器上标的方向。\n2\n把读卡器插到 iPad 底部\n插好后不用等，不会有任何弹窗。\n3\n首次使用，先选相机配方文件\n在「文件」里找到存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN（和 DCIM 并排）。选一次就会记住，和照片一起选也行。\n4\n再选照片\n打开 DCIM 文件夹选要用的照片；以后每次只需选照片。没选配方文件也能先看相机 JPG。\n\n拔卡前，先确认照片已经存到相册。除了在胶片柜里点「写入存储卡」，GXR Studio 不会改动存储卡上的文件。\n\n字体许可：Atkinson Hyperlegible (OFL) · Inter Regular (OFL) · Inter SemiBold (OFL) · Courier Prime (OFL) · Patrick Hand (OFL) · DSEG7 Classic (SIL OFL)"
+   "text": "怎么把卡插到 iPad\n完成\n1\n把存储卡放进读卡器\n用带 USB-C 接口的读卡器。卡面朝向读卡器上标的方向。\n2\n把读卡器插到 iPad 底部\n插好后不用等，不会有任何弹窗。\n3\n首次使用，先选相机配方文件\n在「文件」里找到存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN（和 DCIM 并排）。选一次就会记住，和照片一起选也行。\n4\n再选照片\n打开 DCIM 文件夹选要用的照片；以后每次只需选照片。没选配方文件也能先看相机 JPG。\n\n拔卡前，先确认照片已经存到相册。GXR Studio 只读存储卡，不会改动卡上的任何文件。\n\n字体许可：Atkinson Hyperlegible (OFL) · Inter Regular (OFL) · Inter SemiBold (OFL) · Courier Prime (OFL) · Patrick Hand (OFL) · DSEG7 Classic (SIL OFL)"
   },
   "start": {
    "attrs": [],
@@ -118,7 +118,7 @@
   },
   "editorMore": {
    "attrs": [],
-   "text": "更多\n完成\n复制调整\n选要复制的项目，套用到别的照片\n导出选项\n尺寸、品质与 HDR 说明\n做成关机图\n生成 640×480 的 GXROFF.JPG\n照片信息\n文件名、拍摄时间与镜头"
+   "text": "这张照片\n完成\n复制配方和调整\n选要复制的项目，套用到别的照片\n导出选项\n尺寸、品质与 HDR 说明\n做成关机图\n生成 640×480 的 GXROFF.JPG\n照片信息\n文件名、拍摄时间与镜头"
   },
   "env": {
    "fine": false,
@@ -143,7 +143,7 @@
   },
   "help": {
    "attrs": [],
-   "text": "怎么把卡插到 iPhone\n完成\n1\n把存储卡放进读卡器\n用带 USB-C 接口的读卡器。卡面朝向读卡器上标的方向。\n2\n把读卡器插到 iPhone 底部\n插好后不用等，不会有任何弹窗。\n3\n首次使用，先选相机配方文件\n在「文件」里找到存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN（和 DCIM 并排）。选一次就会记住，和照片一起选也行。\n4\n再选照片\n打开 DCIM 文件夹选要用的照片；以后每次只需选照片。没选配方文件也能先看相机 JPG。\n\n拔卡前，先确认照片已经存到相册。除了在胶片柜里点「写入存储卡」，GXR Studio 不会改动存储卡上的文件。\n\n字体许可：Atkinson Hyperlegible (OFL) · Inter Regular (OFL) · Inter SemiBold (OFL) · Courier Prime (OFL) · Patrick Hand (OFL) · DSEG7 Classic (SIL OFL)"
+   "text": "怎么把卡插到 iPhone\n完成\n1\n把存储卡放进读卡器\n用带 USB-C 接口的读卡器。卡面朝向读卡器上标的方向。\n2\n把读卡器插到 iPhone 底部\n插好后不用等，不会有任何弹窗。\n3\n首次使用，先选相机配方文件\n在「文件」里找到存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN（和 DCIM 并排）。选一次就会记住，和照片一起选也行。\n4\n再选照片\n打开 DCIM 文件夹选要用的照片；以后每次只需选照片。没选配方文件也能先看相机 JPG。\n\n拔卡前，先确认照片已经存到相册。GXR Studio 只读存储卡，不会改动卡上的任何文件。\n\n字体许可：Atkinson Hyperlegible (OFL) · Inter Regular (OFL) · Inter SemiBold (OFL) · Courier Prime (OFL) · Patrick Hand (OFL) · DSEG7 Classic (SIL OFL)"
   },
   "logo": {
    "attrs": [
@@ -184,7 +184,7 @@
   },
   "rememberedHelp": {
    "attrs": [],
-   "text": "怎么把卡插到 iPhone\n完成\n1\n把存储卡放进读卡器\n用带 USB-C 接口的读卡器。卡面朝向读卡器上标的方向。\n2\n把读卡器插到 iPhone 底部\n插好后不用等，不会有任何弹窗。\n3\n首次使用，先选相机配方文件\n在「文件」里找到存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN（和 DCIM 并排）。选一次就会记住，和照片一起选也行。\n4\n再选照片\n打开 DCIM 文件夹选要用的照片；以后每次只需选照片。没选配方文件也能先看相机 JPG。\n\n拔卡前，先确认照片已经存到相册。除了在胶片柜里点「写入存储卡」，GXR Studio 不会改动存储卡上的文件。\n\n字体许可：Atkinson Hyperlegible (OFL) · Inter Regular (OFL) · Inter SemiBold (OFL) · Courier Prime (OFL) · Patrick Hand (OFL) · DSEG7 Classic (SIL OFL)"
+   "text": "怎么把卡插到 iPhone\n完成\n1\n把存储卡放进读卡器\n用带 USB-C 接口的读卡器。卡面朝向读卡器上标的方向。\n2\n把读卡器插到 iPhone 底部\n插好后不用等，不会有任何弹窗。\n3\n首次使用，先选相机配方文件\n在「文件」里找到存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN（和 DCIM 并排）。选一次就会记住，和照片一起选也行。\n4\n再选照片\n打开 DCIM 文件夹选要用的照片；以后每次只需选照片。没选配方文件也能先看相机 JPG。\n\n拔卡前，先确认照片已经存到相册。GXR Studio 只读存储卡，不会改动卡上的任何文件。\n\n字体许可：Atkinson Hyperlegible (OFL) · Inter Regular (OFL) · Inter SemiBold (OFL) · Courier Prime (OFL) · Patrick Hand (OFL) · DSEG7 Classic (SIL OFL)"
   },
   "start": {
    "attrs": [],

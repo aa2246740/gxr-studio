@@ -7,9 +7,9 @@ export function isComputer(): boolean {
   return typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(pointer: fine)').matches;
 }
 
-/** 底栏和导出选项上的主按钮：手机「存到相册」，电脑「下载」。 */
+/** 底栏和导出选项上的主按钮：手机「存到相册」，电脑「导出」（做好后点就绪条的「下载 JPG」才下载，2026-11-30）。 */
 export function saveWord(): string {
-  return isComputer() ? '下载' : '存到相册';
+  return isComputer() ? '导出' : '存到相册';
 }
 
 /** 就绪条上交出成片的按钮：手机「存进相册」，电脑「下载」。 */

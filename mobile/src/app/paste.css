@@ -30,6 +30,8 @@
 .gpick .gapline { font-size: 12px; line-height: 16px; margin-top: 6px; text-align: center; }
 .pfoot { font-size: 12px; line-height: 16px; margin-top: 8px; }
 .dlg.paste-dlg { top: auto; bottom: 24%; }
+/* 电脑和 iPad：确认框和别的面板一样最宽 460px、居中（2026-11-30），不横跨整个窗口。 */
+.app[data-layout^="ipad"] .dlg.paste-dlg { left: 50%; right: auto; transform: translateX(-50%); width: min(460px, calc(100% - 32px)); }
 .paste-dlg .pcenter { margin-top: 12px; display: flex; justify-content: center; }
 .paste-dlg p.pundo { margin-top: 10px; font-size: 13px; color: var(--text-3); }
 .pastebar .tx { flex: 1; min-width: 0; padding-left: 4px; }

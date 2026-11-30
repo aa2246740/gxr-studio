@@ -475,6 +475,41 @@ test('export_queue: a re-exported photo is shared once, with the newer file (r2 
   assert.deepEqual(queue.readyEntries(carried, []).map((e) => e.id), ['p1', 'p3']);
 });
 
+test('export_queue: a ready file made before the last edit is stale; supersede drops it, never offers both (ux-final-export)', async () => {
+  const { ExportQueueState } = await import('../../mobile/src/app/export_queue.ts');
+  const queue = new ExportQueueState();
+  const oldFile = new File([new Uint8Array(8)], 'P1_gxr.jpg');
+  const newFile = new File([new Uint8Array(9)], 'P1_gxr.jpg');
+  const p2File = new File([new Uint8Array(4)], 'P2_gxr.jpg');
+  queue.carryover = [
+    { id: 'p1', stem: 'P1', file: oldFile, position: 1, hdrRequested: false, rev: 3 },
+    { id: 'p2', stem: 'P2', file: p2File, position: 2, hdrRequested: false, rev: 1 },
+  ];
+  // Unchanged rev (or no rev given): still ready, so the main button hands it off.
+  assert.equal(queue.photoExportState('p1', null, 3), 'ready');
+  assert.equal(queue.photoExportState('p1', null), 'ready');
+  // Edited since: the main button may export again.
+  assert.equal(queue.photoExportState('p1', null, 4), 'idle');
+  const p1 = { id: 'p1', rev: 4 };
+  assert.deepEqual(queue.filterQuickPhotos([p1, { id: 'p2', rev: 1 }], null).map((p) => p.id), ['p1']);
+  queue.supersede([p1]);
+  assert.deepEqual(queue.carryover.map((e) => e.id), ['p2'], 'stale carryover dropped, the other photo kept');
+  // A batch that still holds the stale file (made at rev 3) neither offers it nor copies it into carryover.
+  const staleBatch = { phase: 'ready', states: new Map([['p1', 'ok']]), failures: new Map(), staged: [], revs: new Map([['p1', 3]]), savedCount: () => 0 };
+  assert.equal(queue.isReadyUnsaved('p1', staleBatch), false);
+  const stale = { id: 'p1', stem: 'P1', file: oldFile, position: 1, hdrRequested: false, rev: 3 };
+  assert.deepEqual(queue.readyEntries(queue.carryover, [stale]).map((e) => e.id), ['p2']);
+  queue.preserveBatch(staleBatch, [stale]);
+  assert.deepEqual(queue.carryover.map((e) => e.id), ['p2']);
+  // The re-export (rev 4) is offered alone.
+  const fresh = { id: 'p1', stem: 'P1', file: newFile, position: 1, hdrRequested: false, rev: 4 };
+  assert.deepEqual(queue.readyEntries(queue.carryover, [fresh]).map((e) => e.file), [p2File, newFile]);
+  const freshBatch = { ...staleBatch, revs: new Map([['p1', 4]]) };
+  assert.equal(queue.photoExportState('p1', freshBatch, 4), 'ready');
+  queue.dismiss();
+  assert.equal(queue.photoExportState('p1', staleBatch, 3), 'ready', 'dismiss forgets superseded revs');
+});
+
 test('export_ready: photo positions are listed in grid order (r2 P3)', async () => {
   const { readyPositionsSummary } = await import('../../mobile/src/app/export_ready.ts');
   assert.equal(readyPositionsSummary([1, 6, 5]), '第 1 张、第 5 张、第 6 张');

@@ -59,7 +59,9 @@ function paintStartBody(screen: HTMLElement, body: HTMLElement, api: AppApi): vo
       ? computer
         ? '把存储卡接到这台电脑，在弹出的窗口里选照片。'
         : `用读卡器把存储卡插到 ${dev}，在「文件」里选照片。`
-      : '先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。',
+      : computer
+        ? '先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。也可以点「选文件夹」选整张卡，一次读完。'
+        : '先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。',
   );
   const priv = el(
     'p',
@@ -183,7 +185,7 @@ export function renderHelp(host: HTMLElement): HTMLElement {
     el(
       'p',
       'faint',
-      `拔卡前，先确认照片已经${isComputerDevice() ? '下载好' : '存到相册'}。除了在胶片柜里点「写入存储卡」，GXR Studio 不会改动存储卡上的文件。`,
+      `拔卡前，先确认照片已经${isComputerDevice() ? '导出好' : '存到相册'}。GXR Studio 只读存储卡，不会改动卡上的任何文件。`,
     ),
   );
   const licences = el('p', 'faint licence-links');

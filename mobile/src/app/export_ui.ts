@@ -17,7 +17,7 @@ import { mountExportSheet, type OpenedExportSheet } from './export_options';
 import { setExportPaused } from './export_pause';
 import { calibGate } from './export_calib_wait';
 import { dev } from './export_dev';
-import { basePhotoId, ExportQueueState, type ExportOptions } from './export_queue';
+import { basePhotoId, ExportQueueState, type ExportOptions, type QueuedJob } from './export_queue';
 import {
   mountExportDock,
   paintExportMemory,
@@ -99,6 +99,8 @@ export class ExportFlow {
   private readonly queue = new ExportQueueState<Photo>();
   /** 下载兜底的对象 URL 全记在这里，重画、交出、清空、新的一批和批次结束时统一撤销（Sol r1 P2-03）。 */
   private readonly urls = new Set<string>();
+  /** 就绪条蓝色主胶囊点下去做的事和它交出哪几张（没有时为 null）：编辑器主按钮在照片没改过时走同一条路。 */
+  private pill: { run: () => void; photos: ReadonlySet<string> } | null = null;
   /** 电脑上一次下载几个文件后的兜底链接表：自己抄着文件和 URL，不跟着队列走。 */
   private backup: DownloadBackup | null = null;
   /** 默认校准还在路上时，开始导出前先等它落定（最多几秒，见 export_calib_wait.ts）。 */
@@ -132,16 +134,19 @@ export class ExportFlow {
     return this.openSheet(ids, { title: '导出选项', onStart });
   }
 
-  /** 编辑器单点「存到相册」：直接按记住的选项开始导出，不先弹导出选项表；已在导出/排队/待存中的照片不重复发起。 */
+  /** 编辑器单点主按钮：按记住的选项开始导出；导出/排队中的不重复发起。已做好且没再改：和点就绪条一样同步交出；改过：重做，旧的作废。 */
   startQuick(ids: string[], onStart?: () => void): boolean {
-    if (!this.orderedPhotos(ids).length) return false;
+    const asked = this.orderedPhotos(ids), pill = this.pill;
+    if (!asked.length) return false;
     this.closeSheet();
-    this.whenCalib(() => {
+    if (pill && asked.every((p) => pill.photos.has(p.id) && this.queue.photoExportState(p.id, this.batch, p.rev) === 'ready')) { pill.run(); return true; } // 前面不能 await
+    this.whenCalib(() => { // 等校准时可能又改过：按现在的照片和 rev 重新判断
       const photos = this.queue.filterQuickPhotos(this.orderedPhotos(ids), this.batch);
       if (!photos.length) {
         this.paint();
         return;
       }
+      this.queue.supersede(photos);
       onStart?.();
       const hdr = hdrAvailable(photos) && loadExportHdr();
       const halfframe = photos.some((p) => Boolean(p.diptych)) ? loadExportHalfframe() : 'diptych';
@@ -173,7 +178,7 @@ export class ExportFlow {
     this.syncSave();
   }
   private syncSave(): void { // 编辑器顶栏记着这张的 id（同名的两张 stem 一样）；没有再按 stem 找
-    syncExportSaveButton(this.shell, this.dock, (s) => this.queue.photoExportState(this.shell.querySelector<HTMLElement>('.screen.editor .nav')?.dataset.photoId ?? this.app.photos().find((p) => p.stem === s)?.id ?? '', this.batch)); }
+    syncExportSaveButton(this.shell, this.dock, (s) => { const id = this.shell.querySelector<HTMLElement>('.screen.editor .nav')?.dataset.photoId ?? this.app.photos().find((p) => p.stem === s)?.id ?? ''; return this.queue.photoExportState(id, this.batch, this.app.photo(id)?.rev); }); }
 
   /** 现在还没撤销的对象 URL 有几个（开发服务器的测试读）。 */
   liveUrls(): number {
@@ -237,6 +242,7 @@ export class ExportFlow {
   private batchEntries(batch: ExportBatch): ReadyEntry[] {
     return batch.staged.map((s) => {
       const item = batch.item(s.id);
+      const rev = batch.revs.get(basePhotoId(s.id));
       return {
         id: s.id,
         stem: photoName({ stem: item?.stem ?? s.id, copy: this.app.photo(basePhotoId(s.id))?.copy }),
@@ -245,6 +251,7 @@ export class ExportFlow {
         hdrRequested: Boolean(item?.req.hdr),
         result: batch.results.get(s.id),
         ...(item?.cameraRecipeNote ? { cameraRecipeNote: item.cameraRecipeNote } : {}),
+        ...(rev === undefined ? {} : { rev }),
       };
     });
   }
@@ -324,6 +331,7 @@ export class ExportFlow {
     this.chunks = [];
     this.chunkEntryCount = 0;
     const batch = new ExportBatch(items, host, options.hdr ? STAGE_CAP_HDR_BYTES : STAGE_CAP_BYTES);
+    batch.revs = new Map(photos.map((p) => [p.id, p.rev])); // 和上面的请求同一刻取：成片就是这个 rev 的样子
     this.batch = batch;
     const begin = (luts: Parameters<ExportCore['begin']>[0]['luts'], f: BatchFonts): void => {
       const packedLogos = logoStore.packLogos(logoIds);
@@ -442,6 +450,7 @@ export class ExportFlow {
     this.lastAnnouncedKey = '';
     if (this.liveRegion) this.liveRegion.textContent = '';
     this.clearSlotFlag();
+    this.pill = null;
     this.dock?.remove();
     this.dock = null;
     this.shell.removeAttribute('data-export');
@@ -474,6 +483,7 @@ export class ExportFlow {
     this.ensureLiveRegion();
     this.mountDock();
     const dock = this.dock;
+    this.pill = null;
     const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const dockFocusAct = !this.detailsOpen && activeEl && dock.contains(activeEl) ? (activeEl.dataset.act ?? null) : null;
     // 重画会丢掉旧的下载链接：它们的 URL 先撤销，需要的话导出详情表再建。
@@ -540,6 +550,7 @@ export class ExportFlow {
         onStop: stopNow,
         onToggleDetails: toggleDetails,
       });
+      if (picked.length) this.pill = { run: () => this.shareCarryover(picked), photos: new Set(picked.map((e) => basePhotoId(e.id))) };
       this.syncSave();
       if (this.detailsOpen) {
         this.detailsSheet.render({
@@ -598,6 +609,7 @@ export class ExportFlow {
       onRetry: () => this.retry(batch),
       onToggleDetails: toggleDetails, onDismiss: () => this.dismiss(batch),
     });
+    if (entries.length) this.pill = { run: onShare, photos: new Set(entries.map((e) => basePhotoId(e.id))) };
     this.syncSave();
 
     const showSheet = this.detailsOpen || (this.view === 'noshare' && entries.length > 0);
@@ -635,24 +647,12 @@ export class ExportFlow {
   repicked(photoIds: readonly string[]): void {
     const batch = this.batch;
     const rows = batch?.repickRows(photoIds) ?? [];
-    const carried = this.takeCarriedRepicks(photoIds);
+    const carried = this.queue.takeCarriedRepicks(photoIds, (id) => this.app.photo(id));
     if (rows.length || carried.length) this.retry(batch, rows, carried);
   }
 
-  /** 前一批留下的失败里，读不了、照片还是同一张（没去掉）、这次选回来了的那几行：取出来做成重试任务，别的留着。 */
-  private takeCarriedRepicks(photoIds: readonly string[]): ReturnType<ExportQueueState<Photo>['takeCarriedRetryJobs']> {
-    const want = new Set(photoIds);
-    const failures = this.queue.carriedFailures;
-    const keep = [...failures].filter(([, c]) => c.failure.kind !== 'read' || !want.has(c.photo.id) || this.app.photo(c.photo.id) !== c.photo);
-    if (keep.length === failures.size) return [];
-    for (const [id] of keep) failures.delete(id);
-    const jobs = this.queue.takeCarriedRetryJobs((p) => this.app.photo(p.id) ?? p);
-    for (const [id, c] of keep) failures.set(id, c);
-    return jobs;
-  }
-
   /** `rows` / `picked`：重新选了照片以后自动重试，只做这几行和这几个前一批留下的任务；没给就是手点「重试」，全部重做。 */
-  private retry(batch: ExportBatch | null, rows?: readonly string[], picked?: ReturnType<ExportQueueState<Photo>['takeCarriedRetryJobs']>): void {
+  private retry(batch: ExportBatch | null, rows?: readonly string[], picked?: QueuedJob<Photo>[]): void {
     this.detailsOpen = false;
     this.chunks = [];
     this.chunk = 0;

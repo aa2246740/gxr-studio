@@ -149,4 +149,4 @@ export function undoMessage(res: { counts?: UndoCounts }): string {
 /** `paste_batch.js`：选中的只有复制来源这一张。 */
 export const ONLY_SOURCE = '选中的只有复制来源这一张。请再选几张要粘贴的照片。';
 /** 还没复制就点「套用到这一组」或「套用调整」。桌面 `pasteToSelection` 那句去掉了快捷键（经理审定）。 */
-export const NOTHING_COPIED = '先打开一张照片，点「复制调整」。';
+export const NOTHING_COPIED = '先打开一张照片，点「复制配方和调整」。';

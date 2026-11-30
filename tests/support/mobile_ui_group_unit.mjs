@@ -160,10 +160,10 @@ test('undoMessage 和桌面逐字相同', () => {
   assert.equal(text.undoMessage({ counts: { restored: 5, changed: 1 } }), '已撤销 5 张；1 张粘贴之后又改过，没有撤销');
 });
 
-test('选择栏的两句来自 paste_batch.js；没复制那句是桌面那句去掉快捷键', () => {
+test('选择栏的两句来自 paste_batch.js；没复制那句是桌面那句去掉快捷键，按钮叫「复制配方和调整」（2026-11-30）', () => {
   assert.ok(BATCH.includes(`'${text.ONLY_SOURCE}'`));
   assert.ok(BATCH.includes('，或点「复制调整」。'));
-  assert.equal(text.NOTHING_COPIED, '先打开一张照片，点「复制调整」。');
+  assert.equal(text.NOTHING_COPIED, '先打开一张照片，点「复制配方和调整」。');
 });
 
 test('跳过的说明和 render/paste.py 的 Skip 一样', () => {

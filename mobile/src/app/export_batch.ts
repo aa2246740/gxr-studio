@@ -168,6 +168,8 @@ export class ExportBatch {
   /** 每张从交给 Worker 到拿回文件的毫秒数。 */
   readonly times: number[] = [];
   phase: Phase = 'running';
+  /** 开始这一批时每张照片（照片 id）的编辑版本 `rev`：做好以后又改过的，主按钮重新导出（2026-11-30）。 */
+  revs: ReadonlyMap<string, number> = new Map();
   /** 还没做的照片（按网格顺序）。停在上限时留着，交出去以后接着做（Sol r1 P2-02）。 */
   private queue: string[] = [];
   private loop: Promise<void> | null = null;
