@@ -432,13 +432,14 @@ export function knobLockNote(): HTMLElement {
 }
 
 /**
- * 只改色调曲线、不动增益网格的旋钮（core/crates/gxr-color/src/grid_tests.rs 在真 DAT 上逐配方、逐档证明过）。
- * 拖动时每一档都交给 `onLive`（网格从舞台那张拿，不重算），照片跟着手指走；别的旋钮照旧松手才换。
+ * 不动增益网格的旋钮：只改曲线或条目自己的矩阵行（core/crates/gxr-color/src/grid_tests.rs 在真 DAT 上逐配方、逐档
+ * 证明过；强度和饱和度改扇区字，不在里面）。拖动时每一档都交给 `onLive`（网格从舞台那张拿，不重算），照片跟着手指走；
+ * 别的旋钮照旧松手才换。哪天哪个 DAT 例外也只是慢，Rust 比过网格键才拿，字节不会错。
  */
-export const TONE_ONLY_KNOBS: ReadonlySet<string> = new Set(['contrast', 'highlight', 'shadow', 'fade']);
+export const LIVE_KNOBS: ReadonlySet<string> = new Set(['contrast', 'highlight', 'shadow', 'fade', 'warmth', 'tint', 'split', 'filter']);
 
 /**
- * 一行微调滑块。松手（`change`，键盘和读屏也是它）才 `onLevel` 提交。色调旋钮拖动中每换一档调 `onLive(档位)`，
+ * 一行微调滑块。松手（`change`，键盘和读屏也是它）才 `onLevel` 提交。`LIVE_KNOBS` 拖动中每换一档调 `onLive(档位)`，
  * 拖完调 `onLive(null)`；`onLive` 不提交任何东西。
  */
 export function buildKnobRow(
@@ -478,7 +479,7 @@ export function buildKnobRow(
   };
   paint();
   let dragging = false;
-  const live = TONE_ONLY_KNOBS.has(control.name) ? onLive : undefined;
+  const live = LIVE_KNOBS.has(control.name) ? onLive : undefined;
   input.addEventListener('pointerdown', () => {
     dragging = true;
     onScrub?.(`${label} ${value.textContent ?? ''}`);

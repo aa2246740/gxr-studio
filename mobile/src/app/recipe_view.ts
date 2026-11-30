@@ -574,7 +574,7 @@ export class RecipeView {
   }
 
   /**
-   * 拖色调旋钮：这一档马上烘焙、换舞台（Book.latest，新的盖掉旧的），不改照片的档位和 rev，松手照旧走 setLevel。
+   * 拖 `LIVE_KNOBS` 里的旋钮：这一档马上烘焙、换舞台（Book.latest，新的盖掉旧的），不改照片的档位和 rev，松手照旧走 setLevel。
    * `null` 是拖完了：在跑的结果作废；松手没有提交（拖回原档、指针被取消）就换回提交的那张。
    */
   private live(card: Card, name: string, level: number | null): void {

@@ -622,7 +622,7 @@ export class Book {
   }
 
   /**
-   * 前台烘焙交给 Rust 的 prior：舞台正在用的那张（同一份文件和校准、同一单元和模型）的拷贝和增益网格键。拖色调旋钮时
+   * 前台烘焙交给 Rust 的 prior：舞台正在用的那张（同一份文件和校准、同一单元和模型）的拷贝和增益网格键。拖 LIVE_KNOBS 里的旋钮时
    * 两张的网格一样，Rust 直接拿来用；不一样 Rust 照常算，字节都一样。不另外缓存，内存还是 Book 的 16 张。
    */
   private priorFor(prefix: string): { priorKey: string; prior: ArrayBuffer } | null {

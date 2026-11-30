@@ -4,7 +4,8 @@
 //! - Real DATs (`GXR_STUDIO_TEST_PARENT`, read only): for every recipe and every level of each
 //!   of its knobs, two bakes have the same gain-grid bytes exactly when their keys agree, and a
 //!   bake that reuses the grid gives the whole table byte for byte. From that, the knobs whose
-//!   levels never change the key are the tone-only knobs: 对比度, 高光, 阴影, 褪色.
+//!   levels never change the key: 对比度, 高光, 阴影, 褪色, 色温, 色调, 分离色调, 黑白滤镜
+//!   (not 强度 or 饱和度).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,8 +19,20 @@ use crate::resolve::DatCatalog;
 /// The public default calibration pack (fitted parameters only), the phone's default.
 const CALIB_ZIP: &[u8] = include_bytes!("../../../../mobile/public/calib/gxr-default-calib.zip");
 
-/// What the real-DAT test proves: these knobs never change the gain-grid key.
-const TONE_ONLY: [&str; 4] = ["contrast", "fade", "highlight", "shadow"];
+/// What the real-DAT test proves: these knobs never change the gain-grid key. They write only
+/// curve bytes (contrast, highlight, shadow, fade, split) or the entry's own matrix row
+/// (warmth, tint, filter, split with tone method 1); the grid reads the factory's lookup row.
+/// `amount` and `saturation` rewrite the sector words and do change it.
+const TONE_ONLY: [&str; 8] = [
+    "contrast",
+    "fade",
+    "filter",
+    "highlight",
+    "shadow",
+    "split",
+    "tint",
+    "warmth",
+];
 
 fn pack(unit: &str, iso: i64) -> (Vec<u8>, Vec<u8>) {
     let zip = npz::load(CALIB_ZIP).expect("default calibration zip");
@@ -180,29 +193,22 @@ fn every_grid_input_is_in_the_key() {
 
 // ------------------------------------------------------------------------------- real DATs
 
-/// `(label, DAT, GXRFX.BIN)` under the test parent: the newest card firmware, a daily r5
-/// bundle and g158 by default; every known DAT with `GXR_COLOR_DAT_SWEEP=1`.
+/// `(label, DAT, GXRFX.BIN)` under the test parent: the newest card firmware by default (the
+/// owner follows only the newest firmware); every known DAT with `GXR_COLOR_DAT_SWEEP=1`.
 fn real_dats(parent: &std::path::Path) -> Vec<(String, Vec<u8>, Option<Vec<u8>>)> {
     let sweep = std::env::var("GXR_COLOR_DAT_SWEEP").as_deref() == Ok("1");
     let kubik = "firmware/package_v310b_kubik_lib_r6/local/test-REVIEW_PENDING/GXRFX.BIN";
-    let mut list: Vec<(&str, String, Option<String>)> = vec![
-        (
-            "g267",
-            "firmware/package_v310b_clut_static_r1/local/test267-REVIEW_PENDING/GXRCE.DAT".into(),
-            Some(kubik.into()),
-        ),
-        (
-            "g182",
-            "firmware/package_v310b_g182/local/g182-daily-r2/GXRCE.DAT".into(),
-            Some("firmware/package_v310b_g182/local/g182-daily-r2/GXRFX.BIN".into()),
-        ),
-        (
-            "g158",
-            "firmware/package_v310_g158/local/SD_ROOT/GXRCE.DAT".into(),
-            None,
-        ),
-    ];
+    let mut list: Vec<(&str, String, Option<String>)> = vec![(
+        "g267",
+        "firmware/package_v310b_clut_static_r1/local/test267-REVIEW_PENDING/GXRCE.DAT".into(),
+        Some(kubik.into()),
+    )];
     if sweep {
+        list.push((
+            "g250",
+            "firmware/package_v310b_hf10_r1/local/daily250-REVIEW_PENDING/GXRCE.DAT".into(),
+            Some("firmware/package_v310b_hf10_r1/local/daily250-REVIEW_PENDING/GXRFX.BIN".into()),
+        ));
         for (label, rel) in [
             ("g127", "firmware/package_v36_g127/local/SD_ROOT"),
             ("g129", "firmware/package_v36_g129/local/SD_ROOT"),
@@ -216,12 +222,14 @@ fn real_dats(parent: &std::path::Path) -> Vec<(String, Vec<u8>, Option<Vec<u8>>)
             ("g154", "firmware/package_v39_g154/local/SD_ROOT"),
             ("g155", "firmware/package_v310_g155"),
             ("g156", "firmware/package_v310_g156"),
+            ("g158", "firmware/package_v310_g158/local/SD_ROOT"),
         ] {
             list.push((label, format!("{rel}/GXRCE.DAT"), None));
         }
         for (label, rel) in [
             ("g178", "research/build_g178_r1/local/model"),
             ("g181", "firmware/package_v310b_g181/local/g181-daily"),
+            ("g182", "firmware/package_v310b_g182/local/g182-daily-r2"),
         ] {
             list.push((
                 label,
@@ -354,10 +362,11 @@ fn cards_of(unit: &Value) -> Vec<Card> {
     out
 }
 
-/// The test step for the full sweep. Every step runs the same code (`step` is a parameter
-/// and part of the key); a coarse one keeps the debug-build sweep short. The phone's own step
-/// (0.375) is checked on one recipe per DAT below.
-const SWEEP_STEP: f64 = 6.0;
+/// The sweep's step. Every step runs the same code (`step` is a parameter and part of the
+/// key). A debug build (`make core-test`) sweeps at a coarse step to stay within a minute or
+/// two; `cargo test --release` sweeps at 6 (47 x 47 cells). The phone's own step (0.375) is
+/// checked through `bake_reusing` below.
+const SWEEP_STEP: f64 = if cfg!(debug_assertions) { 24.0 } else { 6.0 };
 
 #[derive(Default)]
 struct Tally {
@@ -521,6 +530,7 @@ fn tone_knobs_keep_the_grid_on_real_dats() {
         eprintln!("skip: no real DAT under GXR_STUDIO_TEST_PARENT");
         return;
     }
+    let sweep = std::env::var("GXR_COLOR_DAT_SWEEP").as_deref() == Ok("1");
     let mut tally = Tally::default();
     for (label, raw, library) in &dats {
         let library = library.as_deref();
@@ -530,22 +540,44 @@ fn tone_knobs_keep_the_grid_on_real_dats() {
         let Some(Value::Array(units)) = listing.get("units") else {
             panic!("{label}: no units");
         };
-        for (u, row) in units.iter().enumerate() {
-            let name = text_of(row.get("id").unwrap());
-            let (ctx, ring) = pack(&name, 200);
-            let unit = Unit {
-                label,
-                name,
-                catalog: &catalog,
-                stock: &entries[u * 8 + 3],
-                ctx,
-                ring,
-            };
-            let cards = cards_of(row);
-            assert!(!cards.is_empty(), "{label} {}: no recipes", unit.name);
-            sweep_unit(&unit, &cards, &mut tally);
-            if u == 0 {
-                phone_step(&unit, &cards[0]);
+        // One thread per unit (three).
+        let tallies: Vec<Tally> = std::thread::scope(|scope| {
+            let jobs: Vec<_> = units
+                .iter()
+                .enumerate()
+                .map(|(u, row)| {
+                    let (catalog, entries) = (&catalog, &entries);
+                    scope.spawn(move || {
+                        let name = text_of(row.get("id").unwrap());
+                        let (ctx, ring) = pack(&name, 200);
+                        let unit = Unit {
+                            label,
+                            name,
+                            catalog,
+                            stock: &entries[u * 8 + 3],
+                            ctx,
+                            ring,
+                        };
+                        let cards = cards_of(row);
+                        assert!(!cards.is_empty(), "{label} {}: no recipes", unit.name);
+                        let mut tally = Tally::default();
+                        sweep_unit(&unit, &cards, &mut tally);
+                        // The phone step is a full 683 x 683 bake: one unit per DAT unless sweeping.
+                        if u == 0 || sweep {
+                            phone_step(&unit, &cards[0]);
+                        }
+                        tally
+                    })
+                })
+                .collect();
+            jobs.into_iter().map(|j| j.join().unwrap()).collect()
+        });
+        for t in tallies {
+            tally.variants += t.variants;
+            tally.baked += t.baked;
+            tally.reused += t.reused;
+            for (k, moved) in t.moved {
+                *tally.moved.entry(k).or_default() |= moved;
             }
         }
     }
