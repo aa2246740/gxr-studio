@@ -93,7 +93,8 @@ def _sheet_rows(sheet: dict[str, Any], want: list[str]) -> None:
     assert [r["cam"] for r in rows] == want, rows
     assert [r["cn"] for r in rows] == [CN[c] for c in want]
     assert all(r["digits"] >= 20 and "tabular-nums" in r["tabular"] for r in rows), rows
-    assert sheet["title"] == "相机配方表" and sheet["foot"] == FOOT and sheet["copyBtn"] == "复制文字"
+    assert sheet["title"] == "相机配方表" and sheet["aria"] == "相机配方表" and sheet["foot"] == FOOT and sheet["copyBtn"] == "复制文字"
+    assert sheet["entry"] == ["相机配方表"], sheet["entry"]
 
 
 def test_editor_opens_on_adjust_with_knob_page_sheet_and_restore(tmp_path: Path) -> None:
@@ -165,7 +166,8 @@ def test_editor_opens_on_adjust_with_knob_page_sheet_and_restore(tmp_path: Path)
     name = ph["cards"]["name"]
     assert ph["knobs"]["name"] == f"配方参数 · {name}" and ph["knobs"]["fine"] is True
     assert ph["knobs"]["sheetBtn"] == "相机配方表" and ph["knobs"]["q"] is True and ph["knobs"]["qRightOfSheet"] is True
-    assert ph["knobs"]["chips"][-1] == "还原" and ph["knobs"]["lbl"] == ph["cards"]["lbl"]
+    assert ph["knobs"]["fits"]["btn"] is True and ph["knobs"]["fits"]["nameW"] >= 60, ph["knobs"]["fits"]
+    assert ph["knobs"]["chips"][-1] == "还原" and ph["knobs"]["lbl"] in ("中性转换", "配方预览")  # .lbl 照旧是舞台说明，可能刚好换成新表
     assert ph["viaCard"]["fine"] is True and ph["viaCard"]["name"] == "配方参数 · GR 正片" and ph["viaCard"]["chips"][-1] == "还原"
     sb = ph["sheetBox"]
     assert sb["bottom"] == 0 and sb["left"] == 0 and sb["right"] == 0 and ph["sheetRows"] >= 5, sb

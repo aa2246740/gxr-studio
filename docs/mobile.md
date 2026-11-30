@@ -545,9 +545,9 @@ export-source 的显示域 LUT 和桌面在这台 Mac 上有差：numpy 的矩�
 
 ### 配方参数页（ux-final-editor，2026-11-30）
 
-- 电脑和 iPad 打开照片先在「调整」（曝光），工具顺序 调整 · 裁剪 · 配方参数 · 更多（`data-tool="recipe"` 不变；下面那条在 LUT 时这一键叫「LUT 设置」）。手机照旧先「配方」，配方名旁边的「参数」胶囊进旋钮页，标题「配方参数 · <配方名>」。界面上的这几个名字和对照表的数字格式都在 `app/recipe_names.ts`，改名只改那一个文件。
+- 电脑和 iPad 打开照片先在「调整」（曝光），工具顺序 调整 · 裁剪 · 配方参数 · 更多（`data-tool="recipe"` 不变；下面那条在 LUT 时这一键叫「LUT 设置」）。手机照旧先「配方」，配方名旁边的「参数」胶囊进旋钮页，标题「配方参数 · <配方名>」。界面上的这几个名字和相机配方表的数字格式都在 `app/recipe_names.ts`，改名只改那一个文件。
 - 「?」卡片「两种调法」（`app/recipe_help.ts`）：这台设备第一次打开配方参数页时自己弹一次（`localStorage` 的 `gxr.mobile.recipe_help_seen`），以后只在点「?」时出来。
-- 「对照表」（`app/recipe_sheet.ts`）照 `color_listing` 的旋钮顺序和 `label`（Amt Cont High Shad Fade Sat Warm Tint Split / Filt）列这个配方的每一档，改过的行带相机里现在的档位（listing 的 `default`）。Studio 只读存储卡，所以只给表和一句可以复制的话。「还原」回到拍摄时记下的档位（拍摄配方那张卡，回到采用拍摄配方）或配方默认，一次落定、rev 加一；双击旋钮回到同一个档位。
+- 「相机配方表」（`app/recipe_sheet.ts`）照 `color_listing` 的旋钮顺序和 `label`（Amt Cont High Shad Fade Sat Warm Tint Split / Filt）列这个配方的每一档，改过的行带相机里现在的档位（listing 的 `default`）。Studio 只读存储卡，所以只给表和一句可以复制的话。「还原」回到拍摄时记下的档位（拍摄配方那张卡，回到采用拍摄配方）或配方默认，一次落定、rev 加一；双击旋钮回到同一个档位。
 - 电脑（`(hover: hover) and (pointer: fine)`）宽 >= 1440 时右边面板 512、旋钮两列；更窄时 13" 那一档直方图 104、旋钮一行 36；面板能滚时底边淡出，换工具时回到顶上。有触摸的 iPad 不变。
 
 ### 点卡和配方卡小图怎么分 Worker（`core/pool.ts`，perf-startup 第 8 轮）

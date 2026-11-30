@@ -109,6 +109,8 @@ async function readSheet(page) {
     const r = sheet.getBoundingClientRect();
     return {
       title: sheet.querySelector('h2')?.textContent ?? '',
+      aria: sheet.getAttribute('aria-label') ?? '',
+      entry: [...document.querySelectorAll('.editor [data-act="recipe-sheet"]')].filter((n) => n.getClientRects().length > 0).map((n) => n.textContent),
       header: sheet.querySelector('.sheet-sub')?.textContent ?? '',
       rows: [...sheet.querySelectorAll('.sheet-row')].map((row) => ({
         cam: row.querySelector('.cam')?.textContent ?? '',
@@ -304,6 +306,15 @@ async function phone(out) {
       name: document.querySelector('.editor .band-recipe-hd .rname')?.textContent ?? '',
       pill: document.querySelector('.editor .band-recipe-hd [data-act="recipe-knobs"]')?.textContent ?? null,
       sheetBtn: document.querySelector('.editor .band-recipe-hd [data-act="recipe-sheet"]')?.textContent ?? null,
+      // 带头放得下：「相机配方表」不折行、不被截，配方参数页标题至少露出 60 px。
+      fits: (() => {
+        const b = document.querySelector('.editor .band-recipe-hd [data-act="recipe-sheet"]');
+        const n = document.querySelector('.editor .band-recipe-hd .rname');
+        const hd = document.querySelector('.editor .band-hd')?.getBoundingClientRect();
+        if (!b || !n || !hd) return null;
+        const r = b.getBoundingClientRect();
+        return { btn: b.scrollWidth <= b.clientWidth + 1 && r.height <= 44 && r.right <= hd.right + 1, nameW: Math.round(n.getBoundingClientRect().width) };
+      })(),
       q: Boolean(document.querySelector('.editor .band-recipe-hd [data-act="recipe-help"]')),
       qRightOfSheet: (() => {
         const q = document.querySelector('.editor .band-recipe-hd [data-act="recipe-help"]')?.getBoundingClientRect();
