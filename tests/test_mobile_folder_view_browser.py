@@ -131,7 +131,7 @@ def test_mobile_folder_view_uses_the_directory_picker(steps: dict[str, Any]) -> 
 
 
 def test_mobile_folder_view_pairs_like_the_input_path(steps: dict[str, Any]) -> None:
-    check(not steps["flowErrors"].get("input"), f"input flow completed: {steps['flowErrors']}")
+    check(not steps["flowErrors"].get("input") and not steps["flowErrors"].get("view"), f"both flows completed: {steps['flowErrors']}")
     view, inp = steps["view"], steps["input"]
     check(inp["note"] == {"text": PICK_NOTE, "lines": 1}, f"input path keeps the 「上传」 note: {inp['note']}")
     titles = [row["title"] for row in inp["gridRows"]]
