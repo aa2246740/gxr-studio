@@ -184,6 +184,17 @@ async function viewFlow(browser) {
 
   step.calls = await page.evaluate(() => window.__pickCalls);
   step.dirInputs = await page.evaluate(() => [...document.querySelectorAll('input')].filter((input) => input.webkitdirectory).length);
+
+  // SecurityError on the start page: the start-page note must switch to the 「上传」 line right away (review r1 P2).
+  {
+    const { ctx: startCtx, page: startPage } = await openPage(browser, 'view-security-start', fakeDirectoryPicker);
+    await startPage.evaluate(() => {
+      window.__pickMode = 'security';
+    });
+    step.startSecurityChooser = await clickAndWatchChooser(startPage, () => startPage.locator('[data-act="pick-folder"]').click({ timeout: 5_000 }));
+    step.startSecurityNote = await startNote(startPage);
+    await startCtx.close();
+  }
   if (manifest.shotsDir) {
     const shot = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await shot.addInitScript(fakeDirectoryPicker);

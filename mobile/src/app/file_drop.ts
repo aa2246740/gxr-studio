@@ -176,6 +176,8 @@ async function pickWithHandle(picker: DirectoryPicker, shell: HTMLElement, take:
     if (name === 'AbortError') return;
     if (name === 'SecurityError' || name === 'TypeError') {
       pickerBroken = true;
+      // 开始页那句小字不会自己重画（只跟配方本变化）：这里马上换成「上传」那句，和接下来浏览器弹的对上（review r1 P2）。
+      for (const note of shell.querySelectorAll<HTMLElement>('[data-state="folder-note"]')) note.textContent = FOLDER_PICK_NOTE;
       openFolderInput(shell, take);
       return;
     }

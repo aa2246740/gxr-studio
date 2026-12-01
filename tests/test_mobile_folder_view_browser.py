@@ -151,3 +151,6 @@ def test_mobile_folder_view_cancel_deny_and_fallback(steps: dict[str, Any]) -> N
     titles = [row["title"] for row in view["securityRows"]]
     check(view["securityRows"][titles.index("选文件夹")]["detail"] == PICK_NOTE, "after the fallback the row shows the 「上传」 note")
     check(view["dirInputs"] == 1, f"only the fallback created a folder input: {view['dirInputs']}")
+    check(view["startSecurityChooser"] is True, "start page SecurityError: falls back to the folder chooser")
+    start_note = view["startSecurityNote"]
+    check(start_note == {"text": PICK_NOTE, "lines": 1}, f"start page: after the fallback the note says 「上传」 at once: {start_note}")
