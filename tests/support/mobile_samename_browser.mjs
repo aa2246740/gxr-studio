@@ -106,8 +106,8 @@ async function cellFacts(page, id) {
       copyBadge: cell.querySelector('.bl .cpy')?.textContent ?? null,
       ariaCopy: aria.endsWith(`${s} (2)`),
       pencil: Boolean(cell.querySelector('.edt')),
-      rawJpg: aria.includes('RAW+JPG'),
-      rawOnly: aria.includes('RAW') && !aria.includes('RAW+JPG'),
+      rawJpg: aria.includes('，DNG+JPG'), // grid-format-badge：读屏的格式词改成和角标一样（DNG+JPG / 只有 DNG）
+      rawOnly: aria.includes('，只有 DNG'),
     };
   }, S);
 }

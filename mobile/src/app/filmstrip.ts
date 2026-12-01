@@ -2,6 +2,7 @@
 
 import { groupByGap, type TimeGroup } from '../lib/group';
 import { button, el } from './dom';
+import { formatView } from './grid_filter';
 import { photoMs, type AppApi, type Photo } from './model';
 
 export interface FilmstripGroupEntry {
@@ -85,7 +86,7 @@ export class FilmstripView {
   }
 
   private render(): void {
-    const photos = this.api.photos();
+    const photos = formatView(this.api.photos(), this.api.session()).visible; // 和网格一样只排筛选留下的照片
     const groups = groupByGap(
       photos.map((photo) => ({ id: photo.id, ms: photoMs(photo) })),
       this.api.gap(),
@@ -98,7 +99,9 @@ export class FilmstripView {
     this.clear();
 
     const cellOrder = entries.filter((item) => item.kind === 'cell' && item.photoId);
-    const curCellIdx = Math.max(0, cellOrder.findIndex((item) => item.photoId === this.currentId));
+    // 这张掉出了筛选（不在胶片条里）：没有高亮，也不滚到第一张（scheduleCenter 只在找得到这张时滚）。屏外懒画仍从头算。
+    const curAt = cellOrder.findIndex((item) => item.photoId === this.currentId);
+    const curCellIdx = Math.max(0, curAt);
     let cellIdx = 0;
     let firstHeader = true;
     for (const item of entries) {
@@ -134,7 +137,7 @@ export class FilmstripView {
       this.cells.set(id, { btn, canvas });
       this.root.append(btn);
     }
-    this.scheduleCenter();
+    if (curAt >= 0) this.scheduleCenter();
   }
 
   private drawThumb(btn: HTMLElement, photo: Photo): HTMLCanvasElement | null {

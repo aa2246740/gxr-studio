@@ -8,6 +8,7 @@ import { photoWithAdopted, shelf, shelves } from '../lib/recipes';
 import { NOT_SET, PASTE_GROUPS, chosenGroups, rememberGroups, type GroupId } from '../lib/paste_text';
 import { curveSummary, groupsPresent } from '../lib/paste';
 import { button, el, icon } from './dom';
+import { formatView } from './grid_filter';
 import { ensureCameraRecipe, nameOf, needsCameraRecipe, photoMs, photoName, type AppApi, type Knobs, type Photo } from './model';
 import { groupsAnd, groupsText, pasteState, rangeOf } from './paste_state';
 import './paste.css';
@@ -77,10 +78,10 @@ export function clipSummary(api: AppApi): string {
   return parts.join('，');
 }
 
-/** 照片现在的分组（当前的间隔和顺序）。 */
+/** 照片现在的分组（当前的间隔和顺序），和网格一样只算「全部 · DNG · JPG」筛选留下的照片（grid_filter.ts）：藏起来的不会被套用。 */
 export function groupsNow(api: AppApi): ReturnType<typeof groupByGap> {
   return groupByGap(
-    api.photos().map((photo) => ({ id: photo.id, ms: photoMs(photo) })),
+    formatView(api.photos(), api.session()).visible.map((photo) => ({ id: photo.id, ms: photoMs(photo) })),
     api.gap(),
     api.order(),
   );
