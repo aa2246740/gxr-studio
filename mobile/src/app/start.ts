@@ -3,7 +3,7 @@ import { camFilesRememberedLabel } from '../lib/camfiles';
 import { cardHelpTitle, deviceName, isComputerDevice, saveWord, thisDevice } from '../lib/device';
 import { FONT_LICENCE_LABELS, FONT_LICENCES } from '../lib/font_assets';
 import { button, el, icon, ICON } from './dom';
-import { FOLDER_PICK_LABEL, FOLDER_PICK_NOTE, pickFolder } from './file_drop';
+import { FOLDER_PICK_LABEL, folderPickNote, pickFolder } from './file_drop';
 import './folder_pick.css';
 
 // 电脑上不画手机：同样的线条画一台笔记本（屏幕加底座），卡和箭头不变。
@@ -28,7 +28,7 @@ function hero(): SVGSVGElement {
   return svg;
 }
 
-/** 电脑上「选照片」旁边加「选文件夹」，下面一行小字说浏览器的「上传」只是本机读取。手机和 iPad 原样只有「选照片」。 */
+/** 电脑上「选照片」旁边加「选文件夹」，下面一行小字说浏览器会问什么（查看或「上传」，看走哪条路），其实只在本机读取。手机和 iPad 原样只有「选照片」。 */
 function withFolder(pick: HTMLButtonElement, computer: boolean): HTMLElement[] {
   if (!computer) return [pick];
   const row = el('div', 'pick-row');
@@ -36,7 +36,7 @@ function withFolder(pick: HTMLButtonElement, computer: boolean): HTMLElement[] {
   folder.dataset.act = 'pick-folder';
   folder.addEventListener('click', () => pickFolder());
   row.append(pick, folder);
-  const note = el('p', 'folder-note', FOLDER_PICK_NOTE);
+  const note = el('p', 'folder-note', folderPickNote());
   note.dataset.state = 'folder-note';
   return [row, note];
 }
