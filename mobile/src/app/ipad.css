@@ -115,6 +115,9 @@
 .app[data-layout^="ipad"] .panel.frame .strip { height: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; padding: 10px 16px 14px; overflow: visible; }
 .app[data-layout^="ipad"] .panel.frame .strip .rc { width: 100%; }
 .app[data-layout^="ipad"] .panel.frame .strip .rc .th { height: 68px; }
+/* 打开「设置」时款式卡要真的收起来：上面和手机横屏那条 display: grid 比 shell.css 的 .band .strip[hidden] 更具体，
+   不写这条卡片照旧占着面板，「标志」那排选项被挤到下面点不到（机主 2026-12-01「电脑端边框加不了 logo」）。 */
+.app[data-layout] .panel.frame .strip[hidden] { display: none; }
 .app[data-layout^="ipad"] .panel.frame .fcontrols { padding: 10px 16px; gap: 10px; }
 .app[data-layout^="ipad"] .panel.frame .fctl-row,
 .app[data-layout^="ipad"] .panel.frame .fcontrols .chips { flex-wrap: wrap; height: auto; padding: 0; gap: 6px; }
