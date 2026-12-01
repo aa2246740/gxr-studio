@@ -88,6 +88,9 @@ def test_phone_landscape_reaches_knobs_lut_spaces_and_crop_handles(tmp_path: Pat
     assert got["fine"]["title"].startswith("配方参数 · ") and got["fine"]["rows"] >= 1, got["fine"]
     assert got["fine"]["nameW"] >= 60, got["fine"]  # 和竖屏一样，标题至少露出 60 px
     assert got["knob"]["ok"] and got["back"]["ok"], (got["knob"], got["back"])
+    # 第一次进配方参数页时自己弹的「?」卡片放在照片上，不盖住旋钮和「?」。
+    assert got["autoHelp"] is True, got
+    assert got["knobUnderHelp"]["ok"] and got["qUnderHelp"]["ok"], (got["knobUnderHelp"], got["qUnderHelp"])
     # 2. 「?」两种调法。
     assert got["q"]["ok"] and got["helpOpen"] is True, got["q"]
     assert got["helpDone"] is None or got["helpDone"]["ok"], got["helpDone"]

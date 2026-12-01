@@ -455,9 +455,11 @@
 .app[data-layout="phone-landscape"] svg.curve { width: min(220px, 46vh); }
 
 /* ---------- 手机横屏和竖屏一样摸得到的东西（phone-landscape-parity，2026-12-01） ---------- */
-/* 配方带头：竖屏带头里的「参数」、配方参数页的「相机配方表」和「?」。只在「配方」页（不是 LUT、没在导出）露出来，
-   放在右边那一列「存到相册」下面，照片不变小。左边的舞台说明（.lbl）横屏照旧不显示，地方留给配方名。 */
-.app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"]:not([data-export-slot="1"]):has(.band-recipe-hd:not([hidden])) .band-top { height: auto; border-bottom: 1px solid var(--line-subtle); }
+/* 配方带头：竖屏带头里的「参数」、配方参数页的「相机配方表」和「?」。只在「配方」页（不是 LUT、没在导出）、带头里有能点的东西时
+   露出来：有「参数」（没有显卡时竖屏也不出它）或者在配方参数页。放在右边那一列「存到相册」下面，照片不变小，
+   只有名字时不占地方，配方卡照旧一打开就看得见。左边的舞台说明（.lbl）横屏照旧不显示，地方留给配方名。 */
+.app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"]:not([data-export-slot="1"]):has(.band-recipe-hd:not([hidden]) .knob-pill):not(:has(.band-hd .lbl.nogpu)) .band-top,
+.app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"]:not([data-export-slot="1"]):has(.band-recipe-hd:not([hidden]) .knob-tools) .band-top { height: auto; border-bottom: 1px solid var(--line-subtle); }
 .app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"]:not([data-export-slot="1"]) .band-hd { display: flex; padding: 0 2px 0 10px; gap: 4px; }
 .app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"] .band-hd .lbl { display: none; }
 .app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"] .band-hd-right,
@@ -470,6 +472,9 @@
 .app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd:has(.knob-tools) .rname { flex: 1 0 100%; }
 .app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd .knob-tools { margin-left: -10px; }
 .app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd .help-q { margin-left: auto; }
+/* 「两种调法」卡片：recipe_help.ts 的 place() 在非 iPad 版式把它放在「?」下面，横屏那一列只有 197 宽，会盖住下面的旋钮。
+   横屏和 iPad 一样放在右边那一列左边、照片上面；place() 写的是行内 left/top，所以这里要 !important。 */
+.app[data-layout="phone-landscape"] .help-card { left: auto !important; right: calc(197px + var(--safe-right) + 8px) !important; top: 8px !important; }
 /* LUT 输入色彩空间是一列 flex，390 高时选项那块被挤成一条线、选项叠到下面的分段键底下：横屏按内容高，整张弹层自己滚（.ms 已经 overflow-y: auto）。 */
 .app[data-layout="phone-landscape"] .ms.lut-space-sheet > * { flex: none; }
 .app[data-layout="phone-landscape"] .ms.lut-space-sheet .lut-space-list { overflow: visible; }

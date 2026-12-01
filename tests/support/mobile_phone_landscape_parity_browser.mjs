@@ -93,7 +93,11 @@ try {
       rows: document.querySelectorAll('.editor .recipe-fine .krow:not([hidden])').length,
     }));
     await shot('phone-l-knobs');
-    await closeHelp(page); // 配方参数页第一次打开时「?」自己弹一次
+    // 配方参数页第一次打开时「?」卡片自己弹一次：它不能盖住旋钮和「?」。
+    out.autoHelp = await help(page);
+    out.knobUnderHelp = await probe(page.locator('.editor .recipe-fine .krow:not([hidden]) input[type="range"]').first());
+    out.qUnderHelp = await probe(page.locator('.editor [data-act="recipe-help"]').first());
+    await closeHelp(page);
     out.fine.nameW = await page.evaluate(() => Math.round(document.querySelector('.editor .band-recipe-hd .rname')?.getBoundingClientRect().width ?? 0));
     await shot('phone-l-knobs-head');
     out.knob = await probe(page.locator('.editor .recipe-fine .krow:not([hidden]) input[type="range"]').first());
