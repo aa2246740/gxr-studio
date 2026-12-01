@@ -10,7 +10,7 @@ export type FormatKind = 'dng' | 'jpg';
 export type FormatFilter = 'all' | FormatKind;
 
 /** 算筛选用到的照片字段（单测可以只给这些）。 */
-export type FilterPhoto = Pick<Photo, 'id' | 'stem' | 'dng' | 'jpg' | 'diptych' | 'folder' | 'captureMs'>;
+export type FilterPhoto = Pick<Photo, 'id' | 'stem' | 'dng' | 'jpg' | 'diptych' | 'folder' | 'captureMs'> & { frame?: { orientation: number } | null };
 
 /** 右上角角标写什么：有 DNG（配了 JPG 也算）是 DNG，否则是 JPG。半格第 2 张自己的 DNG 已经丢掉，写 JPG。 */
 export function badgeKind(photo: Pick<Photo, 'dng'>): FormatKind {
@@ -19,7 +19,8 @@ export function badgeKind(photo: Pick<Photo, 'dng'>): FormatKind {
 
 /**
  * 半格第 2 张的第 1 张：和 findFirstHalfNeighbor（lib/halfframe.ts）同一条名字规则——编号小 1、不是双联、有 JPG，
- * 同名的不止一张时先挑同一个文件夹的、再挑拍摄时间最近的。那边另外核对的方向和 MPF 预览要读文件，筛选要同步算，这里不做。
+ * 同名的不止一张时先挑同一个文件夹的、再挑拍摄时间最近的。两张的方向都已经读到（frame.orientation）又不一样的不算；
+ * 还没读到方向、MPF 预览像不像第 1 张要读文件，筛选要同步算，这里不做（导出仍走那边的异步查找）。
  */
 export function firstHalfOf<T extends FilterPhoto>(photo: T, byStem: ReadonlyMap<string, readonly T[]>): T | null {
   if (!photo.diptych) return null;
@@ -27,9 +28,25 @@ export function firstHalfOf<T extends FilterPhoto>(photo: T, byStem: ReadonlyMap
   const gap = (p: T) => (photo.captureMs != null && p.captureMs != null ? Math.abs(p.captureMs - photo.captureMs) : Number.POSITIVE_INFINITY);
   const found = neighborNames(photo.stem, -1)
     .flatMap((name) => byStem.get(name.toLowerCase()) ?? [])
-    .filter((p) => p.id !== photo.id && !p.diptych && p.jpg !== null)
+    .filter((p) => p.id !== photo.id && !p.diptych && p.jpg !== null && !orientationDiffers(photo, p))
     .sort((a, b) => near(a) - near(b) || gap(a) - gap(b));
   return found[0] ?? null;
+}
+
+function orientationDiffers(a: FilterPhoto, b: FilterPhoto): boolean {
+  const x = a.frame?.orientation;
+  const y = b.frame?.orientation;
+  return x != null && y != null && x !== y;
+}
+
+/**
+ * 编辑器的上一张 / 下一张（boot.ts 的 swipe）：在这些照片（已按筛选和能不能打开挑过）里往前或往后一张。
+ * 这张不在里面（比如打开以后它掉出了筛选）时不换，返回 null；到头了也是 null。
+ */
+export function swipeTarget(items: readonly Pick<Photo, 'id'>[], id: string, dir: -1 | 1): string | null {
+  const index = items.findIndex((photo) => photo.id === id);
+  if (index < 0) return null;
+  return items[index + dir]?.id ?? null;
 }
 
 /** 每张照片在筛选里算哪一种：自己的格式；半格第 2 张跟着它的第 1 张走（一起显示、一起藏起来），找不到第 1 张就按自己的。 */

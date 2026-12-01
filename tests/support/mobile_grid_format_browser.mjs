@@ -179,10 +179,113 @@ async function computerFlow(browser) {
   await again.ctx.close();
 }
 
+/** 网格上照片按显示顺序分好的组：每组是格子 id 和组标题上的张数（单张组没有标题，张数是 null）。 */
+const gridGroups = (page) => page.evaluate(() => {
+  const groups = [];
+  for (const node of document.querySelectorAll('.gscroll .inner > div > *')) {
+    if (node.classList.contains('gh')) groups.push({ cnt: node.querySelector('.cnt')?.textContent ?? '', ids: [] });
+    else if (node.classList.contains('day')) groups.push(null);
+    else if (node.classList.contains('cells')) {
+      const ids = [...node.querySelectorAll('.cell')].map((c) => c.dataset.id);
+      const last = groups[groups.length - 1];
+      if (last && last.cnt && !node.classList.contains('solo-sep')) last.ids.push(...ids);
+      else groups.push({ cnt: null, ids });
+    }
+  }
+  return groups.filter(Boolean);
+});
+const stemOf = (id) => manifest.pairs.find((pair) => id.toLowerCase().startsWith(pair.stem.toLowerCase()));
+const editsOf = (page) => page.evaluate(() => window.__gxrEdits().map((row) => ({ stem: row.stem, ev: row.knobs.exposure_ev, rev: row.rev })));
+const sheetText = (page, sel) => page.locator(sel).first().innerText();
+
+/** 编辑器打开这张（按格子 id），等顶栏对上。 */
+async function openCell(page, id) {
+  await page.locator(`.gscroll .cell[data-id="${id}"]`).click();
+  await page.waitForFunction((want) => document.querySelector('.app')?.dataset.screen === 'editor' && document.querySelector('.editor .nav')?.dataset.photoId === want, id, { timeout: 120_000 });
+  const ask = await page.waitForSelector('.ask-sheet', { timeout: 2_000 }).then(() => true).catch(() => false);
+  if (ask) await page.keyboard.press('Escape');
+}
+
+/**
+ * 复制套用只套筛选留下的照片（review P1）：一组三张里两张 DNG+JPG、一张只有 JPG，筛到 DNG，打开一张 DNG 调曝光、复制，
+ * 复制后那张表的「这一组」和网格组标题一样是 2 张，套用后只有 JPG 的那张不动；编辑器「⋯ → 套用到这一组」也一样。
+ */
+async function pasteFlow(browser) {
+  const step = {};
+  out.steps.paste = step;
+  const opts = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
+  // 先找出四对里拍摄时间分在一组的三张（不读 EXIF：看网格怎么分）。
+  const probe = await openPage(browser, 'paste-probe', opts);
+  await pick(probe.page, manifest.allDng, manifest.allDngCount);
+  const trio = (await gridGroups(probe.page)).find((g) => g.ids.length === 3);
+  await probe.ctx.close();
+  if (!trio) throw new Error('no 3-photo time group in the sample set');
+  const [src, target, hidden] = trio.ids.map(stemOf);
+  const files = manifest.pairs.flatMap((pair) => (pair === hidden ? [pair.jpg] : [pair.dng, pair.jpg]));
+
+  const { ctx, page } = await openPage(browser, 'paste', opts);
+  await pick(page, files, manifest.pairs.length);
+  await page.locator('.fmt-filter .chip[data-filter="dng"]').tap();
+  const groups = await gridGroups(page);
+  const mine = groups.find((g) => g.ids.some((id) => stemOf(id) === src));
+  step.gridGroup = { cnt: mine?.cnt ?? null, size: mine?.ids.length ?? 0, hiddenShown: groups.some((g) => g.ids.some((id) => stemOf(id) === hidden)) };
+  const before = await editsOf(page);
+  const srcId = mine.ids.find((id) => stemOf(id) === src);
+
+  await openCell(page, srcId);
+  await page.locator('.editor .toolbar [data-tool="adjust"]').click();
+  await page.locator('.chips .chip[data-key="exposure_ev"]').click();
+  await page.locator('.panel.adjust input[type="range"]').evaluate((input) => {
+    input.value = '0.7';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.locator('.editor .nav [data-act="editor-more"]').click();
+  await page.locator('.ms[data-state="editor-more"] [data-act="more-copy"]').click();
+  await page.waitForSelector('[data-state="copy-options"]');
+  await page.locator('[data-state="copy-options"] .btn.primary').click();
+  await page.waitForSelector('[data-state="copied-where"]');
+  const apply = page.locator('[data-state="copied-where"] [data-act="apply-group"]');
+  step.sheet = { group: await sheetText(page, '[data-state="copied-where"] .ghd .faint'), apply: await apply.innerText(), enabled: await apply.isEnabled() };
+  if (step.sheet.enabled) {
+    await apply.click();
+    await page.waitForSelector('[data-state="confirm"]');
+    step.sheetConfirm = await sheetText(page, '[data-state="confirm"] h2');
+    await page.locator('[data-state="confirm"] [data-act="confirm"]').click();
+    await page.waitForSelector('.pastebar[data-state="applied"]', { timeout: 30_000 });
+  }
+  const afterSheet = await editsOf(page);
+
+  // 编辑器「⋯ → 套用到这一组」。
+  if ((await page.locator('.app').getAttribute('data-screen')) !== 'editor') await openCell(page, srcId);
+  await page.locator('.editor .nav [data-act="editor-more"]').click();
+  const row = page.locator('.ms[data-state="editor-more"] [data-act="more-apply-group"]');
+  step.menu = { detail: await row.locator('small').innerText() };
+  await row.click();
+  await page.waitForSelector('[data-state="confirm"]', { timeout: 5_000 }).catch(() => {});
+  step.menu.confirm = await page.locator('[data-state="confirm"] h2').first().innerText().catch(() => null);
+  if (step.menu.confirm) {
+    await page.locator('[data-state="confirm"] [data-act="confirm"]').click();
+    await page.waitForSelector('.pastebar[data-state="applied"]', { timeout: 30_000 });
+  }
+  const after = await editsOf(page);
+  const pickRow = (rows, pair) => rows.find((r) => r.stem === pair.stem);
+  step.edits = {
+    targetAfterSheet: pickRow(afterSheet, target).ev,
+    hiddenAfterSheet: pickRow(afterSheet, hidden).ev,
+    hiddenRevKept: pickRow(after, hidden).rev === pickRow(before, hidden).rev,
+    hiddenEv: pickRow(after, hidden).ev,
+    targetEv: pickRow(after, target).ev,
+  };
+  await page.locator('.fmt-filter .chip[data-filter="all"]').tap().catch(() => {});
+  step.pencilsAll = await page.locator('.gscroll .cell .edt').count().catch(() => -1);
+  await ctx.close();
+}
+
 try {
   const chromium = await launchPinnedChromium({ args: GPU_ARGS });
   try {
-    for (const [name, flow] of [['phone', phoneFlow], ['computer', computerFlow]]) {
+    for (const [name, flow] of [['phone', phoneFlow], ['computer', computerFlow], ['paste', pasteFlow]]) {
       try {
         await flow(chromium);
       } catch (err) {

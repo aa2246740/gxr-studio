@@ -68,6 +68,36 @@ test('filterKinds：半格第 2 张跟着编号小 1 的第 1 张走；找不到
   assert.equal(k2.get(afterRaw.id), 'jpg');
 });
 
+test('firstHalfOf：两张的方向都读到了又不一样，就不是第 1 张；有一张还没读到方向时照旧按名字认', () => {
+  const ori = (orientation) => ({ frame: { orientation } });
+  const sideways = photo('R0000080', 'pair', ori(6));
+  const dip = photo('R0000081', 'dip', ori(1));
+  assert.equal(F.filterKinds([sideways, dip]).get(dip.id), 'jpg');
+  const same = photo('R0000090', 'pair', ori(1));
+  const dip2 = photo('R0000091', 'dip', ori(1));
+  assert.equal(F.filterKinds([same, dip2]).get(dip2.id), 'dng');
+  const unknown = photo('R0000100', 'pair', { frame: null });
+  const dip3 = photo('R0000101', 'dip', ori(8));
+  assert.equal(F.filterKinds([unknown, dip3]).get(dip3.id), 'dng');
+  // 同名两张：方向对不上的那张跳过，挑下一张。
+  const wrong = photo('R0000110', 'pair', { ...ori(3), folder: '' });
+  const right = photo('R0000110', 'jpg', { ...ori(1), folder: 'x' });
+  const dip4 = photo('R0000111', 'dip', ori(1));
+  assert.equal(F.filterKinds([wrong, right, dip4]).get(dip4.id), 'jpg');
+  assert.equal(F.firstHalfOf(dip4, new Map([['r0000110', [wrong, right]]])), right);
+});
+
+test('swipeTarget：前后一张；到头是 null；这张不在筛选里（-1）不换，不会跳到第一张', () => {
+  const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  assert.equal(F.swipeTarget(list, 'b', 1), 'c');
+  assert.equal(F.swipeTarget(list, 'b', -1), 'a');
+  assert.equal(F.swipeTarget(list, 'c', 1), null);
+  assert.equal(F.swipeTarget(list, 'a', -1), null);
+  assert.equal(F.swipeTarget(list, 'gone', 1), null);
+  assert.equal(F.swipeTarget(list, 'gone', -1), null);
+  assert.equal(F.swipeTarget([], 'a', 1), null);
+});
+
 test('isMixed / formatCounts：至少一张有 DNG、至少一张只有 JPG 才两种都有', () => {
   const counts = (list) => F.formatCounts(F.filterKinds(list));
   assert.deepEqual(counts([photo('R1', 'pair'), photo('R2', 'jpg'), photo('R3', 'dng')]), { all: 3, dng: 2, jpg: 1 });
@@ -128,4 +158,29 @@ test('formatBar / paintFormatBar：三个按钮带张数、选中的 .on + aria-
   assert.deepEqual(picked, ['jpg']);
   F.paintFormatBar(bar, { filter: 'all', mixed: false, counts: { all: 3, dng: 3, jpg: 0 } });
   assert.equal(bar.hidden, true);
+});
+
+test('胶片条：这张掉出了筛选时没有高亮、不滚动；在筛选里时照常高亮、滚到它', async () => {
+  const { installDom } = await import('./mini_dom.mjs');
+  installDom();
+  let frames = 0;
+  globalThis.requestAnimationFrame = () => { frames += 1; return frames; };
+  globalThis.cancelAnimationFrame = () => {};
+  const { FilmstripView } = await import('../../mobile/src/app/filmstrip.ts');
+  const base = Date.UTC(2026, 11, 1, 10, 0, 0);
+  const list = [photo('R0000201', 'pair'), photo('R0000202', 'jpg'), photo('R0000203', 'pair')].map((p, i) => ({ ...p, captureMs: base + i * 1000, lastModified: base, status: 'ready', bitmap: null }));
+  const byId = new Map(list.map((p) => [p.id, p]));
+  const api = { photos: () => list, photo: (id) => byId.get(id), gap: () => 5, order: () => 'oldest', open: () => {}, session: () => 7 };
+  F.formatView(list, 7);
+  F.setFormatFilter('dng', 7);
+  const hidden = new FilmstripView(api, list[1].id); // 只有 JPG 的那张，筛到 DNG 后不在条里
+  hidden.setActive(true);
+  const cells = hidden.el().querySelectorAll('.cell');
+  assert.equal(cells.length, 2);
+  assert.equal(hidden.el().querySelectorAll('.cur').length, 0);
+  assert.equal(frames, 0, 'no scroll is scheduled when the current photo is not in the strip');
+  const shown = new FilmstripView(api, list[2].id);
+  shown.setActive(true);
+  assert.equal(shown.el().querySelectorAll('.cur').length, 1);
+  assert.equal(frames, 1);
 });

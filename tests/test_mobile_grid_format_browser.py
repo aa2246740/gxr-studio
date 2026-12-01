@@ -59,6 +59,7 @@ def steps(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         "jpgOnlyStems": [pair[1].stem for pair in pairs[2:]],
         "allDng": [str(p) for pair in pairs for p in pair],
         "allDngCount": 4,
+        "pairs": [{"stem": dng.stem, "dng": str(dng), "jpg": str(jpg)} for dng, jpg in pairs],
         "shotsDir": shots,
         "phase": os.environ.get("GXR_GRID_FORMAT_PHASE", "after"),
         "reportPath": str(report_path),
@@ -136,3 +137,22 @@ def test_mobile_grid_format_computer_keyboard_selection_and_editor(steps: dict[s
     check(ed["right1"] == "2 / 2" and ed["right2"] == "2 / 2" and ed["left"] == "1 / 2", f"editor ←/→ stays inside the filter: {ed}")
     check(ed["ids"] == [1, 1, 0], f"editor ←/→ visits only the DNG photos: {ed['ids']}")
     check(pc["backFilter"] == "dng", f"back in the grid the filter is still DNG: {pc['backFilter']}")
+
+
+def test_mobile_grid_format_paste_to_group_follows_the_filter(steps: dict[str, Any]) -> None:
+    """Review P1: the post-copy sheet and the editor's 「套用到这一组」 only count and edit photos the filter shows."""
+    paste = _flow(steps, "paste")
+    grid = paste["gridGroup"]
+    check(grid == {"cnt": "2 张", "size": 2, "hiddenShown": False}, f"DNG filter: the group header shows the 2 visible photos: {grid}")
+    sheet = paste["sheet"]
+    check(sheet["group"] == "这张所在的一组 · 2 张", f"post-copy sheet counts the same 2 photos as the grid: {sheet}")
+    one_other = sheet["apply"] == "套用到这一组（1 张）" and sheet["enabled"] is True
+    check(one_other, f"post-copy sheet applies to the 1 other visible photo: {sheet}")
+    check(paste.get("sheetConfirm") == "套用到这一组的 1 张？", f"post-copy confirm: {paste.get('sheetConfirm')}")
+    check(paste["menu"]["detail"].endswith(" · 2 张"), f"editor ⋯ 「套用到这一组」 detail counts 2: {paste['menu']}")
+    check(paste["menu"]["confirm"] == "套用到这一组的 1 张？", f"editor ⋯ confirm targets 1 photo: {paste['menu']}")
+    edits = paste["edits"]
+    check(edits["targetAfterSheet"] == 0.7 and edits["targetEv"] == 0.7, f"the visible photo in the group got the exposure: {edits}")
+    check(edits["hiddenAfterSheet"] == 0 and edits["hiddenEv"] == 0, f"the hidden JPG-only photo stays unedited: {edits}")
+    check(edits["hiddenRevKept"] is True, f"the hidden photo's rev is untouched: {edits}")
+    check(paste["pencilsAll"] == 2, f"back on 全部 only the source and the visible target carry the pencil: {paste['pencilsAll']}")
