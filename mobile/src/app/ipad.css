@@ -231,6 +231,9 @@
 
 /* ---------- iPad 浮层：⋯ 菜单与导出选项从右上角弹出，其余面板居中 ---------- */
 .app[data-layout^="ipad"] .ms:not(.popover) { left: 50%; right: auto; bottom: 24px; transform: translateX(-50%); width: min(460px, calc(100% - 32px)); max-height: calc(100% - 48px); overflow-y: auto; border-radius: 20px; padding-bottom: 18px; }
+/* 边框面板打开的工作表（标志、添加标志、更多选项、时间戳）在电脑和 iPad 上和相机配方表一样居中，不贴在窗口底下压着配方条和胶片条
+   （机主 2026-12-01：贴底的矮盒子看着像被截掉，找不到「我的标志 / 添加标志」）。高度上限和其他工作表一样，内容多了在 .ms-body 里滚。 */
+.app[data-layout^="ipad"] .ms.frame-sheet { top: 50%; bottom: auto; transform: translate(-50%, -50%); }
 .app[data-layout^="ipad"] .ms.popover { left: auto; right: 12px; bottom: auto; top: calc(44px + var(--safe-top) + 8px); width: min(344px, calc(100% - 24px)); max-height: calc(100% - 72px); overflow-y: auto; border-radius: 14px; padding: 14px 16px 16px; }
 .app[data-layout^="ipad"] .ms.popover .arrow.up { position: absolute; top: -6px; right: 18px; width: 12px; height: 12px; background: var(--surface-overlay); transform: rotate(45deg); border-left: 1px solid rgba(255, 255, 255, 0.08); border-top: 1px solid rgba(255, 255, 255, 0.08); pointer-events: none; }
 .app[data-layout^="ipad"] .ms.popover .grab { display: none; }
@@ -453,6 +456,44 @@
 .app[data-layout="phone-landscape"] .ms .lrow { min-height: 46px; }
 .app[data-layout="phone-landscape"] .curves-sheet { padding: 8px 14px 12px; }
 .app[data-layout="phone-landscape"] svg.curve { width: min(220px, 46vh); }
+
+/* ---------- 手机横屏和竖屏一样摸得到的东西（phone-landscape-parity，2026-12-01） ---------- */
+/* 配方带头：竖屏带头里的「参数」、配方参数页的「相机配方表」和「?」。只在「配方」页（不是 LUT、没在导出）、带头里有能点的东西时
+   露出来：有「参数」（没有显卡时竖屏也不出它）或者在配方参数页。放在右边那一列「存到相册」下面，照片不变小，
+   只有名字时不占地方，配方卡照旧一打开就看得见。左边的舞台说明（.lbl）横屏照旧不显示，地方留给配方名。 */
+.app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"]:not([data-export-slot="1"]):has(.band-recipe-hd:not([hidden]) .knob-pill):not(:has(.band-hd .lbl.nogpu)) .band-top,
+.app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"]:not([data-export-slot="1"]):has(.band-recipe-hd:not([hidden]) .knob-tools) .band-top { height: auto; border-bottom: 1px solid var(--line-subtle); }
+.app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"]:not([data-export-slot="1"]) .band-hd { display: flex; padding: 0 2px 0 10px; gap: 4px; }
+.app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"] .band-hd .lbl { display: none; }
+.app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"] .band-hd-right,
+.app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"] .band-head-slot,
+.app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"] .band-recipe-hd { flex: 1; min-width: 0; justify-content: flex-start; gap: 4px; }
+.app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd .knob-pill { margin-left: auto; }
+/* 配方参数页：一行放不下「配方参数 · 配方名」和「相机配方表」「?」，标题自己一行，下面一行是两个键。 */
+.app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"] .band-hd:has(.knob-tools) { height: auto; padding-top: 6px; }
+.app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd:has(.knob-tools) { flex-wrap: wrap; row-gap: 0; }
+.app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd:has(.knob-tools) .rname { flex: 1 0 100%; }
+.app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd .knob-tools { margin-left: -10px; }
+.app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd .help-q { margin-left: auto; }
+/* 配方参数页本身：和竖屏一样「‹ 配方」和旋钮名一行（旋钮名横着滑），下面就是那根滑块。原来旋钮名一个一行，滑块被挤到 700 多 px 以下。 */
+.app[data-layout="phone-landscape"] .panel.recipe .fine-top { flex-wrap: nowrap; }
+.app[data-layout="phone-landscape"] .panel.recipe .knob-chips { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
+/* 旋钮一行：名字和档位在上面一行，滑块在下面占满整列（一行排开时滑块只剩 64 px）。「套用中…」跟在名字后面。 */
+.app[data-layout="phone-landscape"] .panel.recipe .krow { height: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "lab tag val" "track track track"; align-items: center; column-gap: 6px; }
+.app[data-layout="phone-landscape"] .panel.recipe .krow[hidden] { display: none; }
+.app[data-layout="phone-landscape"] .panel.recipe .krow .lab { grid-area: lab; width: auto; line-height: 20px; }
+.app[data-layout="phone-landscape"] .panel.recipe .krow .val { grid-area: val; width: auto; line-height: 20px; }
+.app[data-layout="phone-landscape"] .panel.recipe .krow .applying { grid-area: tag; position: static; }
+.app[data-layout="phone-landscape"] .panel.recipe .krow .slider { grid-area: track; }
+/* 没有显卡时旋钮停用，原来那条规则把一行压成 30 高；两行时让它按内容高，滑块照旧 30。 */
+.app[data-layout="phone-landscape"] .screen.editor .panel.recipe .knobs[data-disabled="1"] .krow { height: auto; }
+/* LUT 输入色彩空间是一列 flex，390 高时选项那块被挤成一条线、选项叠到下面的分段键底下：横屏按内容高，整张弹层自己滚（.ms 已经 overflow-y: auto）。 */
+.app[data-layout="phone-landscape"] .ms.lut-space-sheet > * { flex: none; }
+.app[data-layout="phone-landscape"] .ms.lut-space-sheet .lut-space-list { overflow: visible; }
+/* 裁剪：照片贴着视口上下沿（照片不动、不缩，ipad_a 的规矩）。框贴着照片上 / 下沿时，边手柄伸到外面的 8 px 本来就被裁剪层裁掉、
+   点不到，这时把它收成框里那 14 px（能点的地方一点不变），手柄整个落在视口里。框离开边沿时照旧。 */
+.app[data-layout="phone-landscape"] .cbox[data-at-top="1"] .ch.edge.t { top: 0; height: 14px; }
+.app[data-layout="phone-landscape"] .cbox[data-at-bottom="1"] .ch.edge.b { bottom: 0; height: 14px; }
 
 /* 手机横屏：右边一列只有 197 宽，导出条收紧，「第 N 张做好了 · 存进相册」最多分两行，不被省略成「第 1 …」 */
 .app[data-layout="phone-landscape"] .pdock { padding-left: 6px; padding-right: calc(6px + var(--safe-right)); gap: 4px; }

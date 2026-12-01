@@ -206,6 +206,23 @@
   margin-bottom: 0;
   flex: none;
 }
+/* 更多选项里「标志」那一行：当前标志名（太长省略）+「更换或添加 ›」 */
+.ms.frame-sheet .fsline .logo-cur {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.ms.frame-sheet .fsline [data-act="frame-more-logo"] {
+  flex: none;
+}
+.ms.frame-sheet .logo-device-note {
+  margin: 0 0 8px;
+}
 .ms.frame-sheet .selbox,
 .ms.frame-sheet .txtbox,
 .ms.frame-sheet .datebox {

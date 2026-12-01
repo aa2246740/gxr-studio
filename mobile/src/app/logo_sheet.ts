@@ -2,7 +2,7 @@
 // 内置标志标为「GXR 标志」（spec.logo 仍存 "ricoh"）；自定义标志存在本地 IndexedDB，最多 12 个。
 
 import { previewLogo } from '../core/api';
-import { thisDevice } from '../lib/device';
+import { deviceName, thisDevice } from '../lib/device';
 import {
   cleanLogoName,
   drawCheckerPreview,
@@ -40,6 +40,16 @@ function segGroup<T extends string>(
     seg.append(btn);
   }
   return seg;
+}
+
+/**
+ * 「我的标志」下面那句：标志存在哪、别的设备上加的要再加一次（机主 2026-12-01：手机上加的标志电脑上没有）。
+ * 原来「添加标志」页脚的「标志只保存在这台…上，不会上传」并进来，不再说两遍。
+ */
+export function logoDeviceNote(): string {
+  const name = deviceName();
+  const other = name === '电脑' ? '手机' : name === 'iPad' ? '手机或电脑' : '电脑';
+  return `标志只保存在${thisDevice('的浏览器里')}，不会上传；在${other}上加的标志要在这里再加一次。`;
 }
 
 export function openLogoSheet(
@@ -168,6 +178,7 @@ export function openLogoSheet(
     );
     secHead.append(line);
     body.append(secHead);
+    body.append(el('p', 'ffine logo-device-note', logoDeviceNote()));
 
     if (!saved.length) {
       body.append(el('p', 'ffine', '还没有自己的标志。上传一张 PNG（背景透明的效果最好）。'));
@@ -705,7 +716,7 @@ export function openLogoSheet(
       msgEl,
       el('div', 'fsrow'),
       nameRow,
-      el('p', 'ffine', `标志只保存在${thisDevice('上')}，不会上传。透明背景的 PNG 效果最好。`),
+      el('p', 'ffine', '透明背景的 PNG 效果最好。'),
       saveRow,
     );
     const keyTolWrap = body.children[4] as HTMLElement;

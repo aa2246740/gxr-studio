@@ -303,7 +303,7 @@ async function walk(browser, label, options, inits) {
     await tap('.panel.frame [data-act="frame-logo"]');
     await page.waitForSelector('.ms.logo-sheet[data-state="logo"]', { timeout: 15_000 });
     const list = await grab(page, '.ms.logo-sheet');
-    // 「添加标志」那一页才有「标志只保存在这台…上」。
+    // 「我的标志」下面那句「标志只保存在这台…的浏览器里…」（computer-logo 跟进：原来在「添加标志」页脚）；「添加标志」那一页也收进来。
     await page.locator('.ms.logo-sheet [data-logo-action="upload"]').evaluate((node) => node.click());
     await page.waitForSelector('.ms.logo-sheet[data-state="logo-upload"]', { timeout: 15_000 });
     const upload = await grab(page, '.ms.logo-sheet');
