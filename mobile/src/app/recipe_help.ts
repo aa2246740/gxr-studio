@@ -43,12 +43,12 @@ function isOpen(card: HTMLElement): boolean {
   }
 }
 
-/** 电脑和 iPad：卡片右边贴着面板左边、上沿和「?」对齐；手机：在带子上面、靠右。都夹在窗口里。 */
+/** 电脑、iPad 和手机横屏：卡片右边贴着面板左边、上沿和「?」对齐；手机竖屏：在带子上面、靠右。都夹在窗口里。 */
 function place(card: HTMLElement, trigger: HTMLElement): void {
   const t = trigger.getBoundingClientRect();
   const c = card.getBoundingClientRect();
   const band = trigger.closest('.band')?.getBoundingClientRect() ?? null;
-  const wide = Boolean(trigger.closest('.app[data-layout^="ipad"]'));
+  const wide = Boolean(trigger.closest('.app[data-layout^="ipad"], .app[data-layout="phone-landscape"]'));
   let left: number;
   let top: number;
   if (wide && band) {
