@@ -2,6 +2,7 @@
 
 import { groupByGap, type TimeGroup } from '../lib/group';
 import { button, el } from './dom';
+import { formatView } from './grid_filter';
 import { photoMs, type AppApi, type Photo } from './model';
 
 export interface FilmstripGroupEntry {
@@ -85,7 +86,7 @@ export class FilmstripView {
   }
 
   private render(): void {
-    const photos = this.api.photos();
+    const photos = formatView(this.api.photos(), this.api.session()).visible; // 和网格一样只排筛选留下的照片
     const groups = groupByGap(
       photos.map((photo) => ({ id: photo.id, ms: photoMs(photo) })),
       this.api.gap(),

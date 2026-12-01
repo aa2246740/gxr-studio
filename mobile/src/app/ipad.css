@@ -14,6 +14,13 @@
 /* 左右安全区只有横屏才用到。 */
 :root { --safe-left: env(safe-area-inset-left, 0px); --safe-right: env(safe-area-inset-right, 0px); }
 
+/* 网格格子右上角的格式角标（DNG / JPG，grid-format-badge）和网格顶上的「全部 · DNG · JPG」筛选；所有版式都用（shell.css 已到 800 行）。
+   勾选圈在左上、铅笔在右下、半格角标在左下，角标不和它们重叠；骨架格还没读完，不挂角标。 */
+.app .cell .fmt { position: absolute; top: 5px; right: 5px; pointer-events: none; }
+.app .cell.skel .fmt { display: none; }
+.app .fmt-filter { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--line-subtle); }
+.app .fmt-filter[hidden] { display: none; }
+
 /* ---------- iPad 公共：右边面板（带子放大） ---------- */
 .app[data-layout^="ipad"] .screen.editor { background: var(--surface-app); }
 .app[data-layout^="ipad"] .screen.editor .stage { background: #000; }

@@ -12,6 +12,7 @@ import { adoptedSelectionOf, DEFAULT_CARD, namesOnly, recipeUnitOf, shelf, shelv
 import { NOTHING_COPIED, ONLY_SOURCE } from '../lib/paste_text';
 import { button, el, icon, ICON } from './dom';
 import { arrowsOwned, sheetOpen } from './keys';
+import { formatView } from './grid_filter';
 import { DIPTYCH_BADGE, DIPTYCH_NOTE } from './layout';
 import { openExportOptions } from './export_ui';
 import { nameOf, onCameraRecipe, photoMs, photoName, type AppApi, type Photo } from './model';
@@ -302,7 +303,11 @@ export function mountEditorNav(shell: HTMLElement, api: AppApi, photo: Photo, in
     }
   };
   syncHead();
-  const posText = photo.copy ? `${photoName(photo)} · ${index + 1} / ${total}` : `${index + 1} / ${total}`; // 同名另外留下的那张写上「名字 (2)」
+  // 「第几张 / 共几张」按网格的筛选数（grid_filter.ts）；这张不在筛选里时照旧用传进来的数。
+  const shown = formatView(api.photos(), api.session()).visible;
+  const at = shown.findIndex((item) => item.id === photo.id);
+  const [pos, count] = at >= 0 ? [at + 1, shown.length] : [index + 1, total];
+  const posText = photo.copy ? `${photoName(photo)} · ${pos} / ${count}` : `${pos} / ${count}`; // 同名另外留下的那张写上「名字 (2)」
   const posEl = el('small', 'num', posText);
   title.append(recipeEl, posEl);
 

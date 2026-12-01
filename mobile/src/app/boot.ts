@@ -39,6 +39,7 @@ import { Prebaker } from './prebake';
 import { renderHelp, renderStart } from './start';
 import type { GapMinutes, Order } from '../lib/group';
 import { isIpadLayout, watchViewportLayout, type LayoutMode } from './layout';
+import { formatView } from './grid_filter';
 import { installKeys } from './keys';
 
 class App implements AppApi {
@@ -444,7 +445,7 @@ class App implements AppApi {
   }
 
   swipe(id: string, dir: -1 | 1): void {
-    const items = this.ordered().filter((photo) => openable(photo));
+    const items = formatView(this.ordered(), this.generation).visible.filter((photo) => openable(photo)); // 只在网格的筛选里换
     const index = items.findIndex((photo) => photo.id === id);
     const next = items[index + dir];
     if (next) this.open(next.id);

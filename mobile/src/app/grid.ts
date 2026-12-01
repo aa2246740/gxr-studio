@@ -5,7 +5,8 @@ import { FOLDER_PICK_LABEL, FOLDER_PICK_NOTE, pickFolder } from './file_drop';
 import { NOTHING_COPIED, ONLY_SOURCE } from '../lib/paste_text';
 import { button, el, icon } from './dom';
 import { isComputer } from '../lib/save_mode';
-import { cardText, fillCell, rovingTabs } from './grid_cell';
+import { cardText, confirmClear, fillCell, rovingTabs } from './grid_cell';
+import { formatBar, formatView, paintFormatBar, setFormatFilter, type FormatFilter } from './grid_filter';
 import { arrowTarget, gridOrder, rangeBetween, rowBox } from './grid_nav';
 import { modKey, setGridMode, type GridMode } from './keys';
 import { classifyLayout, gridColumns, isIpadLayout, viewportDims } from './layout';
@@ -31,6 +32,8 @@ export class GridView {
   private readonly selected = new Set<string>();
   private sheet: HTMLElement | null = null;
   private datLine: HTMLElement | null = null;
+  private fmtBar: HTMLElement | null = null; // 「全部 · DNG · JPG」（grid_filter.ts），两种都有才显示
+  private fmtSig = '';
   /** 「选照片…」（04d）：选要套用的照片，底栏是剪贴板和「套用到 N 张」。 */
   private picking = false;
   /** 组标题那一行的键 → 这一组（套用到这一组、选这一组用）。 */
@@ -134,8 +137,9 @@ export class GridView {
       return;
     }
     const photo = this.api.photo(id);
-    const photos = this.api.photos();
-    if (!photo || photos.length !== this.laidOutMs.size) {
+    const view = formatView(this.api.photos(), this.api.session());
+    const photos = view.visible;
+    if (!photo || photos.length !== this.laidOutMs.size || this.fmtSig !== `${view.filter}:${view.counts.dng}:${view.counts.jpg}`) {
       this.relayout();
       return;
     }
@@ -211,7 +215,8 @@ export class GridView {
 
     this.bar = el('div', 'dock');
     this.bar.hidden = true;
-    screen.append(nav, this.datLine, this.scroller, this.bar);
+    this.fmtBar = formatBar((filter) => this.pickFormat(filter));
+    screen.append(nav, this.datLine, this.fmtBar, this.scroller, this.bar);
     this.host.append(screen);
     this.watchSize();
   }
@@ -248,13 +253,17 @@ export class GridView {
 
   private relayout(): void {
     if (!this.scroller || !this.inner) return;
-    const photos = this.api.photos();
+    const view = formatView(this.api.photos(), this.api.session());
+    const photos = view.visible; // 筛选后的照片：分组、方向键、Shift 点选、全选、套用都只看它们
+    this.fmtSig = `${view.filter}:${view.counts.dng}:${view.counts.jpg}`;
+    if (this.fmtBar) paintFormatBar(this.fmtBar, view);
     this.indexById.clear();
     this.laidOutMs.clear();
     photos.forEach((photo, idx) => {
       this.indexById.set(photo.id, idx + 1);
       this.laidOutMs.set(photo.id, photoMs(photo));
     });
+    for (const id of [...this.selected]) if (!this.indexById.has(id)) this.selected.delete(id); // 筛选藏起来的照片退出勾选，调整留着
     const groups = groupByGap(
       photos.map((photo) => ({ id: photo.id, ms: photoMs(photo) })),
       this.api.gap(),
@@ -430,6 +439,14 @@ export class GridView {
     if (photo.status === 'bad') this.showUnreadable(id);
     else if (unread(photo)) this.showCard(this.readyCount(), this.goneCount());
     else if (openable(photo)) this.api.open(id);
+  }
+
+  /** 点了「全部 · DNG · JPG」：回到顶上重排；藏起来的照片在 relayout 里退出勾选。 */
+  private pickFormat(filter: FormatFilter): void {
+    this.api.dropPending();
+    setFormatFilter(filter, this.api.session());
+    if (this.scroller) this.scroller.scrollTop = 0;
+    this.relayout();
   }
 
   private toggleSelect(on: boolean): void {
@@ -617,8 +634,9 @@ export class GridView {
     this.selectionChanged();
   }
 
+  /** 全选只选看得见的（筛选留下的）照片。 */
   private selectAll(): void {
-    for (const photo of this.api.photos()) this.selected.add(photo.id);
+    for (const id of this.indexById.keys()) this.selected.add(id);
     this.selectionChanged();
   }
 
@@ -771,29 +789,10 @@ export class GridView {
     wipe.append(wipeText);
     wipe.addEventListener('click', () => {
       this.closeSheet();
-      if (isComputer()) this.openSheet(this.confirmClear());
+      if (isComputer()) this.openSheet(confirmClear(this.api, () => this.closeSheet()));
       else this.api.clear();
     });
     sheet.append(wipe);
     this.openSheet(sheet);
-  }
-
-  /** 电脑上鼠标容易点错：清空前先问一句（手机、iPad 仍是点一下就清空）。Esc 和遮罩都是取消。 */
-  private confirmClear(): HTMLElement {
-    const dlg = el('div', 'dlg clear-dlg');
-    dlg.dataset.state = 'confirm-clear';
-    const acts = el('div', 'acts');
-    const cancel = button('btn lg', '取消');
-    cancel.dataset.act = 'clear-cancel';
-    cancel.addEventListener('click', () => this.closeSheet());
-    const go = button('btn danger lg', '清空');
-    go.dataset.act = 'clear-confirm';
-    go.addEventListener('click', () => {
-      this.closeSheet();
-      this.api.clear();
-    });
-    acts.append(cancel, go);
-    dlg.append(el('h2', '', `清空这 ${this.api.photos().length} 张照片？`), el('p', '', '调整也会一起丢掉。'), acts);
-    return dlg;
   }
 }

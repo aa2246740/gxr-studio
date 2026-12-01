@@ -1,10 +1,11 @@
-// 网格里的一格：角标、读不了/卡/只有 RAW、编辑过的铅笔、读屏名称和缩略图。从 grid.ts 原样搬出来（单文件行数）。
+// 网格里的一格：右上角格式角标、左下角半格角标、读不了/卡/只有 RAW、编辑过的铅笔、读屏名称和缩略图。从 grid.ts 原样搬出来（单文件行数）。
 
 import { groupsPresent } from '../lib/paste';
 import { isComputer, saveWord } from '../lib/save_mode';
-import { el, icon } from './dom';
-import { DIPTYCH_BADGE, DIPTYCH_NOTE, cellAriaLabel } from './layout';
-import { unread, type Photo } from './model';
+import { button, el, icon } from './dom';
+import { badgeKind } from './grid_filter';
+import { DIPTYCH_BADGE, DIPTYCH_NOTE, FORMAT_BADGE, cellAriaLabel } from './layout';
+import { unread, type AppApi, type Photo } from './model';
 import { PASTE_ICON } from './paste_ui';
 
 const bitmapIds = new WeakMap<ImageBitmap, number>();
@@ -46,8 +47,18 @@ export function fillCell(cell: HTMLButtonElement, photo: Photo, selected: boolea
       badge.title = DIPTYCH_NOTE;
       badge.setAttribute('aria-label', DIPTYCH_NOTE);
       bl.append(badge);
-    } else if (photo.jpg && !photo.dng) bl.append(el('span', 'bdg', 'JPG'));
+    }
   }
+  // 右上角的格式角标（grid-format-badge）：有 DNG 写 DNG，只有 JPG 写 JPG。读屏的说法在 cellAriaLabel 里，这里不念。
+  let fmt = cell.querySelector<HTMLElement>('.fmt');
+  if (!fmt) {
+    fmt = el('span', 'bdg fmt');
+    fmt.setAttribute('aria-hidden', 'true');
+    cell.append(fmt);
+  }
+  const kind = badgeKind(photo);
+  fmt.dataset.kind = kind;
+  fmt.textContent = FORMAT_BADGE[kind];
   // 04e：带着编辑（配方/LUT、调整/曲线、拉直、裁剪、边框、时间戳任一组）的照片右下角有铅笔，按现在的编辑状态挂上或拿掉。
   const edited = groupsPresent(photo).length > 0;
   const mark = cell.querySelector('.edt');
@@ -93,4 +104,23 @@ export function cardText(sheet: HTMLElement, ready: number, missing: number): vo
   const second = sheet.querySelector('p.missing');
   if (first) first.textContent = `已经读进来的 ${ready} 张照片不受影响，可以接着换配方、${saveWord()}。`;
   if (second) second.textContent = `还有 ${missing} 张没读完。把卡插回去，再点「重新选照片」，选同样的照片；做过的设置会保留。`;
+}
+
+/** 电脑上鼠标容易点错：清空前先问一句（手机、iPad 仍是点一下就清空）。Esc 和遮罩都是取消。（从 grid.ts 原样搬出来，单文件行数。） */
+export function confirmClear(api: AppApi, close: () => void): HTMLElement {
+  const dlg = el('div', 'dlg clear-dlg');
+  dlg.dataset.state = 'confirm-clear';
+  const acts = el('div', 'acts');
+  const cancel = button('btn lg', '取消');
+  cancel.dataset.act = 'clear-cancel';
+  cancel.addEventListener('click', () => close());
+  const go = button('btn danger lg', '清空');
+  go.dataset.act = 'clear-confirm';
+  go.addEventListener('click', () => {
+    close();
+    api.clear();
+  });
+  acts.append(cancel, go);
+  dlg.append(el('h2', '', `清空这 ${api.photos().length} 张照片？`), el('p', '', '调整也会一起丢掉。'), acts);
+  return dlg;
 }

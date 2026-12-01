@@ -133,15 +133,16 @@ test('gridColumns keeps phone at 3 and iPad thumbnails in 150-200 pt across widt
 
 test('cellAriaLabel formats position, kind and state without leaking private names', async () => {
   const { cellAriaLabel } = await import('../../mobile/src/app/layout.ts');
-  assert.equal(cellAriaLabel(3, { dng: true, jpg: true }, false, false), '第 3 张，RAW+JPG');
-  assert.equal(cellAriaLabel(3, { dng: true, jpg: true }, true, false), '第 3 张，RAW+JPG，已编辑');
-  assert.equal(cellAriaLabel(3, { dng: true, jpg: true }, true, true), '第 3 张，RAW+JPG，已编辑，已选中');
-  assert.equal(cellAriaLabel(1, { dng: true, jpg: false }, false, false), '第 1 张，RAW');
-  assert.equal(cellAriaLabel(2, { dng: false, jpg: true }, false, true), '第 2 张，JPG，已选中');
-  // Import P3-3：半格双联读屏说「半格」、按相机拼好的双联图调整、没有 HDR；真正只有 JPG 的仍是「JPG」。
-  assert.equal(cellAriaLabel(4, { dng: false, jpg: true, diptych: true }, false, false), '第 4 张，半格：按相机拼好的双联图调整，没有 HDR');
-  assert.equal(cellAriaLabel(4, { dng: false, jpg: true, diptych: false }, false, false), '第 4 张，JPG');
-  assert.equal(cellAriaLabel(5, { dng: true, jpg: false, bad: true }, false, false), '第 5 张，RAW，读不了');
+  // grid-format-badge：读屏和右上角角标一样说格式，有 DNG（配不配 JPG）是「DNG」，否则「只有 JPG」。
+  assert.equal(cellAriaLabel(3, { dng: true, jpg: true }, false, false), '第 3 张，DNG');
+  assert.equal(cellAriaLabel(3, { dng: true, jpg: true }, true, false), '第 3 张，DNG，已编辑');
+  assert.equal(cellAriaLabel(3, { dng: true, jpg: true }, true, true), '第 3 张，DNG，已编辑，已选中');
+  assert.equal(cellAriaLabel(1, { dng: true, jpg: false }, false, false), '第 1 张，DNG');
+  assert.equal(cellAriaLabel(2, { dng: false, jpg: true }, false, true), '第 2 张，只有 JPG，已选中');
+  // Import P3-3：半格双联读屏说「半格」、按相机拼好的双联图调整、没有 HDR（格式在前面：只有 JPG）。
+  assert.equal(cellAriaLabel(4, { dng: false, jpg: true, diptych: true }, false, false), '第 4 张，只有 JPG，半格：按相机拼好的双联图调整，没有 HDR');
+  assert.equal(cellAriaLabel(4, { dng: false, jpg: true, diptych: false }, false, false), '第 4 张，只有 JPG');
+  assert.equal(cellAriaLabel(5, { dng: true, jpg: false, bad: true }, false, false), '第 5 张，DNG，读不了');
 });
 
 test('deviceName detects iPadOS via maxTouchPoints + Mac/iPad UA and keeps iPhone on phones/desktop', async () => {
@@ -187,7 +188,7 @@ test('deviceName detects iPadOS via maxTouchPoints + Mac/iPad UA and keeps iPhon
 });
 
 // 放在最后：这一项要装上 mini_dom 的 document，前面几项不碰 DOM。
-test('Import P3-3：网格角标半格双联写「半格」，悬停和读屏说没有 HDR；真正只有 JPG 的仍是「JPG」', async () => {
+test('Import P3-3：网格角标半格双联写「半格」，悬停和读屏说没有 HDR；格式角标在右上角（grid-format-badge）', async () => {
   const { installDom } = await import('./mini_dom.mjs');
   delete globalThis.localStorage; // installMemoryStorage 定义成只读的，mini_dom 要自己放一个
   installDom();
@@ -206,17 +207,31 @@ test('Import P3-3：网格角标半格双联写「半格」，悬停和读屏说
 
   const dip = cell();
   fillCell(dip, photo({ diptych: true }), false, 2);
-  const dipBadge = dip.querySelector('.bdg');
+  const dipBadge = dip.querySelector('.bl').querySelector('.bdg');
   assert.equal(dipBadge.textContent, '半格');
   assert.equal(dipBadge.title, note);
   assert.equal(dipBadge.getAttribute('aria-label'), note);
-  assert.equal(dip.getAttribute('aria-label'), `第 2 张，${note}`);
+  assert.equal(dip.querySelector('.fmt').textContent, 'JPG'); // 半格第 2 张没有自己的 DNG：右上角 JPG，左下角照旧「半格」
+  assert.equal(dip.getAttribute('aria-label'), `第 2 张，只有 JPG，${note}`);
 
+  // 只有 JPG：左下角不再有「JPG」，右上角一个 JPG，读屏不重复念角标。
   const jpg = cell();
   fillCell(jpg, photo({ diptych: false }), false, 2);
-  const jpgBadge = jpg.querySelector('.bdg');
-  assert.equal(jpgBadge.textContent, 'JPG');
-  assert.ok(!jpgBadge.title);
-  assert.equal(jpgBadge.getAttribute('aria-label'), null);
-  assert.equal(jpg.getAttribute('aria-label'), '第 2 张，JPG');
+  assert.equal(jpg.querySelector('.bl').children.length, 0);
+  const jpgBadges = jpg.querySelectorAll('.bdg');
+  assert.equal(jpgBadges.length, 1);
+  assert.ok(jpgBadges[0].classList.contains('fmt'));
+  assert.equal(jpgBadges[0].textContent, 'JPG');
+  assert.equal(jpgBadges[0].getAttribute('aria-hidden'), 'true');
+  assert.equal(jpg.getAttribute('aria-label'), '第 2 张，只有 JPG');
+
+  // 配了 JPG 的 DNG、只有 DNG：右上角 DNG，左下角空着；重填同一格不会多挂一个角标。
+  for (const over of [{ dng: {}, jpg: {} }, { dng: {}, jpg: null }]) {
+    const pair = cell();
+    fillCell(pair, photo(over), false, 1);
+    fillCell(pair, photo(over), true, 1);
+    assert.equal(pair.querySelector('.bl').children.length, 0);
+    assert.deepEqual(pair.querySelectorAll('.bdg').map((n) => n.textContent), ['DNG']);
+    assert.equal(pair.getAttribute('aria-label'), '第 1 张，DNG，已选中');
+  }
 });
