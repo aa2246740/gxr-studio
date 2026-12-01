@@ -48,6 +48,8 @@ function api(records) {
     lutBook: () => ({ get: (id) => (id ? records[id] : undefined) }),
     back() {},
     swipe() {},
+    photos: () => [], // 顶栏「第几张」按网格筛选数（grid-format-badge）；不在里面时用传进来的数
+    session: () => 1,
   };
 }
 

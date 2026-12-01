@@ -472,6 +472,7 @@ test('4. Large-library: desktop gallery eager/high-priority first 16 thumbs + co
       gap: () => 5,
       order: () => 'oldest',
       open: () => {},
+      session: () => 1, // 胶片条按网格的筛选排（grid-format-badge）
     },
     'f0',
   );
