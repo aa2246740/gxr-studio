@@ -208,7 +208,8 @@ def test_mobile_desktop_copy_phone_and_ipad_unchanged(tmp_path: Path, monkeypatc
         for name in COMPARED:
             check(got[label][name] == want[label][name], f"{label}: {name} text and attributes equal the baseline")
         logo_text = report["runs"][label]["screens"]["logo"]["text"]
-        device, other = ("这台 iPhone", "电脑") if label == "phone" else ("这台 iPad", "手机或电脑")
+        # thisDevice() 在拉丁字和中文之间留一个空格：「这台 iPhone 的浏览器里」
+        device, other = ("这台 iPhone ", "电脑") if label == "phone" else ("这台 iPad ", "手机或电脑")
         check(LOGO_NOTE.format(device, other) in logo_text, f"{label}: logo device note")
         go = report["runs"][label]["screens"].get("offImageGo")
         check(go == "导出", f"{label}: off-image button still says 导出: {go!r}")
