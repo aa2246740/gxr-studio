@@ -475,9 +475,15 @@
 /* 配方参数页本身：和竖屏一样「‹ 配方」和旋钮名一行（旋钮名横着滑），下面就是那根滑块。原来旋钮名一个一行，滑块被挤到 700 多 px 以下。 */
 .app[data-layout="phone-landscape"] .panel.recipe .fine-top { flex-wrap: nowrap; }
 .app[data-layout="phone-landscape"] .panel.recipe .knob-chips { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
-/* 「两种调法」卡片：recipe_help.ts 的 place() 在非 iPad 版式把它放在「?」下面，横屏那一列只有 197 宽，会盖住下面的旋钮。
-   横屏和 iPad 一样放在右边那一列左边、照片上面；place() 写的是行内 left/top，所以这里要 !important。 */
-.app[data-layout="phone-landscape"] .help-card { left: auto !important; right: calc(197px + var(--safe-right) + 8px) !important; top: 8px !important; }
+/* 旋钮一行：名字和档位在上面一行，滑块在下面占满整列（一行排开时滑块只剩 64 px）。「套用中…」跟在名字后面。 */
+.app[data-layout="phone-landscape"] .panel.recipe .krow { height: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "lab tag val" "track track track"; align-items: center; column-gap: 6px; }
+.app[data-layout="phone-landscape"] .panel.recipe .krow[hidden] { display: none; }
+.app[data-layout="phone-landscape"] .panel.recipe .krow .lab { grid-area: lab; width: auto; line-height: 20px; }
+.app[data-layout="phone-landscape"] .panel.recipe .krow .val { grid-area: val; width: auto; line-height: 20px; }
+.app[data-layout="phone-landscape"] .panel.recipe .krow .applying { grid-area: tag; position: static; }
+.app[data-layout="phone-landscape"] .panel.recipe .krow .slider { grid-area: track; }
+/* 没有显卡时旋钮停用，原来那条规则把一行压成 30 高；两行时让它按内容高，滑块照旧 30。 */
+.app[data-layout="phone-landscape"] .screen.editor .panel.recipe .knobs[data-disabled="1"] .krow { height: auto; }
 /* LUT 输入色彩空间是一列 flex，390 高时选项那块被挤成一条线、选项叠到下面的分段键底下：横屏按内容高，整张弹层自己滚（.ms 已经 overflow-y: auto）。 */
 .app[data-layout="phone-landscape"] .ms.lut-space-sheet > * { flex: none; }
 .app[data-layout="phone-landscape"] .ms.lut-space-sheet .lut-space-list { overflow: visible; }

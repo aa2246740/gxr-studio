@@ -89,6 +89,9 @@ def test_phone_landscape_reaches_knobs_lut_spaces_and_crop_handles(tmp_path: Pat
     assert got["fine"]["nameW"] >= 60, got["fine"]  # 和竖屏一样，标题至少露出 60 px
     assert got["fine"]["knobsBox"] and got["fine"]["knobsBox"]["inView"], got["fine"]  # 滑块那一行不用滚就看得见
     assert got["knob"]["ok"] and got["back"]["ok"], (got["knob"], got["back"])
+    # 旋钮一行两行排：名字和档位在上，滑块在下占满整列（一行排开时只有 64 px）。调整的滑块同样。
+    assert got["knobRow"]["twoLine"] and got["knobRow"]["trackW"] >= 180, got["knobRow"]
+    assert got["adjust"]["ok"] and got["adjust"]["trackW"] >= 180, got["adjust"]
     # 第一次进配方参数页时自己弹的「?」卡片放在照片上，不盖住旋钮和「?」。
     assert got["autoHelp"] is True, got
     assert got["knobUnderHelp"]["ok"] and got["qUnderHelp"]["ok"], (got["knobUnderHelp"], got["qUnderHelp"])

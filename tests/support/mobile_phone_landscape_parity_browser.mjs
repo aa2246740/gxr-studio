@@ -106,6 +106,15 @@ try {
     out.fine.nameW = await page.evaluate(() => Math.round(document.querySelector('.editor .band-recipe-hd .rname')?.getBoundingClientRect().width ?? 0));
     await shot('phone-l-knobs-head');
     out.knob = await probe(page.locator('.editor .recipe-fine .krow:not([hidden]) input[type="range"]').first());
+    // 旋钮一行：名字和档位在上面，滑块在下面占满整列。
+    out.knobRow = await page.evaluate(() => {
+      const row = document.querySelector('.editor .recipe-fine .krow:not([hidden])');
+      const box = (sel) => row?.querySelector(sel)?.getBoundingClientRect();
+      const t = box('input[type="range"]');
+      const lab = box('.lab');
+      const val = box('.val');
+      return { trackW: t ? Math.round(t.width) : 0, twoLine: Boolean(t && lab && val && lab.bottom <= t.top + 1 && val.bottom <= t.top + 1) };
+    });
     out.back = await probe(page.locator('.editor .recipe-fine .fine-back'));
 
     // 2. 「?」。
@@ -139,6 +148,16 @@ try {
     await frames(page, 200);
   }
   out.stageAfterKnobs = await photoBox();
+
+  // 调整：滑块也要占满整列。
+  await page.locator('.editor .toolbar .tbtn[data-tool="adjust"]').click();
+  await page.waitForSelector('.editor .panel.adjust:not([hidden]) .big input[type="range"]', { timeout: 10_000 });
+  await frames(page, 200);
+  out.adjust = await probe(page.locator('.editor .panel.adjust .big input[type="range"]'));
+  out.adjust.trackW = await page.locator('.editor .panel.adjust .big input[type="range"]').evaluate((n) => Math.round(n.getBoundingClientRect().width));
+  await shot('phone-l-adjust');
+  await page.locator('.editor .toolbar .tbtn[data-tool="recipe"]').click();
+  await frames(page, 200);
 
   // 4. LUT：导入合成 .cube，选上，开「色彩空间」，每个输入色彩空间都点得到、点了变成选中。
   await page.locator('.editor .panel.recipe .mode-btn[data-mode="lut"]').click();
