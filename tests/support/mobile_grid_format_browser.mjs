@@ -88,7 +88,7 @@ function summarize(facts, everyDng = false) {
   const cells = facts.cells.map(({ id, aria, ...rest }) => ({
     ...rest,
     want: everyDng ? 'DNG' : wantKind(id),
-    ariaFormat: aria.includes('只有 JPG') ? 'JPG' : aria.includes('，DNG') ? 'DNG' : '',
+    ariaFormat: /，只有 JPG(，|$)/.test(aria) ? 'JPG' : /，(DNG\+JPG|只有 DNG)(，|$)/.test(aria) ? 'DNG' : '',
   }));
   return { cells, bar: facts.bar, count: cells.length };
 }
