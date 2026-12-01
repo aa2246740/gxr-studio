@@ -1,6 +1,6 @@
 // 电脑上的「选文件夹」（2026-11-28）：开始页和网格「更多」里都有，旁边一行小字；选一个像存储卡的文件夹（照片、相机配方文件、
 // Mac 的 ._ 文件、.Trashes、一个无关文件），只导入照片和相机配方文件，说一句「没用上」。1280×800、1440×900 不挤版。
-// WebKit 手机和 iPad（有触摸）：开始页和「更多」里都没有。
+// WebKit 手机和 iPad（有触摸）：开始页和「更多」里都没有。Chromium 这里去掉 showDirectoryPicker，测的是选择框那条路（目录句柄那条见 mobile_folder_view_browser.mjs）。
 // 隐私：报告里只有计数、布尔、尺寸和界面上的固定文案，没有照片名、拍摄时间或 EXIF。截图只在 manifest.shotsDir 有值时拍开始页。
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -108,8 +108,14 @@ async function openMore(page) {
   return page.evaluate(() => [...document.querySelectorAll('.ms .lrow')].map((row) => ({ title: row.querySelector('b')?.textContent ?? '', detail: row.querySelector('small')?.textContent ?? '' })));
 }
 
+/** 这个流程测的是 <input webkitdirectory> 那条路（Safari、Firefox 走的）：去掉 showDirectoryPicker，Chromium 也走选择框。 */
+function noDirectoryPicker() {
+  delete Window.prototype.showDirectoryPicker;
+  delete window.showDirectoryPicker;
+}
+
 async function computerFlow(browser) {
-  const { ctx, page } = await openPage(browser, 'computer', { viewport: { width: SIZES[0][0], height: SIZES[0][1] } });
+  const { ctx, page } = await openPage(browser, 'computer', { viewport: { width: SIZES[0][0], height: SIZES[0][1] } }, [noDirectoryPicker]);
   const step = {};
   out.steps.computer = step;
   step.startNoDat = await startAtSizes(page, 'start');
