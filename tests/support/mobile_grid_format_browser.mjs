@@ -83,6 +83,27 @@ const gridFacts = (page) => page.evaluate(() => {
   };
 });
 
+/** 胶片条每一格：右上角角标的字、在不在右上角且在 2px 当前张高亮框里面、够不够小、字有没有小到看不清；报告里不带 id。 */
+const filmstripFacts = async (page) => {
+  const cells = await page.evaluate(() => [...document.querySelectorAll('.ipad-filmstrip .cell')].map((c) => {
+    const r = c.getBoundingClientRect();
+    const fmt = c.querySelector('.fmt');
+    const b = fmt?.getBoundingClientRect();
+    const visible = Boolean(fmt && b.width > 0 && getComputedStyle(fmt).display !== 'none');
+    return {
+      id: c.dataset.photoId ?? '',
+      cur: c.classList.contains('cur'),
+      badge: visible ? fmt.textContent : null,
+      badges: c.querySelectorAll('.fmt').length,
+      topRight: visible && b.left >= r.left + r.width / 2 && b.top - r.top <= 8 && r.right - b.right <= 8,
+      insideRing: visible && b.top >= r.top + 2 && b.right <= r.right - 2,
+      small: visible && b.width * b.height <= (r.width * r.height) / 8,
+      fontPx: visible ? parseFloat(getComputedStyle(fmt).fontSize) : 0,
+    };
+  }));
+  return cells.map(({ id, ...rest }) => ({ ...rest, want: wantKind(id) }));
+};
+
 /** 报告里的格子不带 id（id 里有文件名）：只留对不对得上。 */
 function summarize(facts, everyDng = false) {
   const cells = facts.cells.map(({ id, aria, ...rest }) => ({
@@ -96,8 +117,8 @@ function summarize(facts, everyDng = false) {
 const title = (page) => page.evaluate(() => document.querySelector('.nav .t b')?.textContent?.trim() ?? '');
 const pos = (page) => page.evaluate(() => document.querySelector('.editor .nav .t small')?.textContent?.trim() ?? '');
 const editorId = (page) => page.evaluate(() => document.querySelector('.editor .nav')?.dataset.photoId ?? '');
-const shot = async (page, name) => {
-  if (manifest.shotsDir) await page.screenshot({ path: path.join(manifest.shotsDir, `${manifest.phase}-${name}.png`) });
+const shot = async (page, name, mask = []) => {
+  if (manifest.shotsDir) await page.screenshot({ path: path.join(manifest.shotsDir, `${manifest.phase}-${name}.png`), mask: mask.map((q) => page.locator(q)) });
 };
 
 async function phoneFlow(browser) {
@@ -171,6 +192,14 @@ async function computerFlow(browser) {
   await page.locator('.editor .nav .nav-back').click();
   await page.waitForFunction(() => document.querySelector('.app')?.dataset.screen === 'grid', null, { timeout: 30_000 });
   step.backFilter = await page.evaluate(() => document.querySelector('.fmt-filter .chip[aria-pressed="true"]')?.dataset.filter ?? null);
+
+  // 编辑器底部胶片条（owner-polish-1201）：「全部」下打开一张，四格右上角都有和网格一样的 DNG / JPG 角标，落在当前张高亮框里面。
+  await page.locator('.fmt-filter .chip[data-filter="all"]').click();
+  await openCell(page, dngIds[0]);
+  await page.waitForSelector('.ipad-filmstrip .cell', { timeout: 30_000 });
+  await page.evaluate(() => document.querySelector('.ipad-filmstrip')?.scrollIntoView());
+  step.filmstrip = await filmstripFacts(page);
+  await shot(page, 'filmstrip-1512x982', ['.ipad-filmstrip .fgh', '.editor .nav small']); // 隐私：胶片条时间段盖掉
   await ctx.close();
 
   const again = await openPage(browser, 'computer-all-dng', { viewport: { width: 1512, height: 982 } });

@@ -1,7 +1,9 @@
 // iPad 底部单行胶片条（方案 A）：沿用网格分组规则（单张自成一组不显示组标题，紧跟上组时留细分隔），点选切照片。
+// 每张右上角挂和网格一样的 DNG / JPG 角标（grid_cell.ts 的 paintFormatBadge）。
 
 import { groupByGap, type TimeGroup } from '../lib/group';
 import { button, el } from './dom';
+import { paintFormatBadge } from './grid_cell';
 import { formatView } from './grid_filter';
 import { photoMs, type AppApi, type Photo } from './model';
 
@@ -131,6 +133,7 @@ export class FilmstripView {
       btn.setAttribute('aria-label', pos ? `第 ${pos} 张` : '照片');
       if (active) btn.setAttribute('aria-current', 'true');
       const canvas = this.drawThumb(btn, photo);
+      paintFormatBadge(btn, photo); // 和网格同一个右上角 DNG / JPG 角标
       btn.addEventListener('click', () => {
         if (id !== this.currentId) this.api.open(id);
       });
