@@ -279,6 +279,9 @@ export class CropStage {
     this.cropBox.style.top = `${by}px`;
     this.cropBox.style.width = `${bw}px`;
     this.cropBox.style.height = `${bh}px`;
+    // 框贴着照片上 / 下沿：那一截手柄在裁剪层外面本来就被裁掉、点不到；手机横屏 CSS 用这两个标记把边手柄收进框里（不动照片）。
+    this.cropBox.dataset.atTop = by <= 0.5 ? '1' : '0';
+    this.cropBox.dataset.atBottom = by + bh >= imgH - 0.5 ? '1' : '0';
 
     const exact =
       this.draftRect === null &&

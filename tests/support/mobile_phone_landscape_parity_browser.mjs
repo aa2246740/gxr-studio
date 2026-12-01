@@ -72,8 +72,9 @@ try {
   out.layout = await page.evaluate(() => document.querySelector('.app')?.dataset.layout ?? '');
   out.tool = await page.evaluate(() => document.querySelector('.editor .band')?.dataset.tool ?? '');
   const photoBox = () => page.evaluate(() => {
-    const r = document.querySelector('.editor > .stage')?.getBoundingClientRect();
-    return r ? { w: Math.round(r.width), h: Math.round(r.height) } : null;
+    // 照片框是 .pv（舞台那一格从来不变，复审 P3）；左上角和大小都记下，进出裁剪都不能动（ipad_a 的规矩）。
+    const r = document.querySelector('.screen.editor .stage .pv')?.getBoundingClientRect();
+    return r ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } : null;
   });
   out.stageOnRecipe = await photoBox();
   await shot('phone-l-recipe');
@@ -226,6 +227,31 @@ try {
   out.corners = [];
   for (let i = 0; i < (await corners.count()); i += 1) out.corners.push(await probe(corners.nth(i)));
   out.stageOnCrop = await photoBox();
+  // 上下两条边手柄：中心点打到它自己，拖一下那条边真的跟着走（框贴着照片上下沿时手柄收在框里）。
+  const cboxTop = () => page.evaluate(() => {
+    const r = document.querySelector('.editor .crop-overlay .cbox')?.getBoundingClientRect();
+    return r ? { top: r.top, bottom: r.bottom } : null;
+  });
+  out.edges = {};
+  for (const [h, dy] of [['t', 40], ['b', -40]]) {
+    const loc = page.locator(`.editor .crop-overlay .ch.edge.${h}`);
+    const p = await probe(loc);
+    const before = await cboxTop();
+    if (p.ok) {
+      const box = await loc.boundingBox();
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + dy, { steps: 6 });
+      await page.mouse.up();
+      await frames(page, 300);
+    }
+    const after = await cboxTop();
+    const moved = before && after ? Math.round(h === 't' ? after.top - before.top : before.bottom - after.bottom) : 0;
+    out.edges[h] = { ...p, moved };
+  }
+  out.stageAfterDrag = await photoBox();
   await page.locator('.editor .toolbar .tbtn[data-tool="recipe"]').click();
   await frames(page, 300);
   out.stageBack = await photoBox();

@@ -117,6 +117,17 @@ def test_phone_landscape_reaches_knobs_lut_spaces_and_crop_handles(tmp_path: Pat
     handles = got["handles"]
     assert len(handles) == 8 and all(h["inView"] for h in handles), handles
     assert len(got["corners"]) == 4 and all(c["ok"] for c in got["corners"]), got["corners"]
-    assert got["stageBack"] == got["stageOnRecipe"], (got["stageOnRecipe"], got["stageBack"])
+    # 上下两条边手柄点得到，拖了那条边就跟着走（往里拖 40 px，至少走 20 px）。
+    for h in ("t", "b"):
+        assert got["edges"][h]["ok"] and got["edges"][h]["moved"] >= 20, (h, got["edges"][h])
+    # 进裁剪、拖边、出裁剪，照片框（.pv）的位置和大小一点不变（不重排，和 ipad_a 同一条规矩）。
+    assert got["stageOnRecipe"] is not None, "photo box (.pv) found"
+    box = got["stageOnRecipe"]
+    assert got["stageOnCrop"] == box and got["stageAfterDrag"] == box and got["stageBack"] == box, (
+        box,
+        got["stageOnCrop"],
+        got["stageAfterDrag"],
+        got["stageBack"],
+    )
 
     assert got["errors"] == [], got["errors"]
