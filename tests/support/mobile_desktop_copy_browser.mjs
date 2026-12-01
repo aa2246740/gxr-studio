@@ -90,7 +90,8 @@ async function waitGrid(page, n) {
 }
 
 async function openRaw(page) {
-  await page.locator('.cell[aria-label*="RAW"]').first().evaluate((node) => node.click());
+  // 有 DNG 的照片（读屏写「DNG+JPG」或「只有 DNG」，grid-format-badge 以前是「RAW+JPG」/「RAW」）。
+  await page.locator('.cell[aria-label*="DNG"]').first().evaluate((node) => node.click());
   await page.waitForSelector('[data-screen="editor"]', { timeout: 120_000 });
   await page.locator('.editor .toolbar [data-act="export"]').first().waitFor({ state: 'visible', timeout: 60_000 });
 }
@@ -353,7 +354,7 @@ async function walk(browser, label, options, inits) {
       await waitGrid(c.page, card.count);
       await c.page.waitForTimeout(1500);
       rmSync(card.dir, { recursive: true, force: true });
-      await c.page.locator('.cell[aria-label*="RAW"]').nth(1).evaluate((node) => node.click());
+      await c.page.locator('.cell[aria-label*="DNG"]').nth(1).evaluate((node) => node.click());
       // 编辑器先显示相机 JPG；换一张配方才去读 RAW，这时发现卡拔了。
       const removed = c.page.waitForSelector('[data-state="card-removed"]', { timeout: 60_000 });
       await c.page.waitForSelector('[data-screen="editor"]', { timeout: 30_000 }).catch(() => undefined);
