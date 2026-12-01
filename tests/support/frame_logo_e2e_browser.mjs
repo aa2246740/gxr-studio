@@ -105,9 +105,14 @@ async function walk(run) {
     if (await page.locator('[data-act="frame-opts-ipad"]').isVisible()) await clickReachable(page, '[data-act="frame-opts-ipad"]', '设置', steps);
     else await clickReachable(page, '.editor .band-frame-hd [data-act="frame-opts"]', '设置', steps);
 
-    // 1. 标志 → 添加标志 → 选 PNG
-    await clickReachable(page, '.panel.frame [data-act="frame-logo"]', '标志', steps);
+    // 1. 机主的路：更多 →「标志」那一行（当前 GXR 标志）→「更换或添加 ›」打开标志面板 → 添加标志 → 选 PNG
+    await clickReachable(page, '.panel.frame [data-act="frame-more"]', '更多 first', steps);
+    await page.waitForSelector('.ms.frame-more-sheet', { timeout: 15_000 });
+    facts.moreLogoBefore = ((await page.locator('.ms.frame-more-sheet .logo-cur').first().textContent().catch(() => null)) ?? '').trim();
+    await clickReachable(page, '.ms.frame-more-sheet [data-act="frame-more-logo"]', '更换或添加', steps);
     await page.waitForSelector('.ms.logo-sheet[data-state="logo"]', { timeout: 15_000 });
+    facts.moreClosedOnSwitch = (await page.locator('.ms.frame-more-sheet').count()) === 0;
+    facts.deviceNote = ((await page.locator('.ms.logo-sheet .logo-device-note').first().textContent().catch(() => null)) ?? '').trim();
     await clickReachable(page, '.ms.logo-sheet [data-logo-action="upload"]', '添加标志', steps);
     await page.waitForSelector('.ms.logo-sheet[data-state="logo-upload"]', { timeout: 15_000 });
     await page.locator('.ms.logo-sheet input.filepick').setInputFiles(manifest.logoPng);
@@ -147,6 +152,7 @@ async function walk(run) {
     await clickReachable(page, '.panel.frame [data-act="frame-logo"]', '标志 again', steps);
     await page.waitForSelector('.ms.logo-sheet[data-state="logo"]', { timeout: 15_000 });
     facts.count = ((await page.locator('.ms.logo-sheet .fsline .num').first().textContent()) ?? '').trim();
+    facts.customName = await page.evaluate((id) => document.querySelector(`.ms.logo-sheet .logo-opt[data-logo="${id}"] .ltx b`)?.textContent?.trim() ?? '', facts.afterSave.logo);
     facts.customSelected = await page.evaluate((id) => Boolean(document.querySelector(`.ms.logo-sheet .logo-opt[data-logo="${id}"]`)?.classList.contains('on')), facts.afterSave.logo);
     // 4. 选别的再选回来：真的能「选中」
     await clickReachable(page, '.ms.logo-sheet .logo-opt[data-logo="ricoh"]', '选 GXR 标志', steps);
@@ -160,6 +166,7 @@ async function walk(run) {
     // 5. 更多选项里的标志颜色 / 大小（自定义标志才有）
     await clickReachable(page, '.panel.frame [data-act="frame-more"]', '更多', steps);
     await page.waitForSelector('.ms.frame-more-sheet', { timeout: 15_000 });
+    facts.moreLogoAfter = ((await page.locator('.ms.frame-more-sheet .logo-cur').first().textContent()) ?? '').trim();
     facts.moreHasLogoRows = await page.locator('.ms.frame-more-sheet .seg[aria-label="标志颜色"]').count();
     await clickReachable(page, '.ms.frame-more-sheet .seg[aria-label="标志颜色"] button:has-text("原色")', '原色', steps);
     await clickReachable(page, '.ms.frame-more-sheet .seg[aria-label="大小"] button:has-text("大")', '大', steps);

@@ -6,7 +6,8 @@
 - WebKit 手机（390×844）和 iPad（1032×1376，Mac UA + 5 个触摸点）：同样这些屏，文字和属性与基线逐字相同
   （`support/mobile_desktop_copy_baseline.json`，3b5b535d 上抓的，2026-11-30 ux-final-export 只改了帮助、编辑器 ⋯ 那几句后重抓；
   同一天 ux-final-editor 复审 P2 把配方状态挪到 iPad 面板顶上，编辑器那屏多了它的 aria-label 和 title，又重抓一次；
-  日期和钟点换成 #）。
+  日期和钟点换成 #；2026-12-01 computer-logo 跟进：标志表「我的标志」下面多了「标志只保存在这台…的浏览器里…再加一次」，
+  「添加标志」页脚只剩「透明背景的 PNG 效果最好。」，只这两处，又重抓一次）。
 - ux-final-export：三种设备上帮助那句、首次打开的起始页、编辑器 ⋯「这张照片」「复制配方和调整」、时间戳那行的「关」、
   套用前确认框的宽度（电脑和 iPad 最宽 460px、居中）。
 
@@ -64,6 +65,7 @@ HELP_PULL = "拔卡前，先确认照片已经{}。GXR Studio 只读存储卡，
 FIRST_RUN_COMPUTER = "先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。"
 FIRST_RUN_TOUCH = "先选一次相机配方文件（存储卡最外层的 GXRCE.DAT 和 GXRFX.BIN），以后每次只选照片。"
 CALIB_COMPUTER = "也可以用自己的校准：在 Mac 的 GXR Studio 桌面版里导出校准数据，再点下面的按钮选这个文件。"
+LOGO_NOTE = "标志只保存在{}的浏览器里，不会上传；在{}上加的标志要在这里再加一次。"
 EXPORT_LEAD_COMPUTER = "「导出」每次都按这里的设置做。做好后点「下载 JPG」，文件存到浏览器的下载文件夹。"
 
 
@@ -179,7 +181,9 @@ def test_mobile_desktop_copy_computer_has_no_phone_words(tmp_path: Path, monkeyp
     off_text = screens["offImage"]["text"]
     check("改回 GXROFF.JPG" in off_text and off_text.count("拷到存储卡最外层") == 1, "computer: off-image note, copy step said once")
     check(screens.get("offImageGo") == "下载", f"computer: off-image button says 下载 (F4): {screens.get('offImageGo')!r}")
-    check("标志只保存在这台电脑上" in screens["logo"]["text"], "computer: logo footnote")
+    # computer-logo 跟进（2026-12-01）：「我的标志」下面说清标志只在这台设备上，手机上加的要再加一次；「添加标志」页脚不再重复
+    check(LOGO_NOTE.format("这台电脑", "手机") in screens["logo"]["text"], "computer: logo device note")
+    check(screens["logo"]["text"].count("标志只保存在") == 1, "computer: logo storage said once")
     glyphs = screens["exportOptions"]["glyphs"]
     check(any(g["text"] == "导出" for g in glyphs), f"computer: export options has an 导出 button: {glyphs}")
     check(all(g["share"] is False for g in glyphs), f"computer: no share glyph on download buttons: {glyphs}")
@@ -203,5 +207,8 @@ def test_mobile_desktop_copy_phone_and_ipad_unchanged(tmp_path: Path, monkeypatc
     for label in ("phone", "ipad"):
         for name in COMPARED:
             check(got[label][name] == want[label][name], f"{label}: {name} text and attributes equal the baseline")
+        logo_text = report["runs"][label]["screens"]["logo"]["text"]
+        device, other = ("这台 iPhone", "电脑") if label == "phone" else ("这台 iPad", "手机或电脑")
+        check(LOGO_NOTE.format(device, other) in logo_text, f"{label}: logo device note")
         go = report["runs"][label]["screens"].get("offImageGo")
         check(go == "导出", f"{label}: off-image button still says 导出: {go!r}")

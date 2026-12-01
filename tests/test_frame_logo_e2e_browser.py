@@ -34,6 +34,11 @@ RUNS = [
         "export": False,
     },
 ]
+NOTE = {
+    "computer-1512x982": "标志只保存在这台电脑的浏览器里，不会上传；在手机上加的标志要在这里再加一次。",
+    "ipad-landscape": "标志只保存在这台 iPad 的浏览器里，不会上传；在手机或电脑上加的标志要在这里再加一次。",
+    "phone-portrait": "标志只保存在这台 iPhone 的浏览器里，不会上传；在电脑上加的标志要在这里再加一次。",
+}
 LAYOUT = {"computer-1512x982": "ipad-landscape", "ipad-landscape": "ipad-landscape", "phone-portrait": "phone-portrait"}
 
 
@@ -81,6 +86,10 @@ def test_custom_logo_end_to_end_on_computer_and_ipad(tmp_path: Path) -> None:
         why = json.dumps(got, ensure_ascii=False, indent=1)
         assert got["failed"] is None, f"{run['name']}: {got['failed']}\n{why}"
         assert got["layout"] == LAYOUT[run["name"]], why
+        # 「更多」里的「标志」那一行：显示当前标志，「更换或添加 ›」关掉更多选项、打开标志面板（computer-logo 跟进）
+        assert got["moreLogoBefore"] == "GXR 标志", why
+        assert got["moreClosedOnSwitch"] is True, why
+        assert got["deviceNote"] == NOTE[run["name"]], why
         # 预览有内容，去白底开关真的切换、右边预览跟着变
         assert got["keyOn"] is True and got["keyOff"] is False, why
         assert all(v > 0 for v in got["previewBefore"]), why
@@ -92,6 +101,7 @@ def test_custom_logo_end_to_end_on_computer_and_ipad(tmp_path: Path) -> None:
         assert got["count"].startswith("1"), why
         assert got["customSelected"] is True, why
         # 更多选项里有标志颜色 / 大小并且能改
+        assert got["customName"] and got["moreLogoAfter"] == got["customName"], why
         assert got["moreHasLogoRows"] == 1, why
         assert (got["afterMore"]["logo_mode"], got["afterMore"]["logo_size"]) == ("orig", "large"), why
         assert got["afterMore"]["logo"] == saved["logo"], why

@@ -1,5 +1,6 @@
 // 03f「更多」按钮打开的底部面板（「更多选项」）：
-// 成品比例、画幅（拍立得/胶片）、背景（灯台/黑色）、型号文字「GXR」、标志颜色/大小、题字（拒收中文）。
+// 成品比例、画幅（拍立得/胶片）、背景（灯台/黑色）、标志（当前标志 +「更换或添加 ›」打开标志面板）、型号文字「GXR」、
+// 标志颜色/大小（只给自定义标志）、题字（拒收中文）。
 
 import { sanitizeEnglishText } from '../lib/fonts';
 import {
@@ -17,6 +18,7 @@ import {
 } from '../lib/frame_spec';
 import { button, el } from './dom';
 import { commitFrame } from './frame_state';
+import { openLogoSheet } from './logo_sheet';
 import { logoStore } from './logo_store';
 import type { Photo } from './model';
 import { cancelHostSheets, registerSheet } from './sheet_lifecycle';
@@ -134,8 +136,33 @@ export function openFrameMoreSheet(
     body.append(row);
   }
 
-  // 自定义标志颜色 / 大小
+  // 标志：当前用的是哪个，「更换或添加 ›」关掉这张、打开标志面板（机主 2026-12-01 在「更多」里找自定义标志）
   const activeLogo = cur.logo || (cur.show_logo === false ? 'none' : 'ricoh');
+  const logoName = (): string => {
+    const id = photo.border.logo || (photo.border.show_logo === false ? 'none' : 'ricoh');
+    if (id === 'none') return '不显示';
+    if (id === 'ricoh') return 'GXR 标志';
+    return logoStore.info(id)?.name ?? 'GXR 标志';
+  };
+  let logoValue: HTMLElement | null = null;
+  if (opts.includes('logo')) {
+    const row = el('div', 'fsrow');
+    const line = el('div', 'fsline');
+    logoValue = el('span', 'logo-cur', logoName());
+    const change = button('nb', '更换或添加 ›');
+    change.dataset.act = 'frame-more-logo';
+    change.setAttribute('aria-label', '更换或添加标志');
+    change.addEventListener('click', () => {
+      if (!stillAlive()) return;
+      close();
+      openLogoSheet(host, photo, onUpdate, isAlive);
+    });
+    line.append(el('span', 'fslab', '标志'), logoValue, change);
+    row.append(line);
+    body.append(row);
+  }
+
+  // 自定义标志颜色 / 大小
   const isCustomLogo = activeLogo !== 'ricoh' && activeLogo !== 'none' && Boolean(logoStore.info(activeLogo));
   let customLogoRows: HTMLElement[] = [];
   if (opts.includes('logo') && isCustomLogo) {
@@ -278,7 +305,9 @@ export function openFrameMoreSheet(
   }
 
   const unsubLogo = logoStore.onChange(() => {
-    if (!stillAlive() || !customLogoRows.length) return;
+    if (!stillAlive()) return;
+    if (logoValue) logoValue.textContent = logoName();
+    if (!customLogoRows.length) return;
     const curLogo = photo.border.logo || (photo.border.show_logo === false ? 'none' : 'ricoh');
     if (curLogo === 'ricoh' || curLogo === 'none' || !logoStore.info(curLogo)) {
       for (const r of customLogoRows) r.remove();
