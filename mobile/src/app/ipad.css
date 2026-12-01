@@ -472,6 +472,9 @@
 .app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd:has(.knob-tools) .rname { flex: 1 0 100%; }
 .app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd .knob-tools { margin-left: -10px; }
 .app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd .help-q { margin-left: auto; }
+/* 配方参数页本身：和竖屏一样「‹ 配方」和旋钮名一行（旋钮名横着滑），下面就是那根滑块。原来旋钮名一个一行，滑块被挤到 700 多 px 以下。 */
+.app[data-layout="phone-landscape"] .panel.recipe .fine-top { flex-wrap: nowrap; }
+.app[data-layout="phone-landscape"] .panel.recipe .knob-chips { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
 /* 「两种调法」卡片：recipe_help.ts 的 place() 在非 iPad 版式把它放在「?」下面，横屏那一列只有 197 宽，会盖住下面的旋钮。
    横屏和 iPad 一样放在右边那一列左边、照片上面；place() 写的是行内 left/top，所以这里要 !important。 */
 .app[data-layout="phone-landscape"] .help-card { left: auto !important; right: calc(197px + var(--safe-right) + 8px) !important; top: 8px !important; }

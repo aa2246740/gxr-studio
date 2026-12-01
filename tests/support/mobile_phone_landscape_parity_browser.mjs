@@ -98,6 +98,11 @@ try {
     out.knobUnderHelp = await probe(page.locator('.editor .recipe-fine .krow:not([hidden]) input[type="range"]').first());
     out.qUnderHelp = await probe(page.locator('.editor [data-act="recipe-help"]').first());
     await closeHelp(page);
+    // 和竖屏一样，一进配方参数页就看得见滑块那一行，不用先往下滚。
+    out.fine.knobsBox = await page.evaluate(() => {
+      const r = document.querySelector('.editor .recipe-fine .knobs')?.getBoundingClientRect();
+      return r ? { top: Math.round(r.top), bottom: Math.round(r.bottom), inView: r.top >= 0 && r.bottom <= innerHeight } : null;
+    });
     out.fine.nameW = await page.evaluate(() => Math.round(document.querySelector('.editor .band-recipe-hd .rname')?.getBoundingClientRect().width ?? 0));
     await shot('phone-l-knobs-head');
     out.knob = await probe(page.locator('.editor .recipe-fine .krow:not([hidden]) input[type="range"]').first());
