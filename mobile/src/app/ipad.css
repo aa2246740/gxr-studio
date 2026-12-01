@@ -17,7 +17,7 @@
 /* 网格格子右上角的格式角标（DNG / JPG，grid-format-badge）和网格顶上的「全部 · DNG · JPG」筛选；所有版式都用（shell.css 已到 800 行）。
    勾选圈在左上、铅笔在右下、半格角标在左下，角标不和它们重叠；骨架格还没读完，不挂角标。 */
 .app .cell .fmt { position: absolute; top: 5px; right: 5px; pointer-events: none; }
-.app .cell.skel .fmt { display: none; }
+.app .cell.skel .fmt, .app .cell .fmt[hidden] { display: none; }
 .app .fmt-filter { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--line-subtle); }
 .app .fmt-filter[hidden] { display: none; }
 
@@ -115,6 +115,9 @@
 .app[data-layout^="ipad"] .panel.frame .strip { height: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; padding: 10px 16px 14px; overflow: visible; }
 .app[data-layout^="ipad"] .panel.frame .strip .rc { width: 100%; }
 .app[data-layout^="ipad"] .panel.frame .strip .rc .th { height: 68px; }
+/* 打开「设置」时款式卡要真的收起来：上面和手机横屏那条 display: grid 比 shell.css 的 .band .strip[hidden] 更具体，
+   不写这条卡片照旧占着面板，「标志」那排选项被挤到下面点不到（机主 2026-12-01「电脑端边框加不了 logo」）。 */
+.app[data-layout] .panel.frame .strip[hidden] { display: none; }
 .app[data-layout^="ipad"] .panel.frame .fcontrols { padding: 10px 16px; gap: 10px; }
 .app[data-layout^="ipad"] .panel.frame .fctl-row,
 .app[data-layout^="ipad"] .panel.frame .fcontrols .chips { flex-wrap: wrap; height: auto; padding: 0; gap: 6px; }
@@ -154,6 +157,8 @@
 .app[data-layout^="ipad"] .ipad-filmstrip .cell .raw { position: absolute; inset: 0; display: grid; place-items: center; font: 500 11px/1 var(--font-ui); color: var(--text-3); }
 .app[data-layout^="ipad"] .ipad-filmstrip .cell.cur { box-shadow: inset 0 0 0 2px var(--accent-text); }
 .app[data-layout^="ipad"] .ipad-filmstrip .cell.cur canvas { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+/* 胶片条格子右上角的 DNG / JPG 角标（和网格同一个 paintFormatBadge）：留在当前张 2px 高亮框里面；胶片条没有半格和铅笔角标。 */
+.app[data-layout^="ipad"] .ipad-filmstrip .cell .fmt { top: 4px; right: 4px; }
 
 /* ---------- iPad 横屏（13" 1366×1024）：照片 | 面板（392），下面两条横跨整屏 ---------- */
 .app[data-layout="ipad-landscape"] .screen.editor { display: grid; grid-template-columns: minmax(0, 1fr) 392px; grid-template-rows: 44px minmax(0, 1fr) 71px 271px; }

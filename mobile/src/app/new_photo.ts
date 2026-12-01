@@ -9,6 +9,7 @@ import { zeroGeometry } from '../lib/crop';
 import { captureTimeFromJpeg, captureTimeFromTiff } from '../lib/exif';
 import { DEFAULT_FRAME, DEFAULT_STAMP } from '../lib/frame_spec';
 import { classify } from '../lib/group';
+import { rememberedFolder } from './file_folder';
 import { clearCameraRecipe, photoName, releaseLooks, zeroKnobs, type Photo } from './model';
 
 export function newPhoto(id: string, stem: string, lastModified: number, copy?: number): Photo {
@@ -65,8 +66,10 @@ export interface Bucket {
   lastModified: number;
 }
 
-/** 文件所在的文件夹：webkitRelativePath 去掉文件名。拖进来、普通选文件时是空的。 */
+/** 文件所在的文件夹：走目录句柄时记下的那个，否则 webkitRelativePath 去掉文件名。拖进来、普通选文件时是空的。 */
 export function folderOf(file: File): string {
+  const remembered = rememberedFolder(file);
+  if (remembered !== undefined) return remembered;
   const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath ?? '';
   const cut = path.lastIndexOf('/');
   return cut > 0 ? path.slice(0, cut) : '';

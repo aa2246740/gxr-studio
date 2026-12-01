@@ -4,7 +4,9 @@
 // 不带文件的拖动（文字、链接、页面自己的滑块）一概不管。
 // 「选文件夹」（2026-11-28，只在电脑上）：<input webkitdirectory> 选出来的文件按拖文件夹的规矩筛一遍（点开头跳过、层数和文件数上限），
 // 再走同一个 take(files)。File 对象原样传下去，webkitRelativePath 留着。
+// 有 showDirectoryPicker 的浏览器（Chromium，2026-12-01）先走目录句柄（file_folder.ts）：问的是「查看」，不是误导的「上传」。
 
+import { walkFolder, type FolderHandle } from './file_folder';
 import { showToast } from './toast';
 
 /** 拖进文件夹时最多往下走几层、最多收几个文件。到了上限就停下，提示一句。 */
@@ -109,17 +111,35 @@ export function folderFiles<T extends PickedFile>(picked: readonly T[], maxDepth
 }
 
 export const FOLDER_PICK_LABEL = '选文件夹';
+/** 走 <input webkitdirectory> 时 Chromium 会问「将 N 个文件上传到此网站？」，这句先说清楚。只在这条路上显示。 */
 export const FOLDER_PICK_NOTE = '浏览器可能会问是否“上传”，其实文件只在这台电脑上读取，不会传出去。';
+/** 走 showDirectoryPicker 时浏览器问的是能否查看这个文件夹。 */
+export const FOLDER_VIEW_NOTE = '浏览器会问能否查看这个文件夹；照片只在这台电脑上读取，不会上传。';
+export const FOLDER_DENIED_NOTE = '浏览器没有允许查看这个文件夹';
+
+type DirectoryPicker = (options: { mode: 'read' }) => Promise<FolderHandle>;
 
 let folderShell: HTMLElement | null = null;
 let folderTake: ((files: File[]) => void) | null = null;
 let folderInput: HTMLInputElement | null = null;
+/** 目录选择窗口报过 SecurityError（比如嵌在别的网站里）：这一页以后都走 <input webkitdirectory>。 */
+let pickerBroken = false;
+let pickerOpen = false;
 
-/** 「选文件夹」按钮调这个：第一次用时才建选择框（手机和 iPad 上不会有），在这次点击里同步打开。 */
-export function pickFolder(): void {
-  const shell = folderShell;
-  const take = folderTake;
-  if (!shell || !take) return;
+function directoryPicker(): DirectoryPicker | null {
+  if (pickerBroken || typeof window === 'undefined') return null;
+  const picker = (window as Window & { showDirectoryPicker?: unknown }).showDirectoryPicker;
+  return typeof picker === 'function' ? (picker.bind(window) as DirectoryPicker) : null;
+}
+
+/** 「选文件夹」旁边那句小字：看这次会走哪条路。 */
+export function folderPickNote(): string {
+  return directoryPicker() ? FOLDER_VIEW_NOTE : FOLDER_PICK_NOTE;
+}
+
+const takesOn = (shell: HTMLElement) => shell.dataset.screen === 'start' || shell.dataset.screen === 'grid';
+
+function openFolderInput(shell: HTMLElement, take: (files: File[]) => void): void {
   if (!folderInput) {
     const input = document.createElement('input');
     input.type = 'file';
@@ -133,14 +153,66 @@ export function pickFolder(): void {
       const picked = input.files ? Array.from(input.files) : [];
       input.value = '';
       const { files, capped } = folderFiles(picked);
-      const screen = shell.dataset.screen;
-      if (files.length && (screen === 'start' || screen === 'grid')) take(files);
+      if (files.length && takesOn(shell)) take(files);
       if (capped) showToast(shell, DROP_CAP_NOTE, 5000);
     });
     shell.append(input);
     folderInput = input;
   }
   folderInput.click();
+}
+
+function errorName(err: unknown): string {
+  return err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : '';
+}
+
+/** 目录句柄这条路：取消不说话；不允许查看说一句；SecurityError 以后改走选择框（这次也试着打开它）。 */
+async function pickWithHandle(picker: DirectoryPicker, shell: HTMLElement, take: (files: File[]) => void): Promise<void> {
+  let root: FolderHandle;
+  try {
+    root = await picker({ mode: 'read' });
+  } catch (err) {
+    const name = errorName(err);
+    if (name === 'AbortError') return;
+    if (name === 'SecurityError' || name === 'TypeError') {
+      pickerBroken = true;
+      // 开始页那句小字不会自己重画（只跟配方本变化）：这里马上换成「上传」那句，和接下来浏览器弹的对上（review r1 P2）。
+      for (const note of shell.querySelectorAll<HTMLElement>('[data-state="folder-note"]')) note.textContent = FOLDER_PICK_NOTE;
+      openFolderInput(shell, take);
+      return;
+    }
+    showToast(shell, FOLDER_DENIED_NOTE);
+    return;
+  }
+  const clearedFrom = shell.dataset.screen === 'grid';
+  const { files, capped } = await walkFolder(root, DROP_MAX_DEPTH, DROP_MAX_FILES);
+  // 展开期间换了一页（重新绑过）、点开了照片，或在网格上清空了照片：这次作废。同拖进来的文件夹。
+  if (folderShell !== shell || folderTake !== take) return;
+  const cleared = clearedFrom && shell.dataset.screen === 'start';
+  if (files.length && takesOn(shell) && !cleared) take(files);
+  if (capped) showToast(shell, DROP_CAP_NOTE, 5000);
+}
+
+/**
+ * 「选文件夹」按钮调这个，在这次点击里同步打开。有 showDirectoryPicker 走目录句柄；没有（Safari、Firefox）或报过 SecurityError
+ * 时第一次用才建 <input webkitdirectory>（手机和 iPad 上不会有）。
+ */
+export function pickFolder(): void {
+  const shell = folderShell;
+  const take = folderTake;
+  if (!shell || !take) return;
+  const picker = directoryPicker();
+  if (!picker) {
+    openFolderInput(shell, take);
+    return;
+  }
+  if (pickerOpen) return; // 窗口已经开着（连点两下）
+  pickerOpen = true;
+  pickWithHandle(picker, shell, take)
+    .catch(() => showToast(shell, FOLDER_DENIED_NOTE))
+    .finally(() => {
+      pickerOpen = false;
+    });
 }
 
 function hasFiles(event: DragEvent): boolean {
@@ -171,6 +243,7 @@ export function bindFileDrop(shell: HTMLElement, take: (files: File[]) => void):
   folderShell = shell;
   folderTake = take;
   folderInput = null;
+  pickerBroken = false;
   const overlay = document.createElement('div');
   overlay.className = 'filedrop';
   overlay.setAttribute('aria-hidden', 'true');

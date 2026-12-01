@@ -30,6 +30,23 @@ export function rovingTabs(cells: ReadonlyMap<string, HTMLButtonElement>, stop: 
   for (const [id, cell] of cells) cell.tabIndex = id === at ? 0 : -1;
 }
 
+/**
+ * 右上角的格式角标（grid-format-badge）：有 DNG 写 DNG，只有 JPG 写 JPG，还在读（pending）时不挂。网格格子和编辑器胶片条（filmstrip.ts）
+ * 都用这一个，免得两处说法走样。读屏的说法在 cellAriaLabel 里，这里不念。
+ */
+export function paintFormatBadge(cell: HTMLElement, photo: Photo): void {
+  let fmt = cell.querySelector<HTMLElement>('.fmt');
+  if (!fmt) {
+    fmt = el('span', 'bdg fmt');
+    fmt.setAttribute('aria-hidden', 'true');
+    cell.append(fmt);
+  }
+  const kind = badgeKind(photo);
+  fmt.dataset.kind = kind;
+  fmt.textContent = FORMAT_BADGE[kind];
+  fmt.hidden = photo.status === 'pending';
+}
+
 export function fillCell(cell: HTMLButtonElement, photo: Photo, selected: boolean, index: number | undefined): void {
   cell.classList.toggle('skel', photo.status === 'pending');
   cell.classList.toggle('err', photo.status === 'bad');
@@ -49,16 +66,7 @@ export function fillCell(cell: HTMLButtonElement, photo: Photo, selected: boolea
       bl.append(badge);
     }
   }
-  // 右上角的格式角标（grid-format-badge）：有 DNG 写 DNG，只有 JPG 写 JPG。读屏的说法在 cellAriaLabel 里，这里不念。
-  let fmt = cell.querySelector<HTMLElement>('.fmt');
-  if (!fmt) {
-    fmt = el('span', 'bdg fmt');
-    fmt.setAttribute('aria-hidden', 'true');
-    cell.append(fmt);
-  }
-  const kind = badgeKind(photo);
-  fmt.dataset.kind = kind;
-  fmt.textContent = FORMAT_BADGE[kind];
+  paintFormatBadge(cell, photo);
   // 04e：带着编辑（配方/LUT、调整/曲线、拉直、裁剪、边框、时间戳任一组）的照片右下角有铅笔，按现在的编辑状态挂上或拿掉。
   const edited = groupsPresent(photo).length > 0;
   const mark = cell.querySelector('.edt');

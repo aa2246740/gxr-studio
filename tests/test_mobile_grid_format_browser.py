@@ -139,6 +139,19 @@ def test_mobile_grid_format_computer_keyboard_selection_and_editor(steps: dict[s
     check(pc["backFilter"] == "dng", f"back in the grid the filter is still DNG: {pc['backFilter']}")
 
 
+def test_mobile_grid_format_computer_filmstrip_badges(steps: dict[str, Any]) -> None:
+    """owner-polish-1201: the editor filmstrip carries the same top-right DNG / JPG badge as the grid tiles."""
+    strip = _flow(steps, "computer")["filmstrip"]
+    check(len(strip) == 4, f"computer filmstrip under 全部 shows all four photos: {len(strip)}")
+    check(sorted(c["want"] for c in strip) == ["DNG", "DNG", "JPG", "JPG"], "filmstrip: two DNG and two JPG-only photos")
+    check(sum(1 for c in strip if c["cur"]) == 1, f"filmstrip: one current-photo highlight: {strip}")
+    for i, cell in enumerate(strip):
+        check(cell["badge"] == cell["want"], f"filmstrip cell {i}: top-right badge reads {cell['want']}: {cell}")
+        check(cell["badges"] == 1 and cell["topRight"] is True, f"filmstrip cell {i}: one badge in the top-right corner: {cell}")
+        check(cell["insideRing"] is True, f"filmstrip cell {i}: the badge sits inside the current-photo ring: {cell}")
+        check(cell["small"] is True and cell["fontPx"] >= 10, f"filmstrip cell {i}: small but legible (>= 10 px): {cell}")
+
+
 def test_mobile_grid_format_paste_to_group_follows_the_filter(steps: dict[str, Any]) -> None:
     """Review P1: the post-copy sheet and the editor's 「套用到这一组」 only count and edit photos the filter shows."""
     paste = _flow(steps, "paste")
