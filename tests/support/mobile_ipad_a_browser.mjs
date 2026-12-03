@@ -131,6 +131,25 @@ async function openEditorPhoto(page, stem) {
   await waitSettled(page, stem);
 }
 
+/**
+ * 裁剪页（2026-12-03 起，UNIT-crop-fill-view 变体 A）：进裁剪时照片故意重新摆——框居中尽量大，离舞台留 20 px 边距给手柄，
+ * 「原始」比例时整张照片就是那个框。这里量 DOM：框在 .pv 里居中、至少一边贴着边距，照片和框重合。
+ */
+async function cropFillCheck(page, aspect) {
+  const photo = await measurePhoto(page, aspect);
+  const dom = await page.evaluate(() => {
+    const pv = document.querySelector('.editor .stage .pv')?.getBoundingClientRect();
+    const cb = document.querySelector('.editor .crop-overlay:not([hidden]) .cbox')?.getBoundingClientRect();
+    return pv && cb ? { pv: { x: pv.left, y: pv.top, w: pv.width, h: pv.height }, box: { x: cb.left, y: cb.top, w: cb.width, h: cb.height } } : null;
+  });
+  if (!photo || !dom) return { ok: false, why: 'missing' };
+  const { pv, box } = dom;
+  const touch = Math.min(Math.abs(box.w - (pv.w - 40)), Math.abs(box.h - (pv.h - 40)));
+  const centred = Math.max(Math.abs(box.x + box.w / 2 - (pv.x + pv.w / 2)), Math.abs(box.y + box.h / 2 - (pv.y + pv.h / 2)));
+  const onPhoto = Math.max(Math.abs(photo.x - box.x), Math.abs(photo.y - box.y), Math.abs(photo.w - box.w), Math.abs(photo.h - box.h));
+  return { ok: touch <= 2 && centred <= 1 && onPhoto <= 2, touch, centred, onPhoto, photo };
+}
+
 async function measurePhoto(page, aspect) {
   return page.evaluate((imgAspect) => {
     const app = document.querySelector('.app');
@@ -477,7 +496,10 @@ async function auditLayout(page, session, spec, lAspect, shotDir) {
 
   // 8. crop
   hits.crop = await checkHit(page, '.toolbar [data-tool="crop"]', `${spec.label} tool_crop`, { click: true });
-  const mCrop = await trackShift('tools', 'crop');
+  await frame(page, 3);
+  const fillCrop = await cropFillCheck(page, lAspect);
+  check(fillCrop.ok, `${spec.label}: crop box centred and filling the stage to the 20 px margin: ${JSON.stringify(fillCrop)}`);
+  const mCrop = fillCrop.photo ?? (await measurePhoto(page, lAspect));
   if (spec.ipad) {
     check(mCrop.rstripVis && mCrop.filmVis, `${spec.label}: bottom recipe strip missing in 裁剪`);
   }

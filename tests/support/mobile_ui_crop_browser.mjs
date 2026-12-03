@@ -171,11 +171,12 @@ async function dragCropBox(page) {
   );
   const afterResize = await page.evaluate((s) => window.__gxrEdits?.().find((r) => r.stem === s)?.crop, stem);
 
-  // 2) 横着拖框内部：在裁剪页应该移动框、不能切到下一张照片
+  // 2) 横着拖框内部：裁剪页（2026-12-03 起）框不动、照片跟着手指走，裁剪框在照片里往反方向挪；不能切到下一张照片。
+  //    右下角收进以后裁剪贴着照片左上角，所以往左上拖照片（裁剪往右下挪）。
   const box = await page.locator('.cbox').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + 24, box.y + box.height / 2 + 12, { steps: 6 });
+  await page.mouse.move(box.x + box.width / 2 - 24, box.y + box.height / 2 - 12, { steps: 6 });
   await page.mouse.up();
   await page.waitForFunction(
     ({ s, prev }) => {

@@ -490,11 +490,6 @@
 /* LUT 输入色彩空间是一列 flex，390 高时选项那块被挤成一条线、选项叠到下面的分段键底下：横屏按内容高，整张弹层自己滚（.ms 已经 overflow-y: auto）。 */
 .app[data-layout="phone-landscape"] .ms.lut-space-sheet > * { flex: none; }
 .app[data-layout="phone-landscape"] .ms.lut-space-sheet .lut-space-list { overflow: visible; }
-/* 裁剪：照片贴着视口上下沿（照片不动、不缩，ipad_a 的规矩）。框贴着照片上 / 下沿时，边手柄伸到外面的 8 px 本来就被裁剪层裁掉、
-   点不到，这时把它收成框里那 14 px（能点的地方一点不变），手柄整个落在视口里。框离开边沿时照旧。 */
-.app[data-layout="phone-landscape"] .cbox[data-at-top="1"] .ch.edge.t { top: 0; height: 14px; }
-.app[data-layout="phone-landscape"] .cbox[data-at-bottom="1"] .ch.edge.b { bottom: 0; height: 14px; }
-
 /* 手机横屏：右边一列只有 197 宽，导出条收紧，「第 N 张做好了 · 存进相册」最多分两行，不被省略成「第 1 …」 */
 .app[data-layout="phone-landscape"] .pdock { padding-left: 6px; padding-right: calc(6px + var(--safe-right)); gap: 4px; }
 .app[data-layout="phone-landscape"] .band .pdock { padding-right: 6px; }

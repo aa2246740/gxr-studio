@@ -113,6 +113,25 @@ def _inside(inner: Rect, outer: Rect, what: str) -> None:
     check(touches_w or touches_h, f"{what}: photo is letterboxed (fills one side of the stage) ({inner} in {outer})")
 
 
+CROP_MARGIN = 20.0
+
+
+def _inside_crop(inner: Rect, outer: Rect, what: str) -> None:
+    """裁剪页（2026-12-03 起框居中尽量大）：「原始」比例时整张照片在舞台里，一边离舞台正好留 20 px 边距给手柄。"""
+    check(
+        inner["x"] >= outer["x"] + CROP_MARGIN - TOL and inner["y"] >= outer["y"] + CROP_MARGIN - TOL,
+        f"{what}: photo inside the crop margin ({inner} in {outer})",
+    )
+    check(
+        inner["x"] + inner["w"] <= outer["x"] + outer["w"] - CROP_MARGIN + TOL
+        and inner["y"] + inner["h"] <= outer["y"] + outer["h"] - CROP_MARGIN + TOL,
+        f"{what}: photo ends inside the crop margin ({inner} in {outer})",
+    )
+    touches_w = abs(inner["w"] - (outer["w"] - 2 * CROP_MARGIN)) <= TOL
+    touches_h = abs(inner["h"] - (outer["h"] - 2 * CROP_MARGIN)) <= TOL
+    check(touches_w or touches_h, f"{what}: photo fills the stage up to the crop margin on one side ({inner} in {outer})")
+
+
 def _near(a: Rect, b: Rect, what: str) -> None:
     worst = max(abs(a[k] - b[k]) for k in ("x", "y", "w", "h"))
     check(worst <= TOL, f"{what}: rectangles differ by {worst:.1f} px ({a} vs {b})")
@@ -143,7 +162,7 @@ def test_mobile_desktop_no_gpu_photo_fit(tmp_path: Path) -> None:
             check(view["kind"] == "still", f"{engine} {size}: camera-JPG fallback shows")
             _inside(view["photo"], view["pv"], f"{engine} {size}")
             _near(view["photo"], ref[size]["view"]["photo"], f"{engine} {size} vs Metal")
-            _inside(crop["photo"], crop["pv"], f"{engine} {size} crop")
+            _inside_crop(crop["photo"], crop["pv"], f"{engine} {size} crop")
             _near(crop["cbox"], crop["photo"], f"{engine} {size} crop frame on the photo")
             _near(crop["cbox"], ref[size]["crop"]["cbox"], f"{engine} {size} crop frame vs Metal")
 
