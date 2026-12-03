@@ -90,6 +90,8 @@ export class CropStage {
   private straightenBaseRect: Rect | null = null;
   /** 拉直尺正被按着：这期间回来的提交结果不能清掉正在拉的角度和框。 */
   private straightening = false;
+  /** 拉直尺按着期间有提交结果回来过（它留下了草稿）。按着没拖就松手时，靠它判断要不要自己把草稿清掉。 */
+  private replyDuringHold = false;
   private geoSeq = 0;
   private destroyed = false;
   private exportSize: { photo: Photo; version: number; rev: number; w: number; h: number } | null = null;
@@ -138,6 +140,7 @@ export class CropStage {
     this.draftAngle = null;
     this.straightenBaseRect = null;
     this.straightening = false;
+    this.replyDuringHold = false;
     this.cropPanel?.destroy();
     this.cropPanel = null;
     this.cropTabBtn = null;
@@ -189,6 +192,7 @@ export class CropStage {
         if (this.ix.busy()) this.ix.flushWheel();
         this.ix.settleRefit();
         this.straightening = true;
+        this.replyDuringHold = false;
         this.straightenBaseRect = rectFromArray(this.liveCrop()?.rect);
         this.host.enterDrag();
       },
@@ -536,7 +540,15 @@ export class CropStage {
     const angle = this.draftAngle;
     this.straightenBaseRect = null;
     this.straightening = false;
+    const staleDraft = angle === null && this.replyDuringHold;
+    this.replyDuringHold = false;
     if (this.host.dragging()) this.host.leaveDrag();
+    // 按着没拖就松手：没有拉直要提交，按着时回来的那次结果留下的草稿也就没人清了（核心可能已经把框收过），这里换回存好的框。
+    if (staleDraft && !this.ix.busy()) {
+      this.draftRect = null;
+      this.renderOverlay();
+      void this.applyPreviewGeometry();
+    }
     if (angle !== null) void this.commitStraighten(angle);
   }
 
@@ -709,6 +721,7 @@ export class CropStage {
     reply: Awaited<ReturnType<typeof geomCropWrite>>,
   ): void {
     if (!this.isModelCurrent(photo, version, session, sentRev)) {
+      if (this.straightening) this.replyDuringHold = true;
       if (!this.destroyed && this.host.photo() === photo && !this.ix.busy() && !this.straightening) {
         this.draftRect = null;
         this.draftAngle = null;
@@ -729,6 +742,7 @@ export class CropStage {
     }
     if (this.destroyed || this.host.photo() !== photo) return;
     // 新的手势、滚轮或拉直已经开始了：它的草稿留着，等它自己提交（拉直尺按着时角度和框都不能清，否则画面跳回旧角度、松手也不提交）。
+    if (this.straightening) this.replyDuringHold = true;
     if (!this.ix.busy() && !this.straightening) this.draftRect = null;
     if (!this.straightening) this.draftAngle = null;
     this.cropPanel?.showError(null);
@@ -742,6 +756,7 @@ export class CropStage {
   private handleCommitError(photo: Photo, version: number, session: number, sentRev: number, err: unknown): void {
     if (!this.isModelCurrent(photo, version, session, sentRev)) return;
     if (this.destroyed || this.host.photo() !== photo) return;
+    if (this.straightening) this.replyDuringHold = true;
     if (!this.ix.busy() && !this.straightening) this.draftRect = null;
     if (!this.straightening) this.draftAngle = null;
     const message = err instanceof CoreError ? err.message : err instanceof Error ? err.message : '裁剪无效';
