@@ -560,7 +560,7 @@ h1, h2, p { margin: 0; }
 .between { justify-content: space-between; }
 
 /* 裁剪和拉直（03e）。 */
-.crop-overlay { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; }
+.crop-overlay { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; } .stage .pv[data-crop="1"] { overflow: hidden; } /* 裁剪页（2026-12-03）：叠加层铺满 .pv，框居中尽量大；照片画布用 CSS 变换放大平移，.pv 把放大的照片裁在自己里面。 */
 .crop-overlay[hidden] { display: none; }
 .cbox { position: absolute; outline: 1px solid rgba(255, 255, 255, 0.88); box-shadow: 0 0 0 9999px rgba(10, 10, 10, 0.62); }
 .cbox svg.guides { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke: rgba(255, 255, 255, 0.55); stroke-width: 1; }

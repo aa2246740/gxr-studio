@@ -216,6 +216,7 @@ export class Engine {
   private histBusy = false;
   private clipOverlay: ClipOverlay = { shadow: false, highlight: false };
   private displayAspect: number | null = null;
+  private presentBoost = 1;
   private version = 0;
   private lost = false;
   private readonly hdr: HdrOutput;
@@ -555,6 +556,17 @@ export class Engine {
     this.schedule();
   }
 
+  /**
+   * 画布比设备像素多画几倍（1 = 按设备像素）。裁剪页用 CSS 变换把画布放大时设这个倍数，放大后照样清楚；
+   * 不超过成片自己的像素，长边最多 4096。
+   */
+  setPresentBoost(boost: number): void {
+    const next = Number.isFinite(boost) && boost > 1 ? Math.min(boost, 8) : 1;
+    if (Math.abs(next - this.presentBoost) < 1e-3) return;
+    this.presentBoost = next;
+    this.schedule();
+  }
+
   /** 当前显示的源图键（测量和测试用）。 */
   currentKey(): string | null {
     return this.current ? this.current.key : null;
@@ -732,8 +744,15 @@ export class Engine {
   private encodePresent(enc: GPUCommandEncoder, fw: number, fh: number): void {
     const canvas = this.canvas!;
     const dpr = window.devicePixelRatio || 1;
-    const cw = Math.max(1, Math.round(canvas.clientWidth * dpr));
-    const ch = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    let k = dpr;
+    if (this.presentBoost > 1) {
+      const base = Math.max(1, canvas.clientWidth * dpr, canvas.clientHeight * dpr);
+      const cap = Math.min(4096, this.device.limits.maxTextureDimension2D || 4096);
+      const boost = Math.max(1, Math.min(this.presentBoost, Math.max(fw / Math.max(1, canvas.clientWidth * dpr), fh / Math.max(1, canvas.clientHeight * dpr)), cap / base));
+      k = dpr * boost;
+    }
+    const cw = Math.max(1, Math.round(canvas.clientWidth * k));
+    const ch = Math.max(1, Math.round(canvas.clientHeight * k));
     if (canvas.width !== cw || canvas.height !== ch) {
       canvas.width = cw;
       canvas.height = ch;

@@ -259,7 +259,7 @@ export class EditorView {
       mode: () => this.mode,
       active: () => this.activeTool === 'crop',
       sharp: () => this.sharp,
-      stillCanvas: () => this.still,
+      stillCanvas: () => this.still, gpuCanvas: () => this.gpuCanvas, fitCanvas: () => this.fitStageCanvas(true),
       placeholderEl: () => this.placeholder,
       pvEl: () => this.pv,
       caption: () => this.caption,
@@ -322,7 +322,7 @@ export class EditorView {
     this.pvObserver = observeStageBox(stage, pv, this.boxCache, () => {
       this.fitStageCanvas();
       this.engine?.redraw();
-      if (this.activeTool === 'crop') this.cropStage?.renderOverlay();
+      if (this.activeTool === 'crop') this.cropStage?.onStageResize();
       this.syncFloatHistPos();
     });
 

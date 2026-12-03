@@ -227,7 +227,8 @@ try {
   out.corners = [];
   for (let i = 0; i < (await corners.count()); i += 1) out.corners.push(await probe(corners.nth(i)));
   out.stageOnCrop = await photoBox();
-  // 上下两条边手柄：中心点打到它自己，拖一下那条边真的跟着走（框贴着照片上下沿时手柄收在框里）。
+  // 上下两条边手柄：中心点打到它自己，拖一下那条边真的跟着走。2026-12-03 起框居中尽量大、离舞台留 20 px 边距，
+  // 松手后照片和框一起回到居中最大，所以「跟着走」在松手前量，松手后再核对裁剪真的变了。
   const cboxTop = () => page.evaluate(() => {
     const r = document.querySelector('.editor .crop-overlay .cbox')?.getBoundingClientRect();
     return r ? { top: r.top, bottom: r.bottom } : null;
@@ -237,6 +238,8 @@ try {
     const loc = page.locator(`.editor .crop-overlay .ch.edge.${h}`);
     const p = await probe(loc);
     const before = await cboxTop();
+    const rectBefore = await page.evaluate(() => window.__gxrCropView?.()?.rect ?? null);
+    let after = null;
     if (p.ok) {
       const box = await loc.boundingBox();
       const x = box.x + box.width / 2;
@@ -244,12 +247,15 @@ try {
       await page.mouse.move(x, y);
       await page.mouse.down();
       await page.mouse.move(x, y + dy, { steps: 6 });
+      await frames(page, 2);
+      after = await cboxTop();
       await page.mouse.up();
-      await frames(page, 300);
+      await frames(page, 400);
     }
-    const after = await cboxTop();
+    const rectAfter = await page.evaluate(() => window.__gxrCropView?.()?.rect ?? null);
     const moved = before && after ? Math.round(h === 't' ? after.top - before.top : before.bottom - after.bottom) : 0;
-    out.edges[h] = { ...p, moved };
+    const committed = Boolean(rectBefore && rectAfter && Math.abs(rectAfter.h - rectBefore.h) > 1e-4);
+    out.edges[h] = { ...p, moved, committed };
   }
   out.stageAfterDrag = await photoBox();
   await page.locator('.editor .toolbar .tbtn[data-tool="recipe"]').click();

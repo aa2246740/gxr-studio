@@ -28,8 +28,9 @@ export type GestureMode = 'idle' | 'move' | 'resize' | 'pinch';
  * 以拖拽时固定的锚点为中心做二分收缩，保证缩放时对角/对边不漂移，同时不超出拉直后的原画面、不破坏锁定比例。
  * 锚点本身若已越界（极少见，如刚拉直完尚未重收），退回 `fitStraightened`。
  */
-function clampResized(start: Rect, raw: Rect, handle: Handle, canvas: CanvasDims, angleDeg: number): Rect {
+function clampResized(start: Rect, raw: Rect, handle: Handle, canvas: CanvasDims, angleDeg: number, lock: number | null = null): Rect {
   if (insideStraightened(raw, canvas, angleDeg)) return raw;
+  if (lock === null && insideStraightened(start, canvas, angleDeg)) return clampFree(start, raw, canvas, angleDeg);
   const anchorAt = (k: number): Rect => {
     const w = raw.w * k;
     const h = raw.h * k;
@@ -55,6 +56,41 @@ function clampResized(start: Rect, raw: Rect, handle: Handle, canvas: CanvasDims
     return anchorAt(lo);
   }
   return fitStraightened(raw, canvas, angleDeg).rect;
+}
+
+/**
+ * 自由比例拖到照片边：只停住被拖的那条（或两条）边，另一维不跟着缩（2026-12-03，裁剪页「放宽」）。
+ * 每条边各自从起点往目标位置二分，能走多远走多远；角手柄两条边都试，先走能走的那条。
+ */
+function clampFree(start: Rect, raw: Rect, canvas: CanvasDims, angleDeg: number): Rect {
+  const s = { l: start.x, t: start.y, r: start.x + start.w, b: start.y + start.h };
+  const want = { l: raw.x, t: raw.y, r: raw.x + raw.w, b: raw.y + raw.h };
+  const cur = { ...s };
+  const toRect = (e: typeof cur): Rect => ({ x: e.l, y: e.t, w: e.r - e.l, h: e.b - e.t });
+  const ok = (e: typeof cur) => insideStraightened(toRect(e), canvas, angleDeg);
+  const sides = (['l', 'r', 't', 'b'] as const).filter((k) => Math.abs(want[k] - s[k]) > 1e-12);
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (const k of sides) {
+      const from = cur[k];
+      const to = want[k];
+      const at = (t: number) => ({ ...cur, [k]: from + (to - from) * t });
+      if (ok(at(1))) {
+        cur[k] = to;
+        continue;
+      }
+      let lo = 0;
+      let hi = 1;
+      for (let i = 0; i < 32; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (ok(at(mid))) lo = mid;
+        else hi = mid;
+      }
+      cur[k] = from + (to - from) * lo;
+    }
+  }
+  const out = toRect(cur);
+  if (out.w < MIN_SIDE || out.h < MIN_SIDE) return { ...start };
+  return out;
 }
 
 export class CropGesture {
@@ -113,7 +149,7 @@ export class CropGesture {
     }
     if (this.currentMode === 'resize' && this.handle) {
       const raw = resizeRect(this.startRect, this.handle, pointer, canvas, this.lock);
-      this.rect = clampResized(this.startRect, raw, this.handle, canvas, angleDeg);
+      this.rect = clampResized(this.startRect, raw, this.handle, canvas, angleDeg, this.lock);
       return { ...this.rect };
     }
     return { ...this.rect };
