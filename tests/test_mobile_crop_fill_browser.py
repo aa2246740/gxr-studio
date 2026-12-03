@@ -162,6 +162,18 @@ def test_mobile_crop_fill_gestures_and_edges(tmp_path: Path) -> None:
         ip = g["interruptPhoto"]
         check(ip["changedPhoto"] and ip["revDelta"] == 0 and ip["sameCrop"], f"{kind}: changing photo mid-drag commits nothing: {ip}")
 
+        rr = g["raceRefitRuler"]
+        check(rr["refitAtPress"] and rr["settledAtPress"], f"{kind}: pressing the ruler mid-refit ends the refit at once: {rr}")
+        check(
+            abs(rr["angle"]) > 0.3 and rr["boxDriftPx"] <= 1 and rr["uncovered"] == 0,
+            f"{kind}: box stays put while straightening right after a refit: {rr}",
+        )
+        _fill_ok(rr["fill"], f"{kind} after straighten during refit")
+        rb = g["raceBoost"]
+        if rb["mode"] != "still":
+            check(rb["boosted"] is not None and rb["boosted"] > 1, f"{kind}: zooming in raises the GPU present boost: {rb}")
+            check(rb["afterSwap"] == 1, f"{kind}: changing photo resets the present boost: {rb}")
+
         o = g["original"]
         check(o["whole"] and o["revDelta"] == 1, f"{kind}: 原始 returns to the whole photo in one step: {o}")
         _fill_ok(o["fill"], f"{kind} after 原始")
@@ -178,6 +190,13 @@ def test_mobile_crop_fill_gestures_and_edges(tmp_path: Path) -> None:
         f"Ctrl+wheel zooms the photo, box fixed, one commit: {w}",
     )
     check(w["keyLooser"] and w["keyRevDelta"] == 1 and w["plainPans"], f"− key loosens, plain wheel pans: {w}")
+    rw = desk["raceWheelRuler"]
+    check(rw["replyAfterMove"], f"the wheel commit landed while the ruler was held still (race exercised): {rw}")
+    check(rw["wheelCommitted"] and abs(rw["held"]) > 0.3, f"wheel zoom commits and the ruler moved: {rw}")
+    check(
+        abs(rw["heldAfterReply"] - rw["held"]) < 0.05 and abs(rw["saved"] - rw["held"]) < 0.05,
+        f"a wheel commit landing while the ruler is held keeps and saves the held angle: {rw}",
+    )
     check(report["gestures"]["phone"]["zoom"]["minScaleDuringRubber"] is not None, "pinch rubber band recorded")
 
     still = report["gestures"]["still"]

@@ -130,6 +130,8 @@ export class CropInteraction {
 
   destroy(): void {
     this.cancel(false);
+    // 换照片会重建编辑器、销毁裁剪页，但显卡引擎留着：放大倍数和画布变换要在这里还原，不能等下次进裁剪。
+    this.clearMedia();
     this.destroyed = true;
     if (this.keyHandler) document.removeEventListener('keydown', this.keyHandler);
     this.keyHandler = null;
@@ -225,6 +227,13 @@ export class CropInteraction {
         return;
       }
     }
+    this.host.render();
+  }
+
+  /** 回弹动画直接到终点（拉直开始时调：动画是按拉直前的框算的，接着播会让框偏开）。 */
+  settleRefit(): void {
+    if (!this.anim) return;
+    this.endRefit();
     this.host.render();
   }
 

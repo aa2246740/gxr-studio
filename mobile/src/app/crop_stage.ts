@@ -88,6 +88,8 @@ export class CropStage {
   private draftRect: Rect | null = null;
   private draftAngle: number | null = null;
   private straightenBaseRect: Rect | null = null;
+  /** 拉直尺正被按着：这期间回来的提交结果不能清掉正在拉的角度和框。 */
+  private straightening = false;
   private geoSeq = 0;
   private destroyed = false;
   private exportSize: { photo: Photo; version: number; rev: number; w: number; h: number } | null = null;
@@ -125,6 +127,7 @@ export class CropStage {
       setBoost: (k) => {
         const engine = this.engine as (Engine & { setPresentBoost?: (k: number) => void }) | null;
         if (typeof engine?.setPresentBoost === 'function') engine.setPresentBoost(k);
+        if (import.meta.env?.DEV) (window as unknown as { __gxrPresentBoost?: number }).__gxrPresentBoost = k;
       },
     });
   }
@@ -134,6 +137,7 @@ export class CropStage {
     this.draftRect = null;
     this.draftAngle = null;
     this.straightenBaseRect = null;
+    this.straightening = false;
     this.cropPanel?.destroy();
     this.cropPanel = null;
     this.cropTabBtn = null;
@@ -183,6 +187,8 @@ export class CropStage {
       beginStraighten: () => {
         if (this.destroyed) return;
         if (this.ix.busy()) this.ix.flushWheel();
+        this.ix.settleRefit();
+        this.straightening = true;
         this.straightenBaseRect = rectFromArray(this.liveCrop()?.rect);
         this.host.enterDrag();
       },
@@ -247,7 +253,7 @@ export class CropStage {
   }
 
   /** 测试和调试用：裁剪页现在的视图、框和照片（CSS 像素，相对 .pv）。 */
-  viewFacts(): { view: View; box: Box; rect: Rect; angle: number; canvas: CanvasDims; pv: Size; covered: boolean; overshootCss: number; refit: boolean; gesture: string } | null {
+  viewFacts(): { view: View; box: Box; rect: Rect; angle: number; canvas: CanvasDims; pv: Size; covered: boolean; overshootCss: number; refit: boolean; gesture: string; mode: string } | null {
     const photo = this.host.photo();
     const view = this.ix.current();
     if (!photo || !view || !this.host.active()) return null;
@@ -268,6 +274,7 @@ export class CropStage {
       overshootCss,
       refit: this.ix.refitting(),
       gesture: this.ix.kind(),
+      mode: this.host.mode(),
     };
   }
 
@@ -528,6 +535,7 @@ export class CropStage {
     if (this.destroyed) return;
     const angle = this.draftAngle;
     this.straightenBaseRect = null;
+    this.straightening = false;
     if (this.host.dragging()) this.host.leaveDrag();
     if (angle !== null) void this.commitStraighten(angle);
   }
@@ -537,6 +545,7 @@ export class CropStage {
     this.draftAngle = null;
     this.draftRect = null;
     this.straightenBaseRect = null;
+    this.straightening = false;
     if (this.host.dragging()) this.host.leaveDrag();
     this.cropPanel?.syncAngleOnly();
     this.renderOverlay();
@@ -557,6 +566,9 @@ export class CropStage {
     const session = this.api.session();
     const run = this.commitChain.then(async () => {
       if (!this.isModelCurrent(photo, version, session)) return;
+      // 只在开发构建：浏览器测试用它把提交结果拖后，才抢得到「结果在拉直尺按着时回来」这种时序。
+      const delay = import.meta.env?.DEV ? ((window as unknown as { __gxrCropCommitDelayMs?: number }).__gxrCropCommitDelayMs ?? 0) : 0;
+      if (delay > 0) await new Promise((resolve) => window.setTimeout(resolve, delay));
       await fn(version, session, photo.rev);
     });
     this.commitChain = run.catch(() => undefined);
@@ -697,7 +709,7 @@ export class CropStage {
     reply: Awaited<ReturnType<typeof geomCropWrite>>,
   ): void {
     if (!this.isModelCurrent(photo, version, session, sentRev)) {
-      if (!this.destroyed && this.host.photo() === photo && !this.ix.busy()) {
+      if (!this.destroyed && this.host.photo() === photo && !this.ix.busy() && !this.straightening) {
         this.draftRect = null;
         this.draftAngle = null;
         this.renderOverlay();
@@ -716,9 +728,9 @@ export class CropStage {
       releaseLooks(photo);
     }
     if (this.destroyed || this.host.photo() !== photo) return;
-    // 新的手势或滚轮已经开始了：它的草稿框留着，等它自己提交。
-    if (!this.ix.busy()) this.draftRect = null;
-    this.draftAngle = null;
+    // 新的手势、滚轮或拉直已经开始了：它的草稿留着，等它自己提交（拉直尺按着时角度和框都不能清，否则画面跳回旧角度、松手也不提交）。
+    if (!this.ix.busy() && !this.straightening) this.draftRect = null;
+    if (!this.straightening) this.draftAngle = null;
     this.cropPanel?.showError(null);
     this.paintTabDot();
     this.cropPanel?.sync();
@@ -730,8 +742,8 @@ export class CropStage {
   private handleCommitError(photo: Photo, version: number, session: number, sentRev: number, err: unknown): void {
     if (!this.isModelCurrent(photo, version, session, sentRev)) return;
     if (this.destroyed || this.host.photo() !== photo) return;
-    if (!this.ix.busy()) this.draftRect = null;
-    this.draftAngle = null;
+    if (!this.ix.busy() && !this.straightening) this.draftRect = null;
+    if (!this.straightening) this.draftAngle = null;
     const message = err instanceof CoreError ? err.message : err instanceof Error ? err.message : '裁剪无效';
     this.cropPanel?.showError(message);
     this.cropPanel?.sync();

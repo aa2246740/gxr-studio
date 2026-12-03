@@ -754,6 +754,106 @@ async function gestureSurface(browser, kind) {
       await enterCrop(page);
     }
 
+    // 11. 审查（PR #201）补的三处竞态。
+    if (want('races')) {
+      await selectPreset(page, '3:2', 'landscape');
+      const ruler = await page.locator('.editor .crop-panel .ruler').first().boundingBox();
+      const rc = { x: ruler.x + ruler.width / 2, y: ruler.y + ruler.height / 2 };
+      // 按下拉直尺那一刻（window 捕获阶段，早于尺子自己的处理器）回弹是不是还在播。
+      await page.evaluate(() => {
+        window.__refitAtPress = null;
+        window.addEventListener('pointerdown', () => {
+          if (window.__refitAtPress === null) window.__refitAtPress = Boolean(window.__gxrCropView?.()?.refit);
+        }, { capture: true });
+      });
+      // a) 拖角松手，回弹还在播时就按住拉直尺拖：一按下回弹直接到终点，之后框在屏幕上不动。回弹是 280 ms，抢不到就再来一次。
+      let race = null;
+      for (let attempt = 0; attempt < 3 && !race?.refitAtPress; attempt += 1) {
+        await page.locator('.editor .crop-panel .ruler').first().dblclick();
+        await page.waitForFunction((s) => Math.abs(window.__gxrEdits?.().find((r) => r.stem === s)?.geometry?.straighten ?? 99) < 0.05, stem, { timeout: 30_000 });
+        await selectPreset(page, 'original', null);
+        await selectPreset(page, '3:2', 'landscape');
+        const f0 = await facts(page);
+        const from = handleCentre(f0, 'br');
+        await drag(page, kind, from, { x: f0.boxClient.x + f0.boxClient.w * 0.55, y: f0.boxClient.y + f0.boxClient.h * 0.55 }, 6);
+        await page.evaluate(() => {
+          window.__refitAtPress = null;
+        });
+        await page.mouse.move(rc.x, rc.y);
+        await page.mouse.down();
+        await frames(page, 1);
+        const pressed = await facts(page);
+        await sampleStart(page);
+        for (let i = 1; i <= 10; i += 1) {
+          await page.mouse.move(rc.x - i * 14, rc.y);
+          await frames(page, 1);
+        }
+        const samp = await sampleStop(page);
+        await page.mouse.up();
+        await page.waitForFunction((s) => Math.abs(window.__gxrEdits?.().find((r) => r.stem === s)?.geometry?.straighten ?? 0) > 0.3, stem, { timeout: 30_000 });
+        await idle(page);
+        const drift = Math.max(0, ...samp.samples.map((x) => Math.max(...x.box.map((v, i) => Math.abs(v - [pressed.box.x, pressed.box.y, pressed.box.w, pressed.box.h][i])))));
+        race = {
+          attempt,
+          refitAtPress: await page.evaluate(() => window.__refitAtPress === true),
+          settledAtPress: !pressed.refit,
+          angle: (await editRow(page, stem)).geometry.straighten,
+          boxDriftPx: Math.round(drift * 100) / 100,
+          uncovered: samp.uncovered,
+          fill: fillOf(await facts(page)),
+        };
+      }
+      g.raceRefitRuler = race;
+      await page.locator('.editor .crop-panel .ruler').first().dblclick();
+      await page.waitForFunction((s) => Math.abs(window.__gxrEdits?.().find((r) => r.stem === s)?.geometry?.straighten ?? 99) < 0.05, stem, { timeout: 30_000 });
+      await idle(page);
+
+      // b) 电脑：Ctrl+滚轮放大，300 ms 提交前就按住拉直尺（按下会先把滚轮提交出去）拖、停住。开发构建的钩子把提交结果拖后 2.5 s，
+      //    保证结果在停住以后才回来：拉的角度不能被冲掉，松手照样提交。
+      if (!touch) {
+        await selectPreset(page, 'original', null);
+        await selectPreset(page, '3:2', 'landscape');
+        const before = await editRow(page, stem);
+        const f1 = await facts(page);
+        await page.evaluate(() => {
+          window.__gxrCropCommitDelayMs = 2500;
+        });
+        await ctrlWheel(page, f1.boxClient.x + f1.boxClient.w / 2, f1.boxClient.y + f1.boxClient.h / 2, -25, 3);
+        await page.mouse.move(rc.x, rc.y);
+        await page.mouse.down();
+        for (let i = 1; i <= 8; i += 1) {
+          await page.mouse.move(rc.x - i * 12, rc.y);
+          await frames(page, 1);
+        }
+        const atMove = await page.evaluate((s) => ({ rev: window.__gxrEdits?.().find((r) => r.stem === s)?.rev, angle: window.__gxrCropView?.()?.angle }), stem);
+        await page.waitForFunction(({ s, rev }) => (window.__gxrEdits?.().find((r) => r.stem === s)?.rev ?? rev) > rev, { s: stem, rev: before.rev }, { timeout: 30_000 });
+        await frames(page, 4);
+        const heldAfterReply = (await facts(page)).angle;
+        await page.evaluate(() => {
+          window.__gxrCropCommitDelayMs = 0;
+        });
+        await page.mouse.up();
+        await page.waitForFunction((s) => Math.abs(window.__gxrEdits?.().find((r) => r.stem === s)?.geometry?.straighten ?? 0) > 0.3, stem, { timeout: 10_000 }).catch(() => {});
+        await idle(page);
+        const after = await editRow(page, stem);
+        g.raceWheelRuler = { held: atMove.angle, heldAfterReply, saved: after.geometry.straighten, replyAfterMove: atMove.rev === before.rev, wheelCommitted: after.crop.rect[2] < before.crop.rect[2] - 0.005 };
+        await page.locator('.editor .crop-panel .ruler').first().dblclick();
+        await page.waitForFunction((s) => Math.abs(window.__gxrEdits?.().find((r) => r.stem === s)?.geometry?.straighten ?? 99) < 0.05, stem, { timeout: 30_000 });
+        await idle(page);
+      }
+
+      // c) 放大后直接换照片：显卡的放大倍数要还原成 1，不能留给下一张。
+      await zoomInBy(page, kind, 2.2);
+      const mode = (await facts(page)).mode;
+      const boosted = await page.evaluate(() => window.__gxrPresentBoost ?? null);
+      await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
+      await page.waitForFunction((s) => document.querySelector('.editor')?.dataset.photo !== s, stem, { timeout: 30_000 });
+      await frames(page, 4);
+      g.raceBoost = { mode, boosted, afterSwap: await page.evaluate(() => window.__gxrPresentBoost ?? null) };
+      await openPhoto(page, stem);
+      await enterCrop(page);
+    }
+
     // 10. 「原始」一步回到整张。
     if (want('original')) {
       await selectPreset(page, '1:1', null);
