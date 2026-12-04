@@ -2,7 +2,15 @@
 
 import { unitOfLens } from '../lib/calib';
 import { mergeMeta } from '../lib/exif';
+import {
+  PRESET_MISSING_LOGO_WARNING,
+  presetFingerprint,
+  resolvePresetForPhoto,
+  type ExportPreset,
+} from '../lib/export_presets';
 import { buildRequest, usedLogoId, type RequestPhoto } from '../lib/export_request';
+import { fontsNeeded, type FontKey } from '../lib/fonts';
+import { normalizeFrame } from '../lib/frame_spec';
 import { findFirstHalfNeighbor, normalizedHalfframeMode, type HalfframeRole } from '../lib/halfframe';
 import { isDisplaySpace } from '../lib/lut';
 import { adoptedSelectionOf, cameraRecipeErrorOf, photoWithAdopted, recipeUnitOf, shelf, shelves, type Card } from '../lib/recipes';
@@ -72,6 +80,66 @@ export interface ExportSnapshot {
   explicitChoice: boolean;
   recipeOff: boolean;
   note?: string;
+  /** 样式覆盖了边框且引用了自定义标志：等 logoStore 异步加载后若仍缺失需安全降级。 */
+  presetCustomLogo?: boolean;
+}
+
+export interface PreparedLaunch {
+  snapshots: ExportSnapshot[];
+  items: BatchItem[];
+  resolvedOptions: ExportOptions;
+  presetFp: string;
+  cubeIds: string[];
+  fontKeys: FontKey[];
+  logoIds: string[];
+  warnings: string[];
+}
+
+/**
+ * 统一装配一次批次启动：基于快照中的预设（绝不再读全局 activePreset）解析每张照片的导出层覆盖，
+ * 并严格基于套用预设后的 RequestPhoto 收集 LUT / 字体 / 自定义标志与缺失标志降级提示。
+ */
+export function prepareExportLaunch(
+  photos: readonly Photo[],
+  options: ExportOptions,
+  book: Book,
+  lutBook: LutBook | undefined,
+  build: string,
+  binding?: string,
+  onlyIds?: readonly string[],
+): PreparedLaunch {
+  const dat = book.dat;
+  const preset: ExportPreset | null = options.preset ?? null;
+  const presetFp = options.presetFp ?? presetFingerprint(preset);
+  const warnings = new Set<string>();
+  let resolvedOptions: ExportOptions = options;
+  const snapshots: ExportSnapshot[] = photos.map((photo) => {
+    const baseReq = requestPhoto(photo, lutBook, book);
+    const resolved = resolvePresetForPhoto(baseReq, preset, options, logoStore);
+    resolvedOptions = resolved.options;
+    if (resolved.warning) warnings.add(resolved.warning);
+    const presetCustomLogo = Boolean(preset && usedLogoId(resolved.photo.border) !== null);
+    return {
+      id: photo.id,
+      stem: photo.stem,
+      version: photo.version,
+      diptych: Boolean(photo.diptych),
+      dng: photo.dng,
+      jpg: photo.jpg,
+      explicitChoice: photo.choice !== null,
+      recipeOff: Boolean(photo.recipeOff),
+      reqPhoto: resolved.photo,
+      cards: cardsFor(book, photo),
+      note: cameraRecipeErrorOf(photo, dat)?.message,
+      presetCustomLogo,
+    };
+  });
+  const finalOptions: ExportOptions = { ...resolvedOptions, preset, presetFp };
+  const items = buildBatchItems(snapshots, finalOptions, build, binding, onlyIds);
+  const cubeIds = [...new Set(snapshots.map((s) => s.reqPhoto.lut).filter((id): id is string => Boolean(id)))];
+  const fontKeys = [...new Set(snapshots.flatMap((s) => fontsNeeded(s.reqPhoto.border, s.reqPhoto.stamp)))];
+  const logoIds = [...new Set(snapshots.map((s) => usedLogoId(s.reqPhoto.border)).filter((id): id is string => id !== null))];
+  return { snapshots, items, resolvedOptions: finalOptions, presetFp, cubeIds, fontKeys, logoIds, warnings: [...warnings] };
 }
 
 export interface HalfframeFirstNeighbor {
@@ -124,6 +192,7 @@ export function buildBatchItems(
 ): BatchItem[] {
   const hfMode = normalizedHalfframeMode(options.halfframe);
   const allow = onlyIds ? new Set(onlyIds) : null;
+  const presetFp = options.presetFp ?? presetFingerprint(options.preset ?? null);
   const items: BatchItem[] = [];
   for (const s of snapshots) {
     if (!s.diptych || hfMode === 'diptych') {
@@ -135,6 +204,7 @@ export function buildBatchItems(
           dng: s.dng,
           jpg: s.jpg,
           req: buildRequest(s.reqPhoto, s.cards, options, build, binding),
+          presetFp,
           ...(s.note ? { cameraRecipeNote: s.note } : {}),
         });
       }
@@ -149,6 +219,7 @@ export function buildBatchItems(
         dng: s.dng,
         jpg: s.jpg,
         req: buildRequest(s.reqPhoto, s.cards, options, build, binding),
+        presetFp,
         ...(s.note ? { cameraRecipeNote: s.note } : {}),
       });
     }
@@ -171,6 +242,7 @@ export function buildBatchItems(
         dng: null,
         jpg: s.jpg,
         req: buildRequest(halfPhoto, [], singleOpts, build, binding),
+        presetFp,
       });
     }
   }
@@ -246,8 +318,9 @@ export function applyAdoptedAndLogos(
   options: ExportOptions,
   build: string,
   binding?: string,
-): void {
+): string[] {
   const byPhoto = new Map<string, BatchItem[]>();
+  const warnings = new Set<string>();
   for (const item of items) {
     const pid = batchPhotoId(item);
     const list = byPhoto.get(pid);
@@ -259,7 +332,16 @@ export function applyAdoptedAndLogos(
     let changed = false;
     const logoId = hasLogos ? usedLogoId(snap.reqPhoto.border) : null;
     if (logoId) {
-      snap.reqPhoto.logoInfo = logoStore.info(logoId);
+      const info = logoStore.info(logoId);
+      if (info) {
+        snap.reqPhoto.logoInfo = info;
+      } else if (snap.presetCustomLogo && snap.reqPhoto.border) {
+        snap.reqPhoto.border = normalizeFrame({ ...snap.reqPhoto.border, logo: 'ricoh', show_logo: true });
+        snap.reqPhoto.logoInfo = null;
+        warnings.add(PRESET_MISSING_LOGO_WARNING);
+      } else {
+        snap.reqPhoto.logoInfo = null;
+      }
       changed = true;
     }
     const targetItems = byPhoto.get(photo.id) ?? [];
@@ -282,6 +364,7 @@ export function applyAdoptedAndLogos(
       }
     }
   });
+  return [...warnings];
 }
 
 export function buildExportThumbs(batch: ExportBatch, photoById: (id: string) => Photo | undefined): HTMLElement {

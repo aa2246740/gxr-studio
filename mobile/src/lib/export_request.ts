@@ -17,6 +17,26 @@ export const SIZE_TIERS = { original: undefined, large: 3000, medium: 2048, smal
 export const QUALITY_TIERS = { high: 95, medium: 85, low: 70 } as const;
 export type SizeTier = keyof typeof SIZE_TIERS;
 export type QualityTier = keyof typeof QUALITY_TIERS;
+/** 导出尺寸：四个档位，或出片样式指定的精确长边像素（64–30000）。 */
+export type ExportSize = SizeTier | number;
+/** 导出品质：三个档位，或出片样式指定的精确 JPEG 品质（1–100）。 */
+export type ExportQuality = QualityTier | number;
+
+export function resolveLongEdge(size: ExportSize): number | undefined {
+  if (typeof size === 'number') {
+    if (!Number.isFinite(size)) return undefined;
+    return Math.max(64, Math.min(30000, Math.round(size)));
+  }
+  return SIZE_TIERS[size];
+}
+
+export function resolveQuality(quality: ExportQuality): number {
+  if (typeof quality === 'number') {
+    if (!Number.isFinite(quality)) return QUALITY_TIERS.high;
+    return Math.max(1, Math.min(100, Math.round(quality)));
+  }
+  return QUALITY_TIERS[quality];
+}
 
 /** 和 app/model.ts 的 Knobs 同一个形状（这里不 import app 层）。 */
 export interface KnobValues {
@@ -87,8 +107,8 @@ export interface RequestPhoto {
 }
 
 export interface ExportOptions {
-  size: SizeTier;
-  quality: QualityTier;
+  size: ExportSize;
+  quality: ExportQuality;
   /** 开了 HDR：每张都带上，做不做得成由核心定（只有 JPG 的是 `no_raw`，照常导出普通版本，和桌面一样）。 */
   hdr?: boolean;
 }
@@ -294,8 +314,8 @@ export function buildRequest(photo: RequestPhoto, cards: readonly Card[], option
     base: 'auto',
     layout,
     binding: binding ?? `${BINDING_PREFIX}${build}`,
-    quality: QUALITY_TIERS[options.quality],
-    longEdge: SIZE_TIERS[options.size],
+    quality: resolveQuality(options.quality),
+    longEdge: resolveLongEdge(options.size),
     hdr: options.hdr === true,
     mtimeMs,
     tzOffsetMin: -new Date(mtimeMs).getTimezoneOffset(),

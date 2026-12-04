@@ -1,7 +1,10 @@
 // 编辑器底栏（56pt + 安全区）：四个带图标的工具键（手机：配方 · 调整 · 裁剪 · 更多；电脑和 iPad：调整 · 裁剪 · 配方参数 · 更多）+ 右侧主按钮。
 
+import { getActiveExportPreset, watchExportPreset } from '../lib/export_presets';
 import { saveAria, saveWord } from '../lib/save_mode';
 import { button, el, icon } from './dom';
+import { ExportPresetMenu } from './export_preset_ui';
+import type { Photo } from './model';
 import { KNOB_TAB, LUT_TAB } from './recipe_names';
 
 export type BarTool = 'recipe' | 'adjust' | 'crop' | 'more';
@@ -35,18 +38,35 @@ const TOOL_SPECS: ReadonlyArray<{ id: BarTool; label: string; isTab: boolean }> 
   { id: 'more', label: '更多', isTab: false },
 ];
 
+const CARET_ICON = 'M6 9l6 6 6-6';
+
 export interface EditorBarHooks {
+  shell: HTMLElement;
+  stage: HTMLElement;
+  photo(): Photo | null;
   onTool(tool: BarTool): void;
   onExport(): void;
+  onOpenOptions(): void;
 }
 
 export class EditorBar {
   private readonly root: HTMLElement;
+  private readonly stage: HTMLElement;
   private readonly buttons = new Map<BarTool, HTMLButtonElement>();
+  private readonly saveSplit: HTMLElement;
   private readonly saveBtn: HTMLButtonElement;
+  private readonly saveSub: HTMLElement;
+  private readonly presetToggle: HTMLButtonElement;
+  private readonly presetMenu: ExportPresetMenu;
+  private readonly stagePill: HTMLButtonElement;
+  private readonly stagePillText: HTMLElement;
   private readonly toolsWrap: HTMLElement;
+  private readonly offPreset: () => void;
+  private wide = false;
+  private cropActive = false;
 
   constructor(hooks: EditorBarHooks) {
+    this.stage = hooks.stage;
     this.root = el('div', 'toolbar');
     const toolsWrap = el('div', 'toolbar-tools');
     toolsWrap.setAttribute('role', 'tablist');
@@ -69,20 +89,64 @@ export class EditorBar {
       toolsWrap.append(btn);
     }
 
-    this.saveBtn = button('btn primary save-btn', saveWord());
+    this.saveSplit = el('div', 'save-split');
+    this.saveBtn = button('btn primary save-btn', '');
     this.saveBtn.dataset.act = 'export';
     this.saveBtn.setAttribute('aria-label', saveAria());
+    this.saveSub = el('span', 'ep-save-sub', '');
+    this.saveSub.dataset.role = 'export-preset-indicator';
+    this.saveSub.hidden = true;
+    this.saveBtn.append(el('span', 'ep-save-main', saveWord()), this.saveSub);
     this.saveBtn.addEventListener('click', () => hooks.onExport());
 
-    this.root.append(toolsWrap, this.saveBtn);
+    this.presetToggle = button('save-preset-toggle', '');
+    this.presetToggle.dataset.act = 'export-preset-toggle';
+    this.presetToggle.setAttribute('aria-label', '切换出片样式');
+    this.presetToggle.setAttribute('aria-haspopup', 'menu');
+    this.presetToggle.setAttribute('aria-expanded', 'false');
+    this.presetToggle.append(icon(CARET_ICON));
+    this.presetMenu = new ExportPresetMenu({
+      shell: hooks.shell,
+      trigger: this.presetToggle,
+      photo: hooks.photo,
+    });
+
+    // 手机端激活非默认预设时挂到舞台顶部的紧凑可点提示胶囊（默认态与电脑/iPad 不挂进 DOM，零重复控件）。
+    this.stagePill = button('ep-stage-pill', '');
+    this.stagePill.dataset.act = 'export-preset-pill';
+    this.stagePillText = el('span', 'ep-pill-tx', '');
+    const dot = el('span', 'ep-pill-dot');
+    dot.setAttribute('aria-hidden', 'true');
+    const caret = el('span', 'ep-pill-caret', '▾');
+    caret.setAttribute('aria-hidden', 'true');
+    this.stagePill.append(dot, this.stagePillText, caret);
+    // 阻断向 .stage 冒泡，避免 stage_zoom.ts 的 setPointerCapture / 长按看原图 / 单击收起拦截胶囊点击。
+    this.stagePill.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    this.stagePill.addEventListener('pointerup', (ev) => ev.stopPropagation());
+    this.stagePill.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      hooks.onOpenOptions();
+    });
+
+    this.saveSplit.append(this.saveBtn);
+    this.root.append(toolsWrap, this.saveSplit);
+    this.offPreset = watchExportPreset(() => this.syncPresetUi());
+    this.syncPresetUi();
   }
 
   el(): HTMLElement {
     return this.root;
   }
 
+  destroy(): void {
+    this.offPreset();
+    this.presetMenu.destroy();
+    this.stagePill.remove();
+  }
+
   /** 版式变了或下面那条换了「配方 / LUT」：排工具键的顺序，写配方那一键的名字。`data-tool="recipe"` 不变。 */
   syncLayout(wide: boolean, lut: boolean): void {
+    this.wide = wide;
     const order = wide ? WIDE_ORDER : TOOL_SPECS.map((spec) => spec.id);
     order.forEach((id, i) => {
       const btn = this.buttons.get(id);
@@ -91,6 +155,41 @@ export class EditorBar {
     const lab = this.buttons.get('recipe')?.querySelector('.tlab');
     const want = wide ? (lut ? LUT_TAB : KNOB_TAB) : '配方';
     if (lab && lab.textContent !== want) lab.textContent = want;
+    if (wide) {
+      if (this.presetToggle.parentElement !== this.saveSplit) this.saveSplit.append(this.presetToggle);
+    } else {
+      this.presetMenu.close(false);
+      this.presetToggle.remove();
+    }
+    this.syncPresetUi();
+  }
+
+  private syncPresetUi(): void {
+    const active = getActiveExportPreset();
+    this.saveSplit.dataset.presetActive = active ? '1' : '0';
+    if (active) {
+      this.saveBtn.title = `出片样式：${active.name}`;
+      if (this.wide) {
+        this.saveSub.textContent = active.name;
+        this.saveSub.hidden = false;
+        this.stagePill.remove();
+      } else if (this.cropActive) {
+        this.saveSub.textContent = '';
+        this.saveSub.hidden = true;
+        this.stagePill.remove();
+      } else {
+        this.saveSub.textContent = '';
+        this.saveSub.hidden = true;
+        this.stagePillText.textContent = `样式：${active.name}`;
+        this.stagePill.setAttribute('aria-label', `当前出片样式：${active.name}，点此切换`);
+        if (this.stagePill.parentElement !== this.stage) this.stage.append(this.stagePill);
+      }
+    } else {
+      this.saveBtn.removeAttribute('title');
+      this.saveSub.textContent = '';
+      this.saveSub.hidden = true;
+      this.stagePill.remove();
+    }
   }
 
   toolButton(id: BarTool): HTMLButtonElement | null {
@@ -100,11 +199,16 @@ export class EditorBar {
   setActive(activeBand: BandTool, collapsed: boolean): void {
     const activeBar: BarTool =
       activeBand === 'frame' || activeBand === 'stamp' || activeBand === 'more' ? 'more' : activeBand;
+    const nextCrop = activeBand === 'crop';
     this.root.dataset.collapsed = collapsed ? '1' : '0';
     for (const [id, btn] of this.buttons) {
       const on = !collapsed && id === activeBar;
       btn.classList.toggle('on', on);
       if (id !== 'more') btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    if (nextCrop !== this.cropActive) {
+      this.cropActive = nextCrop;
+      this.syncPresetUi();
     }
   }
 

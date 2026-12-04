@@ -2,7 +2,23 @@
 // 编辑器「⋯ → 导出选项」（以及 U2「更多」）标题为「导出选项」，图库多选「导出 N 张」标题为「导出 N 张」。
 
 import type { ExportCore } from '../core/export_api';
-import { buildRequest, type QualityTier, type RequestPhoto, type SizeTier } from '../lib/export_request';
+import {
+  cloneExportPreset,
+  getActiveExportPreset,
+  presetFingerprint,
+  resolvePresetForPhoto,
+  type ExportPreset,
+} from '../lib/export_presets';
+import {
+  SIZE_TIERS,
+  buildRequest,
+  resolveLongEdge,
+  resolveQuality,
+  type ExportSize,
+  type QualityTier,
+  type RequestPhoto,
+  type SizeTier,
+} from '../lib/export_request';
 import { fontsNeeded } from '../lib/fonts';
 import { formatClock, formatDay } from '../lib/group';
 import { HALFFRAME_MODES, PAIR_EXPORT_NOTE, pairExportSizeText } from '../lib/halfframe';
@@ -25,6 +41,8 @@ import { isComputer, saveWord } from '../lib/save_mode';
 import { MANY_SIZES, SIZE_FAILED, SIZE_PENDING, sizeText } from '../lib/share_plan';
 import type { Book } from './book';
 import { button, el } from './dom';
+import { mountPresetSheetSection } from './export_preset_ui';
+import type { ExportOptions } from './export_queue';
 import { EXPORT_ICON, exportIco } from './export_ready';
 import { ensureFontPack } from './font_loader';
 import { logoStore } from './logo_store';
@@ -83,8 +101,34 @@ export interface ExportOptionsHost {
   cardsFor(book: Book, photo: Photo): Card[];
   requestPhoto(photo: Photo, lutBook?: LutBook, book?: Book): RequestPhoto;
   isBatchClosed(): boolean;
-  onStart(photos: Photo[], options: { size: SizeTier; quality: QualityTier; hdr: boolean; halfframe?: ExportHalfframePref }): void;
+  onStart(photos: Photo[], options: ExportOptions): void;
   onClose(): void;
+}
+
+function dimsForExportSize(
+  sizes: Record<string, [number, number]>,
+  size: ExportSize,
+): [number, number] | undefined {
+  if (typeof size === 'string') return sizes[size] ?? sizes.original;
+  const edge = resolveLongEdge(size);
+  if (edge === undefined) return sizes.original;
+  for (const tier of ['large', 'medium', 'small'] as const) {
+    if (SIZE_TIERS[tier] === edge && sizes[tier]) return sizes[tier];
+  }
+  const orig = sizes.original;
+  if (!orig) return undefined;
+  const longSide = Math.max(orig[0], orig[1]);
+  if (longSide <= edge || longSide <= 0) return orig;
+  const scale = edge / longSide;
+  return [Math.max(1, Math.round(orig[0] * scale)), Math.max(1, Math.round(orig[1] * scale))];
+}
+
+function tierForPairText(size: ExportSize): SizeTier {
+  if (typeof size === 'string') return size;
+  if (size === SIZE_TIERS.large) return 'large';
+  if (size === SIZE_TIERS.medium) return 'medium';
+  if (size === SIZE_TIERS.small) return 'small';
+  return 'original';
 }
 
 export interface OpenedExportSheet {
@@ -123,35 +167,36 @@ export function mountExportSheet(
   const sizeLab = el('div', 'lab');
   sizeLab.append(el('b', '', '尺寸'), sizeLine);
   let sized: { sizes: Record<string, [number, number]>; ratio: [number, number] | null } | null = null;
+  let activePreset: ExportPreset | null = getActiveExportPreset();
   const paintSize = () => {
     if (n !== 1) return;
+    const effSize: ExportSize = activePreset ? activePreset.size : size;
     if (photos[0].diptych) {
-      const dip = sized ? (sized.sizes[size] ?? sized.sizes.original) : null;
-      if (dip || photos[0].frame) sizeLine.textContent = pairExportSizeText(photos[0].frame, dip, size, halfframe);
+      const dip = sized ? dimsForExportSize(sized.sizes, effSize) ?? null : null;
+      if (dip || photos[0].frame) sizeLine.textContent = pairExportSizeText(photos[0].frame, dip, tierForPairText(effSize), halfframe);
       return;
     }
-    if (sized) sizeLine.textContent = sizeText(sized.sizes[size] ?? sized.sizes.original, sized.ratio);
+    const dims = sized ? dimsForExportSize(sized.sizes, effSize) : undefined;
+    if (dims && sized) sizeLine.textContent = sizeText(dims, sized.ratio);
   };
   paintSize();
-  sizeRow.append(
-    sizeLab,
-    seg(SIZES, size, (v) => {
-      size = v;
-      saveExportSize(v);
-      paintSize();
-    }),
-  );
+  const sizeSeg = seg(SIZES, size, (v) => {
+    size = v;
+    saveExportSize(v);
+    paintSize();
+  });
+  sizeRow.append(sizeLab, sizeSeg);
 
   const qualityRow = el('div', 'frow');
   const qualityLab = el('div', 'lab');
-  qualityLab.append(el('b', '', '品质'));
-  qualityRow.append(
-    qualityLab,
-    seg(QUALITIES, quality, (v) => {
-      quality = v;
-      saveExportQuality(v);
-    }),
-  );
+  const qualityOverride = el('span', 'ep-override-tag', '');
+  qualityOverride.hidden = true;
+  qualityLab.append(el('b', '', '品质'), qualityOverride);
+  const qualitySeg = seg(QUALITIES, quality, (v) => {
+    quality = v;
+    saveExportQuality(v);
+  });
+  qualityRow.append(qualityLab, qualitySeg);
 
   let hfRow: HTMLElement | null = null;
   if (hasDiptych) {
@@ -196,20 +241,22 @@ export function mountExportSheet(
     mixBox.hidden = !hdrOn;
     hdrRow.append(mixBox);
   }
-  const frameWarn = hdrFrameLine(photos);
-  const frameBox = frameWarn ? el('div', 'bn grey hdrmix') : null;
-  if (frameBox && frameWarn) {
-    frameBox.dataset.state = 'hdr-frame';
-    const ic = el('span', 'dim');
-    ic.append(exportIco(EXPORT_ICON.alert, 'md'));
-    frameBox.append(ic, el('div', 'tx dim', frameWarn));
-    frameBox.hidden = !hdrOn;
-    hdrRow.append(frameBox);
-  }
+  const frameBox = el('div', 'bn grey hdrmix');
+  frameBox.dataset.state = 'hdr-frame';
+  const frameIc = el('span', 'dim');
+  frameIc.append(exportIco(EXPORT_ICON.alert, 'md'));
+  const frameTx = el('div', 'tx dim', '');
+  frameBox.append(frameIc, frameTx);
+  hdrRow.append(frameBox);
+
   const syncHdrWarnings = () => {
     if (mixBox) mixBox.hidden = !hdrOn;
-    if (frameBox) frameBox.hidden = !hdrOn;
+    const effPhotos = activePreset ? photos.map((p) => ({ dng: p.dng, border: activePreset?.border ?? null })) : photos;
+    const warn = hdrFrameLine(effPhotos);
+    frameTx.textContent = warn ?? '';
+    frameBox.hidden = !hdrOn || !warn;
   };
+  syncHdrWarnings();
   sw.addEventListener('change', () => {
     if (!canHdr) return;
     hdrOn = sw.checked;
@@ -234,38 +281,31 @@ export function mountExportSheet(
     form.append(guide);
   }
 
-  const go = button('btn primary lg block go', '');
-  go.append(exportIco(isComputer() ? EXPORT_ICON.download : EXPORT_ICON.export, 'md'), document.createTextNode(saveWord()));
-  go.addEventListener('click', () => {
-    host.onClose();
-    opts.onStart?.();
-    host.onStart(photos, { size, quality, hdr: hdrOn, halfframe: hasDiptych ? halfframe : 'diptych' });
-  });
-  const foot = el('p', 'foot', isComputer() ? FOOT_COMPUTER : '「存到相册」每次都按这里的设置做。做好后点「存进相册」，在系统面板里点「存储图像」。');
-  if (isIpadPopover) {
-    sheet.append(el('i', 'arrow up'), head, el('p', 'lead', isComputer() ? FOOT_COMPUTER : `「${saveWord()}」每次都按这里的设置做。`), form, go);
-  } else {
-    sheet.append(el('div', 'grab'), head, el('p', 'lead', timeRange(photos)), form, go, foot);
-  }
-  host.shell.append(scrim, sheet);
-  // 换照片、退出编辑器或清空时（cancelHostSheets）一并关掉：选项面板永远只对着当前这张。
-  const unregister = registerSheet(host.shell, () => host.onClose());
-
-  if (n === 1) {
+  let sizeReqGen = 0;
+  const refreshSizes = () => {
+    if (n !== 1) return;
+    const gen = ++sizeReqGen;
     const photo = photos[0];
+    const snapPreset = cloneExportPreset(activePreset);
+    sized = null;
+    sizeLine.textContent = SIZE_PENDING;
     void (async () => {
-      const fontKeys = fontsNeeded(photo.border, photo.stamp);
-      const [, fonts] = await Promise.all([
-        logoStore.ensureLoaded(),
-        fontKeys.length ? ensureFontPack(fontKeys) : Promise.resolve({ fontIndex: '', fontPack: null }),
-        ensureCameraRecipe(photo, host.book(), { checkMissingDat: true }),
-      ]);
-      if (!active || !sheet.isConnected) return;
       const lutBook = host.lutBook?.();
       const book = host.book();
-      const reqPhoto = host.requestPhoto(photo, lutBook, book);
-      const req = buildRequest(reqPhoto, host.cardsFor(book, photo), { size: 'original', quality: 'high' }, __GXR_BUILD__);
-      const isLogLut = Boolean(reqPhoto.lutInputSpace && !isDisplaySpace(reqPhoto.lutInputSpace));
+      await logoStore.ensureLoaded();
+      if (!active || !sheet.isConnected || gen !== sizeReqGen) return;
+      const baseReq = host.requestPhoto(photo, lutBook, book);
+      const resolved = resolvePresetForPhoto(baseReq, snapPreset, { size: 'original', quality: 'high' }, logoStore);
+      const fontKeys = fontsNeeded(resolved.photo.border, resolved.photo.stamp);
+      const [fonts] = await Promise.all([
+        fontKeys.length ? ensureFontPack(fontKeys) : Promise.resolve({ fontIndex: '', fontPack: null }),
+        ensureCameraRecipe(photo, book, { checkMissingDat: true }),
+      ]);
+      if (!active || !sheet.isConnected || gen !== sizeReqGen) return;
+      const freshBase = host.requestPhoto(photo, lutBook, book);
+      const fresh = resolvePresetForPhoto(freshBase, snapPreset, { size: 'original', quality: 'high' }, logoStore);
+      const req = buildRequest(fresh.photo, host.cardsFor(book, photo), { size: 'original', quality: 'high' }, __GXR_BUILD__);
+      const isLogLut = Boolean(fresh.photo.lutInputSpace && !isDisplaySpace(fresh.photo.lutInputSpace));
       const isLocalRecipe = (req.side.recipe as { kind?: unknown } | undefined)?.kind === 'local';
       const useJpg = photo.jpg !== null && !isLogLut && (!req.side.recipe || photo.dng === null || (!isLocalRecipe && !book.pack));
       const reply = await host.core.sizes({
@@ -281,7 +321,7 @@ export function mountExportSheet(
         fontPack: fonts.fontPack,
       });
       if (host.isBatchClosed()) host.core.release();
-      if (!active || !sheet.isConnected) return;
+      if (!active || !sheet.isConnected || gen !== sizeReqGen) return;
       if (!reply.ok || !reply.json) {
         sizeLine.textContent = SIZE_FAILED;
         return;
@@ -289,10 +329,102 @@ export function mountExportSheet(
       sized = JSON.parse(reply.json) as typeof sized;
       paintSize();
     })().catch(() => {
-      if (active && sheet.isConnected) sizeLine.textContent = SIZE_FAILED;
+      if (active && sheet.isConnected && gen === sizeReqGen) sizeLine.textContent = SIZE_FAILED;
     });
+  };
+
+  const matchSizeTier = (s: ExportSize): SizeTier | null => {
+    if (s === 'original') return 'original';
+    const edge = resolveLongEdge(s);
+    if (edge === SIZE_TIERS.large) return 'large';
+    if (edge === SIZE_TIERS.medium) return 'medium';
+    if (edge === SIZE_TIERS.small) return 'small';
+    return null;
+  };
+  const matchQualityTier = (q: ExportPreset['quality']): QualityTier | null => {
+    if (q === 'high' || q === 'medium' || q === 'low') return q;
+    const n = resolveQuality(q);
+    if (n === 92) return 'high';
+    if (n === 85) return 'medium';
+    if (n === 75) return 'low';
+    return null;
+  };
+
+  const syncPresetControls = () => {
+    const locked = activePreset !== null;
+    const shownSize = activePreset ? matchSizeTier(activePreset.size) : size;
+    const shownQuality = activePreset ? matchQualityTier(activePreset.quality) : quality;
+    sizeRow.dataset.presetLocked = locked ? '1' : '0';
+    qualityRow.dataset.presetLocked = locked ? '1' : '0';
+    for (const btn of sizeSeg.querySelectorAll<HTMLButtonElement>('button')) {
+      btn.disabled = locked;
+      btn.classList.toggle('on', shownSize !== null && btn.dataset.value === shownSize);
+    }
+    for (const btn of qualitySeg.querySelectorAll<HTMLButtonElement>('button')) {
+      btn.disabled = locked;
+      btn.classList.toggle('on', shownQuality !== null && btn.dataset.value === shownQuality);
+    }
+    if (activePreset) {
+      qualityOverride.textContent = `样式定：品质 ${resolveQuality(activePreset.quality)}`;
+      qualityOverride.hidden = false;
+    } else {
+      qualityOverride.textContent = '';
+      qualityOverride.hidden = true;
+    }
+    syncHdrWarnings();
+  };
+
+  const presetSec = mountPresetSheetSection({
+    shell: host.shell,
+    photos,
+    currentSize: () => size,
+    currentQuality: () => quality,
+    onChange: (next) => {
+      activePreset = next;
+      syncPresetControls();
+      refreshSizes();
+    },
+  });
+  syncPresetControls();
+
+  const go = button('btn primary lg block go', '');
+  go.append(exportIco(isComputer() ? EXPORT_ICON.download : EXPORT_ICON.export, 'md'), document.createTextNode(saveWord()));
+  go.addEventListener('click', () => {
+    const snapPreset = cloneExportPreset(getActiveExportPreset());
+    const presetFp = presetFingerprint(snapPreset);
+    host.onClose();
+    opts.onStart?.();
+    host.onStart(photos, {
+      size: snapPreset ? snapPreset.size : size,
+      quality: snapPreset ? snapPreset.quality : quality,
+      hdr: hdrOn,
+      halfframe: hasDiptych ? halfframe : 'diptych',
+      preset: snapPreset,
+      presetFp,
+    });
+  });
+  const foot = el('p', 'foot', isComputer() ? FOOT_COMPUTER : '「存到相册」每次都按这里的设置做。做好后点「存进相册」，在系统面板里点「存储图像」。');
+  if (isIpadPopover) {
+    sheet.append(el('i', 'arrow up'), head, el('p', 'lead', isComputer() ? FOOT_COMPUTER : `「${saveWord()}」每次都按这里的设置做。`), presetSec.el, form, go);
   } else {
-    const warmFonts = [...new Set(photos.flatMap((p) => fontsNeeded(p.border, p.stamp)))];
+    sheet.append(el('div', 'grab'), head, el('p', 'lead', timeRange(photos)), presetSec.el, form, go, foot);
+  }
+  host.shell.append(scrim, sheet);
+  // 换照片、退出编辑器或清空时（cancelHostSheets）一并关掉：选项面板永远只对着当前这张。
+  const unregister = registerSheet(host.shell, () => host.onClose());
+
+  if (n === 1) {
+    refreshSizes();
+  } else {
+    const warmFonts = [
+      ...new Set(
+        photos.flatMap((p) => {
+          const b = activePreset ? activePreset.border : p.border;
+          const s = activePreset ? { ...p.stamp, enabled: activePreset.stamp.enabled, font: activePreset.stamp.font } : p.stamp;
+          return fontsNeeded(b, s);
+        }),
+      ),
+    ];
     void logoStore.ensureLoaded();
     void ensureCameraRecipes(photos, host.book(), { checkMissingDat: true });
     if (warmFonts.length) void ensureFontPack(warmFonts).catch(() => undefined);
@@ -304,6 +436,7 @@ export function mountExportSheet(
       active = false;
       unregister();
       offHdr();
+      presetSec.destroy();
     },
   };
 }
