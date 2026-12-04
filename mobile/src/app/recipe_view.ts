@@ -3,11 +3,11 @@
 
 import type { Engine } from '../../../frontend/src/index';
 import { NEUTRAL_BAKE_KEY } from '../lib/neutral';
-import { cardTag, DEFAULT_CARD, effective, KNOB_NAMES, namesOnly, shelf } from '../lib/recipes';
+import { cardTag, DEFAULT_CARD, effective, namesOnly, shelf } from '../lib/recipes';
 import type { Card, Control, Shelf } from '../lib/recipes';
 import { recipeSwitch } from '../lib/recipe_memory';
 import { isCatalogMismatch, openMismatchDatSheet, showMismatchHint } from './camfiles_ui';
-import { button, el, icon } from './dom';
+import { button, el } from './dom';
 import { exportPaused } from './export_pause';
 import { CardBakeController, lookCache, renderCardThumb } from './looks';
 import { ensureCameraRecipe, needsCameraRecipe, onCameraRecipe, type AppApi, type Photo } from './model';
@@ -28,13 +28,13 @@ import {
   type AskSheetHandle,
 } from './recipe_band';
 import { autoShowHelpOnce, helpButton, mountPanelHelp, mountPanelStatus } from './recipe_help';
-import { KNOB_PILL, KNOB_TAB, RESTORE } from './recipe_names';
+import { KNOB_PILL, KNOB_TAB } from './recipe_names';
 import { baselineOf, differs, knobTools, markApplyingRows, openRecipeSheet, restoreLevels } from './recipe_sheet';
-import { activeCardOf, ADJUST, bitmapId, centerStripCard, GEOMETRY, levelsOfCard, orderedControls, sceneOf, shotOf, type Scene, type StageHooks } from './recipe_view_parts';
+import { activeCardOf, ADJUST, buildPhoneFineTopRow, centerStripCard, GEOMETRY, levelsOfCard, orderedControls, paintRecipeSlots, sceneOf, shotOf, stripStateOf, syncCardMark, type Scene, type StageHooks } from './recipe_view_parts';
+import { RecipeWallHost, type WallHostMount } from './recipe_wall_entry';
 
 export type { StageHooks };
 
-const CHECK = 'M5 12.5l4.5 4.5L19 7.5';
 const MINE_EMPTY = '相机配方文件里没有自定义配方。';
 const NEUTRAL_LABEL = '中性转换';
 const PREDICTED_LABEL = '配方预览';
@@ -72,6 +72,7 @@ export class RecipeView {
   private shown = '';
   private wanted = '';
   private readonly bakeCtrl = new CardBakeController<Card>();
+  private readonly wallHost: RecipeWallHost;
   private asked = false;
   private askHandle: AskSheetHandle | null = null;
   private readonly api: AppApi;
@@ -86,6 +87,22 @@ export class RecipeView {
     this.engine = engine;
     this.photo = photo;
     this.hooks = hooks;
+    this.wallHost = new RecipeWallHost({
+      shell: () => this.shellEl(), api: this.api, engine: this.engine, photo: this.photo,
+      rawKey: () => this.rawKey, scene: () => this.scene(),
+      levelsOf: (card, scene) => this.levelsOf(card, scene), activeCard: (scene) => this.activeCard(scene),
+      geometry: () => this.hooks.geometry(), isDragging: () => this.hooks.dragging(),
+      bakeCtrl: this.bakeCtrl, currentShelf: () => this.which,
+      ipadMode: () => this.ipadMode, fineTune: () => this.fineTune, phoneHead: this.head,
+      onPick: (card, pickedShelf) => this.pickFromWall(card, pickedShelf),
+      onClosed: (reason) => {
+        if (!this.panel.isConnected) return;
+        this.bakeCtrl.observe(this.slots.map((s) => s.node), this.strip);
+        this.bakeCtrl.attachInput(this.panel.closest('.screen.editor') ?? this.panel, this.strip);
+        this.paintThumbs();
+        if (reason === 'dismiss') void this.renderCards(this.scene(), this.token);
+      },
+    });
     this.strip.dataset.recipes = '1';
     this.panel.dataset.panel = 'recipe';
     this.filterPin.hidden = true;
@@ -146,8 +163,13 @@ export class RecipeView {
     if (lutBtn) lutBtn.classList.toggle('dot', Boolean(this.hooks.lutActive?.()));
   }
 
+  syncWallMount(mount: WallHostMount | null, sub: 'recipe' | 'lut'): void {
+    this.wallHost.syncMount(mount, sub);
+  }
+
   destroy(): void {
     this.token += 1;
+    this.wallHost.destroy();
     this.bakeCtrl.destroy();
     if (this.scrollRaf) {
       cancelAnimationFrame(this.scrollRaf);
@@ -223,7 +245,8 @@ export class RecipeView {
     this.syncAsk();
     if (isCatalogMismatch(scene.camError, this.photo.choice)) showMismatchHint(this.panel, this.api.book().dat, Boolean(this.photo.jpg));
     this.applyLook(scene);
-    void this.renderCards(scene, token);
+    if (this.wallHost.isOpen()) this.wallHost.refresh();
+    else void this.renderCards(scene, token);
   }
 
   private handleStatusAction(scene: Scene, action: 'jpg-info' | 'ask-dat' | 'status-sheet'): void {
@@ -286,15 +309,8 @@ export class RecipeView {
 
   private buildStrip(scene: Scene): void {
     const cards = this.cardsOf(scene);
-    const locked = scene.raw && !scene.dat;
     const picked = this.activeCard(scene);
-    this.strip.dataset.state = !scene.raw
-      ? 'jpg-only'
-      : locked
-        ? 'no-recipe-file'
-        : scene.state.state === 'ready'
-          ? 'calibrated'
-          : 'uncalibrated';
+    this.strip.dataset.state = stripStateOf(scene);
     const isEmpty = Boolean(scene.list && this.which === 'mine' && !cards.length);
     if (isEmpty) {
       this.bakeCtrl.clearObserver();
@@ -373,71 +389,44 @@ export class RecipeView {
   }
 
   private syncMark(node: HTMLElement, thumb: HTMLElement, on: boolean): void {
-    node.classList.toggle('on', on);
-    const existing = thumb.querySelector('.ckk');
-    if (on && !existing) {
-      const tick = el('span', 'ckk');
-      tick.append(icon(CHECK));
-      thumb.append(tick);
-    } else if (!on && existing) {
-      existing.remove();
-    }
+    syncCardMark(node, thumb, on);
   }
 
   private paintThumbs(): void {
+    paintRecipeSlots(
+      this.slots,
+      this.scene(),
+      this.photo,
+      this.api.book(),
+      this.hooks.mode(),
+      this.neutralBitmap,
+      NEUTRAL_LABEL,
+      PREDICTED_LABEL,
+    );
+  }
+
+  private pickFromWall(card: Card, pickedShelf: Shelf): void {
     const scene = this.scene();
-    const cropped = this.photo.crop !== null || this.photo.geometry.straighten !== 0;
-    for (const slot of this.slots) {
-      const { card, thumb, sub } = slot;
-      let bitmap: ImageBitmap | null = null;
-      let text = '';
-      let source = '';
-      if (!scene.raw) {
-        bitmap = this.photo.bitmap;
-        source = '相机 JPG';
-      } else if (!scene.gpu) {
-        bitmap = this.photo.bitmap;
-        source = text = this.photo.jpg ? '相机 JPG' : this.photo.bitmap ? '内嵌预览' : '只有 RAW';
-      } else if (!scene.dat) {
-        const useJpg = this.hooks.mode() === 'jpg' && this.photo.bitmap !== null;
-        bitmap = useJpg ? this.photo.bitmap : this.photo.neutral?.bitmap === this.neutralBitmap ? this.neutralBitmap : null;
-        source = useJpg ? '相机 JPG' : NEUTRAL_LABEL;
-      } else if (scene.state.state !== 'ready') {
-        bitmap = this.photo.neutral?.bitmap === this.neutralBitmap ? this.neutralBitmap : null;
-        source = text = NEUTRAL_LABEL;
-      } else {
-        const key = this.api.book().bakeKey(card, scene.unit, scene.iso, this.levelsOf(card, scene));
-        const look = key ? lookCache.get(this.photo, key) : null;
-        if (look) {
-          bitmap = look;
-          source = PREDICTED_LABEL;
-        }
-        text = card.desc ?? '';
-      }
-      sub.textContent = text;
-      thumb.dataset.cropped = cropped && scene.raw && scene.gpu ? '1' : '0';
-      const want = bitmap ? `${source}:${bitmapId(bitmap)}` : '';
-      if (thumb.dataset.drawn === want) continue;
-      thumb.querySelector('canvas')?.remove();
-      thumb.dataset.drawn = want;
-      thumb.dataset.source = bitmap ? source : '';
-      if (!bitmap) continue;
-      const mini = document.createElement('canvas');
-      mini.width = bitmap.width;
-      mini.height = bitmap.height;
-      mini.getContext('2d')?.drawImage(bitmap, 0, 0);
-      thumb.prepend(mini);
+    if (scene.list && !this.cardsOf(scene).some((item) => item.id === card.id)) {
+      this.which = shelf(scene.list, pickedShelf).some((item) => item.id === card.id) ? pickedShelf : 'all';
+      this.buildStrip(scene);
     }
+    this.pick(card, false);
+    this.lastScrolledCardId = null;
+    this.scheduleScrollActive(card.id);
+    void this.renderCards(this.scene(), this.token);
   }
 
   private buildHead(scene: Scene): void {
     this.head.replaceChildren();
     if (!scene.raw) {
       this.head.append(el('span', 'rname dim', this.photo.diptych ? '半格双联' : '相机 JPG'));
+      this.wallHost.syncTrigger(scene);
       return;
     }
     if (!scene.dat) {
       this.head.append(el('span', 'rname dim', this.hooks.mode() === 'jpg' ? '相机 JPG' : NEUTRAL_LABEL));
+      this.wallHost.syncTrigger(scene);
       return;
     }
     const target = this.target(scene);
@@ -445,6 +434,7 @@ export class RecipeView {
     if (this.fineTune && target && !this.ipadMode) {
       // 手机配方参数页：标题「配方参数 · 配方名」，右头「相机配方表」和「?」。
       this.head.append(el('b', 'rname', `${KNOB_TAB} · ${target.name}`), knobTools(() => undefined, () => this.openSheet(target), false, false).root, helpButton());
+      this.wallHost.syncTrigger(scene);
       return;
     }
     this.head.append(el('b', 'rname', target?.name ?? ''));
@@ -455,6 +445,7 @@ export class RecipeView {
       pill.addEventListener('click', () => this.enterFineTune(target));
       this.head.append(pill);
     }
+    this.wallHost.syncTrigger(scene);
   }
 
   private openStatusSheet(scene: Scene): void {
@@ -486,27 +477,15 @@ export class RecipeView {
       this.fineBox.append(knobsBox);
       return;
     }
-    const topRow = el('div', 'fine-top');
-    const back = button('chip fine-back', '‹ 配方');
-    back.dataset.act = 'recipe-back';
-    back.addEventListener('click', () => this.exitFineTune());
-    const knobChips = el('div', 'chips knob-chips');
-    for (const control of controls) {
-      const chip = button(control.name === this.activeKnob ? 'chip on' : 'chip', KNOB_NAMES[control.name] ?? control.label);
-      chip.dataset.knobChip = control.name;
-      chip.addEventListener('click', () => {
-        this.activeKnob = control.name;
-        for (const item of knobChips.querySelectorAll('.chip')) item.classList.toggle('on', item === chip);
-        for (const row of knobsBox.querySelectorAll<HTMLElement>('.krow')) row.hidden = row.dataset.knob !== this.activeKnob;
-      });
-      knobChips.append(chip);
-    }
-    const restore = button('chip restore-chip', RESTORE);
-    restore.dataset.act = 'recipe-restore';
-    restore.disabled = !canRestore;
-    restore.addEventListener('click', () => this.restore(target));
-    knobChips.append(restore);
-    topRow.append(back, knobChips);
+    const topRow = buildPhoneFineTopRow(
+      controls,
+      this.activeKnob,
+      canRestore,
+      knobsBox,
+      (name) => { this.activeKnob = name; },
+      () => this.exitFineTune(),
+      () => this.restore(target),
+    );
     this.fineBox.append(topRow, knobsBox);
   }
 
@@ -632,7 +611,7 @@ export class RecipeView {
   }
 
   /** 点一张卡：切配方；再点已选卡则进入 128pt 微调子页。 */
-  private pick(card: Card): void {
+  private pick(card: Card, allowFineTune = true): void {
     const scene = this.scene();
     if (!scene.raw) return;
     if (isCatalogMismatch(scene.camError, this.photo.choice)) {
@@ -655,7 +634,7 @@ export class RecipeView {
       card,
     );
     if (switched.same) {
-      if (!this.ipadMode && scene.state.state === 'ready' && card.controls.length > 0) this.enterFineTune(card);
+      if (allowFineTune && !this.ipadMode && scene.state.state === 'ready' && card.controls.length > 0) this.enterFineTune(card);
       return;
     }
     this.photo.memory = switched.memory;
@@ -725,6 +704,7 @@ export class RecipeView {
   }
 
   private async renderCards(scene: Scene, token: number): Promise<void> {
+    if (this.wallHost.isOpen()) return;
     this.bakeCtrl.cancel();
     const engine = this.engine;
     const source = this.rawKey;

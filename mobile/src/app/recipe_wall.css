@@ -1,0 +1,366 @@
+/* UX #7 第一期：配方墙触发入口与全视口可滚动懒加载网格。
+   由 ipad.css 顶部引入并随主包打包；选择器统一以 .app 开头，保证优先级不被后续 ipad.css / shell.css 覆盖。 */
+
+/* ---------- 1. 入口按钮 [data-act="recipe-wall"]（单 DOM 控件，多端各就其位） ---------- */
+
+/* 手机竖屏（.band-recipe-hd 内）：44px 透明上下边触控热区 + 26px 视觉胶囊，128pt 单带零增高，390px 下不溢出不换行 */
+.app .screen.editor .band-recipe-hd .recipe-wall-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 8px;
+  border: 9px solid transparent;
+  border-left-width: 0;
+  border-right-width: 0;
+  border-radius: 22px;
+  background-color: var(--surface-control);
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-1);
+  font: 500 12px/1 var(--font-ui);
+  white-space: nowrap;
+}
+.app .screen.editor .band-recipe-hd .recipe-wall-btn .ico {
+  width: 12px;
+  height: 12px;
+  color: var(--accent-text);
+}
+.app .screen.editor .band-recipe-hd .recipe-wall-btn .recipe-wall-lab {
+  display: inline-block;
+  line-height: 1;
+}
+.app .screen.editor .band-recipe-hd .recipe-wall-btn:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -7px;
+}
+.app:not([data-layout^="ipad"]) .screen.editor .band-recipe-hd:has(.recipe-wall-btn) {
+  gap: 4px;
+}
+.app:not([data-layout^="ipad"]) .screen.editor .band-recipe-hd:has(.recipe-wall-btn) .tag.neutral-tag {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 手机横屏（197px 右栏）：有「配方墙」按钮时照常露顶栏；隐藏次要位置标签，给配方名、配方墙与参数留足水平空间 */
+.app[data-layout="phone-landscape"] .screen.editor .band[data-tool="recipe"]:not([data-export-slot="1"]):has(.band-recipe-hd:not([hidden]) .recipe-wall-btn):not(:has(.band-hd .lbl.nogpu)) .band-top {
+  height: auto;
+  border-bottom: 1px solid var(--line-subtle);
+}
+.app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd:has(.recipe-wall-btn) .tag.neutral-tag {
+  display: none;
+}
+.app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd:has(.recipe-wall-btn) .rname {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd:has(.recipe-wall-btn) .knob-pill {
+  margin-left: 0;
+  padding: 0 7px;
+}
+.app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd .recipe-wall-btn {
+  padding: 0 7px;
+  gap: 3px;
+  font-size: 11px;
+}
+.app[data-layout="phone-landscape"] .screen.editor .band-recipe-hd .recipe-wall-btn .ico {
+  width: 11px;
+  height: 11px;
+}
+
+/* 电脑与 iPad（.ipad-recipe-strip 左侧控制区，紧邻 .vseg，不挤占 .ipad-strip-host 内的「同上一张」） */
+.app[data-layout^="ipad"] .screen.editor .ipad-recipe-strip > .recipe-wall-btn {
+  flex: none;
+  width: 64px;
+  min-width: 44px;
+  min-height: 44px;
+  align-self: stretch;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 1px var(--line-subtle);
+  color: var(--text-1);
+  font: 500 12px/14px var(--font-ui);
+  white-space: nowrap;
+}
+.app[data-layout^="ipad"] .screen.editor .ipad-recipe-strip > .recipe-wall-btn .ico {
+  width: 18px;
+  height: 18px;
+  color: var(--accent-text);
+}
+.app[data-layout^="ipad"] .screen.editor .ipad-recipe-strip > .recipe-wall-btn:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+@media (max-height: 699px) {
+  .app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor .ipad-recipe-strip > .recipe-wall-btn {
+    width: 58px;
+    gap: 3px;
+    padding: 4px;
+    font-size: 11px;
+    line-height: 13px;
+  }
+  .app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor .ipad-recipe-strip > .recipe-wall-btn .ico {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+/* ---------- 2. 全视口配方墙弹窗 ---------- */
+.app .scrim.recipe-wall-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 29;
+  background: rgba(0, 0, 0, 0.72);
+}
+.app .recipe-wall {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--safe-top);
+  background: var(--surface-app);
+  color: var(--text-1);
+}
+
+/* 顶栏 */
+.app .recipe-wall .recipe-wall-hd {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px calc(12px + var(--safe-right)) 6px calc(6px + var(--safe-left));
+  background: var(--surface-titlebar);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.app .recipe-wall .recipe-wall-back {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  white-space: nowrap;
+  font: 500 15px/1 var(--font-ui);
+}
+.app .recipe-wall .recipe-wall-shelves {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.app .recipe-wall .recipe-wall-shelves::-webkit-scrollbar {
+  display: none;
+}
+.app .recipe-wall .wall-shelf-chip {
+  flex: none;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font: 500 13px/1 var(--font-ui);
+}
+.app .recipe-wall .recipe-wall-note {
+  flex: none;
+  font: 400 12px/16px var(--font-ui);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.app .recipe-wall .recipe-wall-note[hidden] {
+  display: none;
+}
+/* 手机竖屏：若存在基色提示，柔和折行至顶栏下方独立一行，不挤占返回键与分类胶囊 */
+.app[data-layout="phone-portrait"] .recipe-wall .recipe-wall-hd {
+  row-gap: 4px;
+  padding-right: 12px;
+}
+.app[data-layout="phone-portrait"] .recipe-wall .recipe-wall-note {
+  flex: 1 0 100%;
+  padding: 0 0 2px 10px;
+  font-size: 11px;
+  line-height: 15px;
+}
+
+/* 滚动主体与响应式网格 */
+.app .recipe-wall .recipe-wall-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.app .recipe-wall .recipe-wall-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px calc(12px + var(--safe-right)) calc(20px + var(--safe-bottom)) calc(12px + var(--safe-left));
+  align-content: start;
+}
+
+/* 手机横屏（844×390）：严格 4 列 */
+.app[data-layout="phone-landscape"] .recipe-wall .recipe-wall-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px calc(14px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(14px + var(--safe-left));
+}
+
+/* iPad（1024–1180px）与电脑（1407×882+）：4–5 列（repeat(auto-fill, minmax(210px, 1fr))），超宽屏上限 6 列 */
+.app[data-layout^="ipad"] .recipe-wall .recipe-wall-grid {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 16px;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 16px 24px calc(28px + var(--safe-bottom));
+}
+@media (min-width: 1700px) {
+  .app[data-layout^="ipad"] .recipe-wall .recipe-wall-grid {
+    max-width: 1560px;
+  }
+}
+
+/* 卡片 */
+.app .recipe-wall .wall-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  text-align: left;
+  border-radius: 12px;
+  padding: 6px;
+  background: var(--surface-panel);
+  box-shadow: inset 0 0 0 1px var(--line-subtle);
+  color: var(--text-1);
+}
+.app .recipe-wall .wall-card.on {
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 2px var(--accent-text);
+}
+.app .recipe-wall .wall-card.lockd {
+  opacity: 0.45;
+}
+.app .recipe-wall .wall-card:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.app .recipe-wall .wall-th {
+  position: relative;
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--gray-850);
+}
+.app .recipe-wall .wall-th canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.app .recipe-wall .wall-th[data-cropped="1"] {
+  background: var(--gray-950);
+}
+.app .recipe-wall .wall-th[data-cropped="1"] canvas {
+  object-fit: contain;
+}
+.app .recipe-wall .wall-badge {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  z-index: 2;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  background: rgba(16, 16, 18, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  color: var(--text-1);
+  font: 500 11px/1 var(--font-ui);
+  pointer-events: none;
+}
+.app .recipe-wall .wall-ck {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+}
+.app .recipe-wall .wall-ck .ico {
+  width: 13px;
+  height: 13px;
+  stroke: #fff;
+  stroke-width: 2.5;
+}
+.app .recipe-wall .wall-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 2px 2px;
+  min-width: 0;
+}
+.app .recipe-wall .wall-nm {
+  font: 600 13px/17px var(--font-ui);
+  color: var(--text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app .recipe-wall .wall-card.on .wall-nm {
+  color: var(--accent-text);
+}
+.app .recipe-wall .wall-sub {
+  font: 400 11px/14px var(--font-ui);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .app .screen.editor .ipad-recipe-strip > .recipe-wall-btn:hover:not(:disabled),
+  .app .screen.editor .band-recipe-hd .recipe-wall-btn:hover:not(:disabled) {
+    filter: brightness(1.18);
+  }
+  .app .recipe-wall .wall-card:hover:not(:disabled) {
+    background: var(--surface-raised);
+  }
+  .app .recipe-wall .wall-card:hover:not(:disabled) .wall-th canvas {
+    filter: brightness(1.08);
+  }
+  .app .recipe-wall .recipe-wall-body {
+    scrollbar-width: auto;
+  }
+  .app .recipe-wall .recipe-wall-body::-webkit-scrollbar {
+    display: block;
+    width: 8px;
+    background: transparent;
+  }
+  .app .recipe-wall .recipe-wall-body::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.24);
+    border-radius: 4px;
+  }
+}
