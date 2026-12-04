@@ -3,10 +3,13 @@
 import type { Geometry } from '../../../frontend/src/index';
 import { unitOfLens, type Unit } from '../lib/calib';
 import { mergeMeta } from '../lib/exif';
-import { adoptedSelectionOf, cameraRecipeErrorOf, DEFAULT_CARD, recipeUnitOf, shelf } from '../lib/recipes';
+import { adoptedSelectionOf, cameraRecipeErrorOf, DEFAULT_CARD, KNOB_NAMES, recipeUnitOf, shelf } from '../lib/recipes';
 import type { AdoptedSelection, CameraRecipeError, Card, Control, Shelves } from '../lib/recipes';
 import type { Book, UnitState } from './book';
+import { button, el, icon } from './dom';
+import { lookCache } from './looks';
 import type { Photo } from './model';
+import { RESTORE } from './recipe_names';
 
 export const GEOMETRY: Geometry = { straighten: 0, rotate90: 0, flip: false, vertical: 0, horizontal: 0, distortion: 0, box: null };
 export const ADJUST = {
@@ -151,4 +154,117 @@ export function bitmapId(bitmap: ImageBitmap): number {
     bitmapIds.set(bitmap, id);
   }
   return id;
+}
+
+export function stripStateOf(scene: Scene): string {
+  if (!scene.raw) return 'jpg-only';
+  if (!scene.dat) return 'no-recipe-file';
+  return scene.state.state === 'ready' ? 'calibrated' : 'uncalibrated';
+}
+
+export interface PaintSlotTarget {
+  card: Card;
+  thumb: HTMLElement;
+  sub: HTMLElement;
+}
+
+export function paintRecipeSlots(
+  slots: readonly PaintSlotTarget[],
+  scene: Scene,
+  photo: Photo,
+  book: Book,
+  mode: 'raw' | 'jpg' | 'still',
+  neutralBitmap: ImageBitmap | null,
+  neutralLabel: string,
+  predictedLabel: string,
+): void {
+  const cropped = photo.crop !== null || photo.geometry.straighten !== 0;
+  for (const slot of slots) {
+    const { card, thumb, sub } = slot;
+    let bitmap: ImageBitmap | null = null;
+    let text = '';
+    let source = '';
+    if (!scene.raw) {
+      bitmap = photo.bitmap;
+      source = '相机 JPG';
+    } else if (!scene.gpu) {
+      bitmap = photo.bitmap;
+      source = text = photo.jpg ? '相机 JPG' : photo.bitmap ? '内嵌预览' : '只有 RAW';
+    } else if (!scene.dat) {
+      const useJpg = mode === 'jpg' && photo.bitmap !== null;
+      bitmap = useJpg ? photo.bitmap : photo.neutral?.bitmap === neutralBitmap ? neutralBitmap : null;
+      source = useJpg ? '相机 JPG' : neutralLabel;
+    } else if (scene.state.state !== 'ready') {
+      bitmap = photo.neutral?.bitmap === neutralBitmap ? neutralBitmap : null;
+      source = text = neutralLabel;
+    } else {
+      const key = book.bakeKey(card, scene.unit, scene.iso, levelsOfCard(photo, card, scene));
+      const look = key ? lookCache.get(photo, key) : null;
+      if (look) {
+        bitmap = look;
+        source = predictedLabel;
+      }
+      text = card.desc ?? '';
+    }
+    sub.textContent = text;
+    thumb.dataset.cropped = cropped && scene.raw && scene.gpu ? '1' : '0';
+    const want = bitmap ? `${source}:${bitmapId(bitmap)}` : '';
+    if (thumb.dataset.drawn === want) continue;
+    thumb.querySelector('canvas')?.remove();
+    thumb.dataset.drawn = want;
+    thumb.dataset.source = bitmap ? source : '';
+    if (!bitmap) continue;
+    const mini = document.createElement('canvas');
+    mini.width = bitmap.width;
+    mini.height = bitmap.height;
+    mini.getContext('2d')?.drawImage(bitmap, 0, 0);
+    thumb.prepend(mini);
+  }
+}
+
+const CHECK_PATH = 'M5 12.5l4.5 4.5L19 7.5';
+
+export function syncCardMark(node: HTMLElement, thumb: HTMLElement, on: boolean): void {
+  node.classList.toggle('on', on);
+  const existing = thumb.querySelector('.ckk');
+  if (on && !existing) {
+    const tick = el('span', 'ckk');
+    tick.append(icon(CHECK_PATH));
+    thumb.append(tick);
+  } else if (!on && existing) {
+    existing.remove();
+  }
+}
+
+export function buildPhoneFineTopRow(
+  controls: readonly Control[],
+  activeKnob: string,
+  canRestore: boolean,
+  knobsBox: HTMLElement,
+  onSelect: (name: string) => void,
+  onBack: () => void,
+  onRestore: () => void,
+): HTMLElement {
+  const topRow = el('div', 'fine-top');
+  const back = button('chip fine-back', '‹ 配方');
+  back.dataset.act = 'recipe-back';
+  back.addEventListener('click', onBack);
+  const knobChips = el('div', 'chips knob-chips');
+  for (const control of controls) {
+    const chip = button(control.name === activeKnob ? 'chip on' : 'chip', KNOB_NAMES[control.name] ?? control.label);
+    chip.dataset.knobChip = control.name;
+    chip.addEventListener('click', () => {
+      onSelect(control.name);
+      for (const item of knobChips.querySelectorAll('.chip')) item.classList.toggle('on', item === chip);
+      for (const row of knobsBox.querySelectorAll<HTMLElement>('.krow')) row.hidden = row.dataset.knob !== control.name;
+    });
+    knobChips.append(chip);
+  }
+  const restore = button('chip restore-chip', RESTORE);
+  restore.dataset.act = 'recipe-restore';
+  restore.disabled = !canRestore;
+  restore.addEventListener('click', onRestore);
+  knobChips.append(restore);
+  topRow.append(back, knobChips);
+  return topRow;
 }

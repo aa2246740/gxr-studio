@@ -150,6 +150,7 @@ export function syncStripsForLayout(
       const wrap = recipes.stripWrapEl();
       if (wrap.parentElement !== host) host.append(wrap);
       wrap.hidden = recipeSub !== 'recipe';
+      recipes.syncWallMount((btn) => ipadDock.mountWallButton(btn), recipeSub);
     }
     if (luts) {
       const wrap = luts.stripWrapEl();
@@ -168,6 +169,7 @@ export function syncStripsForLayout(
       else panel.prepend(wrap);
     }
     wrap.hidden = recipes.isFineTuning();
+    recipes.syncWallMount(null, recipeSub);
   }
   if (luts) {
     const wrap = luts.stripWrapEl();

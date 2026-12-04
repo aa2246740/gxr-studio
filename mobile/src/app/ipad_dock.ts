@@ -156,6 +156,19 @@ export class IpadDock {
     return this.stripHost;
   }
 
+  /** 将唯一的「配方墙」入口按钮挂在 .vseg 旁（不挤占 .ipad-strip-host 里的「同上一张」）；传 null 时摘除。 */
+  mountWallButton(btn: HTMLButtonElement | null): void {
+    const existing = this.rstrip.querySelector<HTMLButtonElement>(':scope > [data-act="recipe-wall"]');
+    if (!btn) {
+      existing?.remove();
+      return;
+    }
+    if (existing && existing !== btn) existing.remove();
+    if (btn.parentElement !== this.rstrip) {
+      this.rstrip.insertBefore(btn, this.stripHost);
+    }
+  }
+
   setScreen(screen: HTMLElement | null): void {
     this.screen = screen;
     this.syncDataset();
