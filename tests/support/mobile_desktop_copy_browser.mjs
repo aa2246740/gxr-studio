@@ -215,9 +215,23 @@ async function walk(browser, label, options, inits) {
   });
   await step('adjust', async () => {
     await visibleClick(page, '.editor .toolbar [data-tool="adjust"]');
-    // 「点两下圆点回到 0」只在 iPad 版式（电脑 1440×900 也是）显示；手机上读 DOM 里那一句。
-    await page.waitForSelector('.editor .adj-hint', { state: 'attached', timeout: 10_000 });
+    await page.waitForSelector('.editor .panel.adjust:not([hidden])', { timeout: 10_000 });
     await page.waitForTimeout(300);
+    const expanded = await page.evaluate(() => document.querySelector('.editor .panel.adjust')?.dataset.mode === 'expanded');
+    if (expanded) {
+      const seen = (await grab(page, '.editor .panel.adjust')) ?? { text: '', attrs: [] };
+      seen.dom = await page.evaluate(() => document.querySelector('.editor .adj-hint span')?.textContent ?? null);
+      await page.locator('.editor .panel.adjust input[data-key="exposure_ev"]').evaluate((input) => {
+        input.value = '0.5';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await page.waitForSelector('.ftoast', { timeout: 5_000 }).catch(() => undefined);
+      seen.toast = await page.evaluate(() => document.querySelector('.ftoast')?.textContent?.trim() ?? null);
+      await page.locator('.editor .panel.adjust [data-act="adjust-reset-all"]').click();
+      return seen;
+    }
+    await page.waitForSelector('.editor .adj-hint', { state: 'attached', timeout: 10_000 });
     const seen = (await grab(page, '.editor .adj-hint')) ?? { text: '', attrs: [] };
     seen.dom = await page.evaluate(() => document.querySelector('.editor .adj-hint span')?.textContent ?? null);
     return seen;

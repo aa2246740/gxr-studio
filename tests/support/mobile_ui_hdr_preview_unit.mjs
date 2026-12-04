@@ -472,22 +472,16 @@ test('moving to an HDR screen turns the preview on without a reload, and the SDR
   h.ctl.sync();
   assert.equal(h.ctl.screenNote(), false, 'no RAW: no note');
 
-  const host = { nodes: [], querySelector() { return this.nodes[0] ?? null; }, append(node) { this.nodes = [node]; } };
-  const real = globalThis.document;
-  globalThis.document = { createElement() { return { dataset: {}, className: '', textContent: '', remove() { host.nodes = []; } }; } };
-  try {
-    h.set({ photo: { id: 'p', version: 2, rev: 0, dng: {}, jpg: null } });
-    h.ctl.sync();
-    h.ctl.paintLabel(null, host);
-    assert.equal(host.nodes.length, 1);
-    assert.equal(host.nodes[0].textContent, hdrPreview.HDR_SCREEN_NOTE);
-    assert.equal(host.nodes[0].textContent, '这块屏幕显示不了 HDR，导出的照片仍带 HDR');
-    h.set({ exportOn: false });
-    h.ctl.paintLabel(null, host);
-    assert.equal(host.nodes.length, 0, 'note removed when HDR export is off');
-  } finally {
-    globalThis.document = real;
-  }
+  const stale = { remove() { host.nodes = []; } };
+  const host = { nodes: [stale], querySelector() { return this.nodes[0] ?? null; }, append(node) { this.nodes.push(node); } };
+  h.set({ photo: { id: 'p', version: 2, rev: 0, dng: {}, jpg: null } });
+  h.ctl.sync();
+  assert.equal(h.ctl.screenNoteText(), hdrPreview.HDR_SCREEN_NOTE);
+  assert.equal(h.ctl.screenNoteText(), '这块屏幕显示不了 HDR，导出的照片仍带 HDR');
+  h.ctl.paintLabel(null, host);
+  assert.equal(host.nodes.length, 0, 'stage no longer keeps a persistent HDR screen-note overlay');
+  h.set({ exportOn: false });
+  assert.equal(h.ctl.screenNoteText(), null, 'no screen-note text when HDR export is off');
   h.ctl.close();
   assert.equal(watcher, null, 'close stops watching the display');
 });

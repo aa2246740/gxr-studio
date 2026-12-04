@@ -3,6 +3,8 @@
 /* 配方参数页的「?」卡片和「相机配方表」（ux-final-editor）：和 ipad.css 一起进主包，编辑器那块懒加载的包里不能带 CSS。 */
 @import './recipe_help.css';
 @import './recipe_sheet.css';
+@import './hdr_note.css';
+@import './adjust_expanded.css';
 
 /* 响应式版式（iPad 方案 A + 手机横屏）：只在 .app[data-layout=...] 下生效，手机竖屏 0 影响。
    尺寸照 round-6/ipad-design-r2/mockups/alt-a-desktop.html（主屏幕打开：iPad 顶上 24 状态栏、底下 20 横条；
@@ -89,7 +91,7 @@
 .app[data-layout^="ipad"] .adj-l1 b { font: 600 15px/20px var(--font-ui); color: var(--text-1); }
 .app[data-layout^="ipad"] .adj-l1 .val { font: 600 15px/20px var(--font-num); color: var(--accent-text); }
 .app[data-layout^="ipad"] .panel.adjust .big { padding: 0; margin-top: 0; height: auto; gap: 4px; }
-.app[data-layout^="ipad"] .adj-hint { display: flex; align-items: center; justify-content: space-between; padding-top: 2px; min-height: 44px; font-size: 12px; }
+.app[data-layout^="ipad"] .adj-hint { display: flex; align-items: center; justify-content: flex-end; padding-top: 2px; min-height: 44px; font-size: 12px; }
 .app[data-layout^="ipad"] .adj-hint .fbtn { min-width: 44px; min-height: 44px; padding: 0 4px; color: var(--accent-text); font: 500 14px/1 var(--font-ui); }
 
 /* 裁剪 */
@@ -430,7 +432,7 @@
 .app[data-layout="phone-landscape"] .adj-l1 { display: flex; align-items: baseline; justify-content: space-between; }
 .app[data-layout="phone-landscape"] .adj-l1 .val { color: var(--accent-text); }
 .app[data-layout="phone-landscape"] .panel.adjust .big { padding: 0; margin-top: 0; height: auto; }
-.app[data-layout="phone-landscape"] .adj-hint { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-size: 11px; }
+.app[data-layout="phone-landscape"] .adj-hint { display: flex; align-items: center; justify-content: flex-end; min-height: 44px; font-size: 11px; }
 .app[data-layout="phone-landscape"] .adj-hint .fbtn { min-width: 44px; min-height: 44px; padding: 0 4px; color: var(--accent-text); font: 500 13px/1 var(--font-ui); }
 .app[data-layout="phone-landscape"] .panel.crop-panel { padding: 8px; gap: 8px; }
 .app[data-layout="phone-landscape"] .panel.crop-panel .crop-top-row { height: auto; padding: 0; flex-direction: column; align-items: stretch; gap: 6px; }

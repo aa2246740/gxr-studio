@@ -175,7 +175,10 @@ def test_mobile_desktop_copy_computer_has_no_phone_words(tmp_path: Path, monkeyp
     calib_line = "在 Mac 的 GXR Studio 桌面版里导出校准数据，再点上面的按钮选这个文件"
     check(calib_line in screens["recipeStatus"]["text"], "computer: calibration line has no AirDrop")
     check("选择 GXRCE.DAT 和 GXRFX.BIN" in screens["askDat"]["text"], "computer: camera-files button has no 「文件」")
-    check("双击圆点回到 0" in screens["adjust"]["text"], "computer: adjust hint says 双击")
+    adj_text = screens["adjust"]["text"]
+    check("双击圆点回到 0" not in adj_text and "点两下圆点回到 0" not in adj_text, "computer: no permanent slider reset caption")
+    adj_toast = screens["adjust"].get("toast")
+    check(adj_toast == "双击滑块圆点可回到 0", f"computer: one-time slider reset toast says 双击: {adj_toast!r}")
     check(screens["lut"]["dom"] == "LUT 只存在这台电脑上，直接套在照片上，不写入相机。", "computer: LUT footnote")
     check("在支持 HDR 的屏幕上看" in screens["exportOptions"]["text"], "computer: HDR line")
     off_text = screens["offImage"]["text"]

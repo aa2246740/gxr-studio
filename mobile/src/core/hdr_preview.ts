@@ -11,6 +11,7 @@ export const HDR_REFIT_MS = 300;
 /** 设计稿上的小灰字。评审要拿掉时改成 false。 */
 export const SHOW_HDR_PREVIEW_LABEL = true;
 export const HDR_SCREEN_NOTE = '这块屏幕显示不了 HDR，导出的照片仍带 HDR';
+export const HDR_BROWSER_NOTE = '这个浏览器显示不了 HDR 预览，导出的照片仍带 HDR';
 
 export interface HdrTicket {
   session: number;
@@ -130,6 +131,12 @@ export class HdrPreviewController {
     return Boolean(photo && photo.dng !== null && !this.showing && this.deps.exportOn() && !this.deps.display());
   }
 
+  /** 屏幕或浏览器显示不了 HDR 预览时的说明（无显卡预览时怪浏览器，不怪屏幕）；不需要说明时返回 null。 */
+  screenNoteText(): string | null {
+    if (!this.screenNote()) return null;
+    return this.deps.engine() ? HDR_SCREEN_NOTE : HDR_BROWSER_NOTE;
+  }
+
   private refreshNote(): void {
     const on = this.screenNote();
     if (on === this.noteShown) return;
@@ -206,16 +213,9 @@ export class HdrPreviewController {
     host.append(label);
   }
 
-  /** 「这块屏幕显示不了 HDR」那行小灰字，放在舞台下沿。 */
+  /** 舞台不再常驻叠字（说明改为顶栏 HDR 黄点 + 一次性卡片）；仅清掉可能残留的旧节点。 */
   paintScreenNote(host: HTMLElement | null): void {
-    if (!host) return;
-    host.querySelector('[data-hdr-screen-note]')?.remove();
-    if (!this.screenNote()) return;
-    const note = document.createElement('span');
-    note.dataset.hdrScreenNote = '';
-    note.className = 'tag hdr-preview hdr-screen-note';
-    note.textContent = this.deps.engine() ? HDR_SCREEN_NOTE : '这个浏览器显示不了 HDR 预览，导出的照片仍带 HDR'; // 没有显卡预览时怪浏览器，不怪屏幕
-    host.append(note);
+    host?.querySelector('[data-hdr-screen-note]')?.remove();
   }
 
   private wanted(photo: HdrPhotoSnap): boolean {

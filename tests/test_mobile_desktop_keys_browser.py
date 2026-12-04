@@ -154,6 +154,8 @@ def _verify(report: dict[str, Any]) -> None:
     check(pc["end"]["isLast"] is True and pc["end"]["visible"] is True, "End focuses the last cell and scrolls it into view")
     check(pc["home"]["id"] == pc["home"]["want"] and pc["home"]["visible"] is True, "Home focuses the first cell")
     check(pc["enterOpens"] == "editor", "Enter still opens the photo")
+    for note in pc.get("hdrNoteEsc", []):
+        check(note == {"closed": True, "screen": "editor"}, f"first-open HDR SDR popover: one Esc closes only it ({note})")
     check(pc["enterOpens"] == "editor" and pc["escFromEditor"] == "grid", "Esc in the editor goes back to the grid")
 
     position = pc["position"]

@@ -203,7 +203,10 @@ def test_mobile_desktop_short_windows(tmp_path: Path) -> None:
             check(m["stageH"] >= 360, f"{size} {view}: the stage keeps room for the photo ({m['stageH']} px)")
             check(m["panel"] is not None and m["panel"]["h"] >= 180, f"{size} {view}: side panel keeps room ({m['panel']})")
         check(row["recipe"]["panel"]["inView"] >= 3, f"{size}: recipe panel shows 3 controls without scrolling ({row['recipe']['panel']})")
-        check(row["adjust"]["panel"]["inView"] >= 9, f"{size}: adjust panel shows its chips and slider ({row['adjust']['panel']})")
+        check(
+            row["adjust"]["panel"]["inView"] >= 4,
+            f"{size}: adjust panel shows expanded sliders without scrolling ({row['adjust']['panel']})",
+        )
         check(row["filmSwitch"] is True, f"{size}: clicking the second filmstrip cell opens it")
     got = groups["computer"]["layouts"]
     check(got == CLASSIFY, f"computer layouts: {got}")
@@ -211,7 +214,7 @@ def test_mobile_desktop_short_windows(tmp_path: Path) -> None:
     check(touch == TOUCH_CLASSIFY, f"touch layouts unchanged: {touch}")
 
 
-HOVER_POINTER = ("tab", "download", "more", "back", "recipeCard", "stripSwitch", "filmCell", "chip")
+HOVER_POINTER = ("tab", "download", "more", "back", "recipeCard", "stripSwitch", "filmCell", "resetBtn")
 RESIZE_CURSORS = {"cornerTL": "nwse-resize", "cornerTR": "nesw-resize", "edgeT": "ns-resize", "edgeL": "ew-resize", "ruler": "ew-resize"}
 
 
@@ -394,13 +397,25 @@ def test_mobile_desktop_side_panel_scroll_cue(tmp_path: Path) -> None:
 
 
 def test_mobile_desktop_hdr_note_clear_of_frame_caption(tmp_path: Path) -> None:
-    """P3-18：套了带说明文字的边框（徕卡水印）后，「这块屏幕显示不了 HDR」挪到舞台上沿，不压边框下沿；没边框时照旧在下沿。"""
+    """无常驻舞台 HDR 叠字：普通与徕卡边框下均不在舞台叠字，仅在顶栏 HDR 胶囊显示黄点，且不压边框下沿说明文字。"""
     groups = _run(tmp_path, ["note"])["note"]
     for kind in ("computer", "phone"):
         res = groups[kind]
         check(res["errors"] == [], f"{kind}: no page errors: {res['errors']}")
         plain, framed = res["plain"], res["framed"]
-        check(plain is not None and plain["decor"] != "1", f"{kind}: note shows without a frame: {plain}")
-        check(plain["noteBottom"] >= plain["pvBottom"] - 40, f"{kind}: without a frame the note stays at the bottom: {plain}")
-        check(framed is not None and framed["decor"] == "1", f"{kind}: note still shows with the frame: {framed}")
-        check(framed["overBottomBand"] is False, f"{kind}: the note is clear of the frame's bottom caption band: {framed}")
+        check(
+            plain is not None and plain["decor"] != "1" and plain["stageNote"] is False,
+            f"{kind}: no persistent stage note without frame: {plain}",
+        )
+        check(
+            plain["dot"] is True and plain["cardOpen"] is True and plain["overBottomBand"] is False,
+            f"{kind}: amber dot and top-anchored card shown: {plain}",
+        )
+        check(
+            framed is not None and framed["decor"] == "1" and framed["stageNote"] is False,
+            f"{kind}: no persistent stage note with frame: {framed}",
+        )
+        check(
+            framed["dot"] is True and framed["cardOpen"] is False and framed["overBottomBand"] is False,
+            f"{kind}: frame bottom caption completely unobstructed: {framed}",
+        )

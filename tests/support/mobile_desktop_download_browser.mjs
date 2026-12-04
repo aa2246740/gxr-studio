@@ -289,58 +289,75 @@ async function webkitTouch(browser, label, options, inits) {
   await ctx.close();
 }
 
-/** 舞台上 HDR 相关的字：「HDR 预览」小标签在不在，「这块屏幕显示不了 HDR」那行在不在、在不在舞台里。 */
+/** 顶栏 HDR 胶囊与一次性说明卡片状态：舞台不再挂常驻 [data-hdr-screen-note]，改看黄点、popover 卡片和「HDR 预览」标签。 */
 async function hdrFacts(page) {
   return page.evaluate(() => {
     const stage = document.querySelector('.editor .stage');
-    const note = stage?.querySelector('[data-hdr-screen-note]');
-    const sr = stage?.getBoundingClientRect();
-    const nr = note?.getBoundingClientRect();
+    const stageNote = stage?.querySelector('[data-hdr-screen-note]');
+    const btn = document.querySelector('.editor .nav [data-act="hdr-toggle"]');
+    const dot = btn?.querySelector('[data-hdr-sdr-dot]');
+    const card = document.querySelector('[data-hdr-sdr-card]');
+    let cardOpen = false;
+    try {
+      cardOpen = Boolean(card?.matches(':popover-open'));
+    } catch {
+      cardOpen = Boolean(card && !card.hidden);
+    }
+    const cr = card?.getBoundingClientRect();
+    const dr = dot?.getBoundingClientRect();
     return {
       preview: Boolean(document.querySelector('.editor [data-hdr-preview]')),
-      note: note ? note.textContent : null,
-      noteVisible: Boolean(note && nr && sr && nr.width > 0 && nr.height > 0 && nr.top >= sr.top && nr.bottom <= sr.bottom && getComputedStyle(note).visibility !== 'hidden'),
-      exportHdr: document.querySelector('.editor .nav [data-act="hdr-toggle"]')?.getAttribute('aria-checked') ?? null,
+      stageNote: stageNote ? stageNote.textContent : null,
+      dot: Boolean(dot && dr && dr.width > 0 && dr.height > 0 && btn?.dataset.sdrNote === '1'),
+      title: btn?.getAttribute('title') ?? null,
+      cardOpen,
+      cardText: cardOpen ? (card?.querySelector('p')?.textContent?.trim() ?? '') : null,
+      cardInView: Boolean(cardOpen && cr && cr.left >= 0 && cr.top >= 0 && cr.right <= innerWidth && cr.bottom <= innerHeight),
+      exportHdr: btn?.getAttribute('aria-checked') ?? null,
       reloads: performance.getEntriesByType('navigation').length,
     };
   });
 }
 
-/** 裁剪时那行字收起来，不压在裁剪框下沿的手柄上；退出裁剪后回来。按 `sizes` 逐个视口量。 */
+/** 三个版式下：舞台不再有常驻 HDR 叠字压住裁剪手柄，顶栏黄点保持可见。 */
 async function cropNote(page, sizes) {
   const rows = [];
-  const shown = () => page.evaluate(() => {
-    const note = document.querySelector('.editor .stage [data-hdr-screen-note]');
-    return Boolean(note && getComputedStyle(note).display !== 'none' && note.getBoundingClientRect().height > 0);
-  });
+  const checkState = () => page.evaluate(() => ({
+    stageNote: Boolean(document.querySelector('.editor .stage [data-hdr-screen-note]')),
+    dot: Boolean(document.querySelector('.editor .nav [data-act="hdr-toggle"] [data-hdr-sdr-dot]')),
+  }));
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
     // 无头 Chrome 改视口后不发 resize、也不回调 ResizeObserver：手动发一次，让版式跟上。
     await page.evaluate(() => window.dispatchEvent(new Event('resize')));
     await page.waitForFunction(([w, h]) => document.querySelector('.app')?.clientWidth === w && document.querySelector('.app')?.clientHeight === h, [width, height], { timeout: 10_000 });
-    await page.waitForFunction(() => Boolean(document.querySelector('.editor .stage [data-hdr-screen-note]')), null, { timeout: 30_000 }).catch(() => {});
     await page.waitForTimeout(300);
     const layout = await page.evaluate(() => document.querySelector('.app')?.dataset.layout ?? '');
-    const before = await shown();
+    const before = await checkState();
     await page.locator('.editor .toolbar [data-tool="crop"]').evaluate((node) => node.click());
     await page.waitForFunction(() => document.querySelector('.editor .crop-overlay')?.hidden === false, null, { timeout: 30_000 });
-    const cropping = await shown();
+    const cropping = await checkState();
     await page.locator('.editor .toolbar [data-tool="recipe"]').evaluate((node) => node.click());
     await page.waitForFunction(() => document.querySelector('.editor .crop-overlay')?.hidden !== false, null, { timeout: 30_000 });
-    rows.push({ layout, before, cropping, after: await shown() });
+    rows.push({ layout, before, cropping, after: await checkState() });
   }
   return rows;
 }
 
-/** 电脑上 HDR 跟着屏幕走：页面在 SDR 屏上打开，再「挪到 HDR 屏」，不重载预览就打开；挪回来就关、那行字回来。 */
+/** 电脑上 HDR 跟着屏幕走：SDR 屏首开自动弹一次性卡片并点亮黄点；挪到 HDR 屏不重载开预览、黄点消失；挪回后黄点回来但不重复弹窗；重开 HDR 可再看卡片。 */
 async function hdrScreen(browser) {
   const { ctx, page } = await openPage(browser, 'hdr', { viewport: { width: 1280, height: 800 } }, []);
   const step = {};
   await openPhoto(page, manifest.stems[0]);
   await page.waitForFunction(() => document.querySelector('.app')?.dataset.frame === '1', null, { timeout: 120_000 });
   const marker = await page.evaluate(() => { window.__noReload = 1; return 1; });
-  await page.waitForFunction(() => Boolean(document.querySelector('.editor .stage [data-hdr-screen-note]')), null, { timeout: 30_000 }).catch(() => {});
+  await page.waitForFunction(() => Boolean(document.querySelector('.editor .nav [data-hdr-sdr-dot]')), null, { timeout: 30_000 }).catch(() => {});
   step.sdrScreen = await hdrFacts(page);
+  if (step.sdrScreen.cardOpen) {
+    await page.locator('[data-hdr-sdr-card] [data-act="hdr-note-done"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-hdr-sdr-card]'), null, { timeout: 5_000 }).catch(() => {});
+  }
+  step.afterDismiss = await hdrFacts(page);
   step.crop = await cropNote(page, [[1280, 800], [390, 844], [844, 390]]);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(() => window.dispatchEvent(new Event('resize')));
@@ -353,8 +370,11 @@ async function hdrScreen(browser) {
   await page.waitForFunction(() => !document.querySelector('.editor [data-hdr-preview]'), null, { timeout: 30_000 }).catch(() => {});
   step.backToSdr = await hdrFacts(page);
   await page.locator('.editor .nav [data-act="hdr-toggle"]').click();
-  await page.waitForFunction(() => !document.querySelector('.editor .stage [data-hdr-screen-note]'), null, { timeout: 10_000 }).catch(() => {});
+  await page.waitForFunction(() => !document.querySelector('.editor .nav [data-hdr-sdr-dot]'), null, { timeout: 10_000 }).catch(() => {});
   step.hdrOff = await hdrFacts(page);
+  await page.locator('.editor .nav [data-act="hdr-toggle"]').click();
+  await page.waitForFunction(() => Boolean(document.querySelector('[data-hdr-sdr-card]')), null, { timeout: 10_000 }).catch(() => {});
+  step.hdrBackOn = await hdrFacts(page);
   step.sameDocument = marker === 1 && (await page.evaluate(() => window.__noReload === 1));
   out.steps.hdr = step;
   await ctx.close();
