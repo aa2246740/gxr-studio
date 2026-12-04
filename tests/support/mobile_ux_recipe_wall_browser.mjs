@@ -256,6 +256,21 @@ async function runComputer(browser) {
     await frames(page, 2);
     const wall = await measureWall(page);
 
+    // P2 regression: stage shortcuts (\ compare and + zoom) must NOT leak through while wall is open
+    const stageBeforeKeys = await page.evaluate(() => ({
+      zoom: document.querySelector('.editor .stage')?.dataset.zoom ?? '1',
+      title: document.querySelector('.editor .nav .t b')?.textContent?.trim() ?? '',
+    }));
+    await page.keyboard.press('+');
+    await page.keyboard.down('\\');
+    await frames(page, 2);
+    const stageDuringWallKeys = await page.evaluate(() => ({
+      zoom: document.querySelector('.editor .stage')?.dataset.zoom ?? '1',
+      title: document.querySelector('.editor .nav .t b')?.textContent?.trim() ?? '',
+    }));
+    await page.keyboard.up('\\');
+    await frames(page, 2);
+
     await page.locator('[data-recipe-wall="1"] [data-wall-shelf="looks"]').click();
     await frames(page, 3);
     const looksFilteredCount = await page.locator('[data-recipe-wall="1"] .wall-card').count();
@@ -276,16 +291,32 @@ async function runComputer(browser) {
       focusRestoredToTrigger: document.activeElement?.getAttribute('data-act') === 'recipe-wall',
     }));
 
-    // 4. Reopen wall and click active card -> closes cleanly with no rev/undo bump
+    // 3b. P1 #1 regression: when no recipe is selected/adopted, wall has NO checked fallback card
+    // and clicking builtin:4 (原厂标准) genuinely applies it (rev +1, undo +1, choice === builtin:4)
+    const beforePickDefault = await readEdit(page, manifest.raw1);
+    await page.locator('[data-act="recipe-wall"]').first().click();
+    await page.waitForSelector('[data-recipe-wall="1"] [data-wall-card="builtin:4"]', { timeout: 10_000 });
+    const unsetActiveBeforeDefault = await page.evaluate(() => ({
+      activeCount: document.querySelectorAll('[data-recipe-wall="1"] .wall-card[data-active="1"]').length,
+      defaultActiveAttr: document.querySelector('[data-recipe-wall="1"] [data-wall-card="builtin:4"]')?.getAttribute('data-active') ?? null,
+    }));
+    await page.locator('[data-recipe-wall="1"] [data-wall-card="builtin:4"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-recipe-wall="1"]'), null, { timeout: 5_000 });
+    await frames(page, 4);
+    const afterPickDefault = await readEdit(page, manifest.raw1);
+
+    // 4. Reopen wall and click genuinely active card (builtin:4) -> closes cleanly with no rev/undo bump
     const beforeSame = await readEdit(page, manifest.raw1);
     await page.locator('[data-act="recipe-wall"]').first().click();
-    await page.waitForSelector('[data-recipe-wall="1"] .wall-card.on', { timeout: 10_000 });
+    await page.waitForSelector('[data-recipe-wall="1"] .wall-card.on[data-wall-card="builtin:4"]', { timeout: 10_000 });
+    const activeCountWhenSelected = await page.locator('[data-recipe-wall="1"] .wall-card[data-active="1"]').count();
     await page.locator('[data-recipe-wall="1"] .wall-card.on').first().click();
     await page.waitForFunction(() => !document.querySelector('[data-recipe-wall="1"]'), null, { timeout: 5_000 });
     await frames(page, 3);
     const afterSame = await readEdit(page, manifest.raw1);
 
-    // 5. Reopen wall, pick a different card -> updates stage/top/strip, scrolls strip, Cmd+Z reverts
+    // 5. Reopen wall, pick a different card -> updates stage/top/strip, scrolls strip,
+    // resumes horizontal strip auto-bake (P1 #2 regression), and Cmd+Z reverts
     const beforePick = await readEdit(page, manifest.raw1);
     await page.locator('[data-act="recipe-wall"]').first().click();
     await page.waitForSelector('[data-recipe-wall="1"] .wall-card:not(.on)', { timeout: 10_000 });
@@ -319,6 +350,28 @@ async function runComputer(browser) {
       const cr = card.getBoundingClientRect();
       return cr.left >= sr.left - 2 && cr.right <= sr.right + 2;
     }, targetCard.id);
+
+    // P1 #2 regression: scroll an unpainted far-end card in the horizontal strip into view and verify it bakes & draws
+    const stripBakeCandidate = await page.evaluate(() => {
+      const strip = document.querySelector('.editor [data-recipes="1"]');
+      const cards = [...(strip?.querySelectorAll('.rc') ?? [])];
+      const unpainted = [...cards].reverse().find((c) => !(c.querySelector('.th')?.dataset.drawn));
+      if (!unpainted || !strip) return null;
+      unpainted.scrollIntoView({ inline: 'center', block: 'nearest' });
+      strip.dispatchEvent(new Event('scroll'));
+      return unpainted.dataset.card ?? null;
+    });
+    let stripResumedBake = false;
+    if (stripBakeCandidate) {
+      stripResumedBake = await page
+        .waitForFunction(
+          (id) => Boolean(document.querySelector(`.editor [data-recipes="1"] .rc[data-card="${id}"] .th`)?.dataset.drawn),
+          stripBakeCandidate,
+          { timeout: 20_000 },
+        )
+        .then(() => true)
+        .catch(() => false);
+    }
 
     await page.keyboard.press(`${MOD_KEY}+z`);
     await page.waitForFunction(
@@ -368,7 +421,20 @@ async function runComputer(browser) {
       entryInsideStrip: entryInfo.insideStrip,
       lutSubEntryCount,
       backToRecipeEntryCount,
-      wall: { ...wall, looksFilteredCount },
+      wall: {
+        ...wall,
+        looksFilteredCount,
+        stageZoomBlockedWhileOpen: stageDuringWallKeys.zoom === stageBeforeKeys.zoom,
+        compareBlockedWhileOpen: stageDuringWallKeys.title === stageBeforeKeys.title && stageDuringWallKeys.title !== '原图',
+      },
+      pickUnsetDefault: {
+        activeCountBefore: unsetActiveBeforeDefault.activeCount,
+        defaultActiveAttrBefore: unsetActiveBeforeDefault.defaultActiveAttr,
+        choiceAfter: afterPickDefault.choiceId,
+        revDelta: (afterPickDefault.rev ?? 0) - (beforePickDefault.rev ?? 0),
+        undoDelta: (afterPickDefault.histCounts?.undo ?? 0) - (beforePickDefault.histCounts?.undo ?? 0),
+        stripActiveAfter: afterPickDefault.stripActiveId,
+      },
       escClose: {
         wallGone: (await page.locator('[data-recipe-wall="1"]').count()) === 0,
         screen: escMeta.screen,
@@ -379,6 +445,7 @@ async function runComputer(browser) {
         canvasCountBefore,
       },
       pickActive: {
+        activeCountWhenSelected,
         wallGone: (await page.locator('[data-recipe-wall="1"]').count()) === 0,
         revUnchanged: afterSame.rev === beforeSame.rev,
         undoCountUnchanged: afterSame.histCounts?.undo === beforeSame.histCounts?.undo,
@@ -390,6 +457,8 @@ async function runComputer(browser) {
         topTitleMatches: afterPick.topTitle.includes(targetCard.name),
         stripActiveMatches: afterPick.stripActiveId === targetCard.id,
         stripActiveInView,
+        stripBakeCandidate,
+        stripResumedBake,
         undoDelta: (afterPick.histCounts?.undo ?? 0) - (beforePick.histCounts?.undo ?? 0),
         afterCmdZRestored: afterCmdZ.choiceId === beforePick.choiceId && afterCmdZ.topTitle === beforePick.topTitle,
       },
@@ -462,10 +531,18 @@ async function runPhonePortrait(browser) {
     const backCanvasesReleased = await checkCanvasesReleased(page);
     const backScreen = await page.evaluate(() => document.querySelector('.app')?.dataset.screen ?? null);
 
-    // Reopen and pick active card -> closes wall, does NOT enter fine-tune, no rev/undo bump
+    // Pick builtin:4 from unset state first -> genuinely selects builtin:4
+    await page.locator('[data-act="recipe-wall"]').first().click();
+    await page.waitForSelector('[data-recipe-wall="1"] [data-wall-card="builtin:4"]', { timeout: 10_000 });
+    await page.locator('[data-recipe-wall="1"] [data-wall-card="builtin:4"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-recipe-wall="1"]'), null, { timeout: 5_000 });
+    await frames(page, 4);
+
+    // Reopen and pick genuinely active card (builtin:4) -> closes wall, does NOT enter fine-tune, no rev/undo bump
     const beforeSame = await readEdit(page, manifest.raw1);
     await page.locator('[data-act="recipe-wall"]').first().click();
-    await page.waitForSelector('[data-recipe-wall="1"] .wall-card.on', { timeout: 10_000 });
+    await page.waitForSelector('[data-recipe-wall="1"] .wall-card.on[data-wall-card="builtin:4"]', { timeout: 10_000 });
+    const activeCountWhenSelectedPh = await page.locator('[data-recipe-wall="1"] .wall-card[data-active="1"]').count();
     await page.locator('[data-recipe-wall="1"] .wall-card.on').first().click();
     await page.waitForFunction(() => !document.querySelector('[data-recipe-wall="1"]'), null, { timeout: 5_000 });
     await frames(page, 3);
@@ -552,6 +629,7 @@ async function runPhonePortrait(browser) {
         canvasesReleased: backCanvasesReleased,
       },
       pickActive: {
+        activeCountWhenSelected: activeCountWhenSelectedPh,
         wallGone: (await page.locator('[data-recipe-wall="1"]').count()) === 0,
         revUnchanged: afterSame.rev === beforeSame.rev,
         undoCountUnchanged: afterSame.histCounts?.undo === beforeSame.histCounts?.undo,

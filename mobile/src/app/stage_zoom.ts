@@ -249,15 +249,15 @@ export class StageZoom {
   private readonly onKeyDown = (ev: KeyboardEvent): void => {
     if (this.destroyed || ev.defaultPrevented || !this.stage.isConnected) return;
     if (ev.ctrlKey || ev.metaKey || ev.altKey || textTarget(ev.target)) return;
+    if (document.querySelector('.scrim:not([hidden])')) return;
+    try {
+      if (document.querySelector(':popover-open:not([popover="manual"])')) return;
+    } catch {
+      /* ignore */
+    }
     const key = ev.key;
     if (key === 'f' || key === 'F') {
       if (!isComputer() || ev.repeat) return;
-      if (document.querySelector('.scrim:not([hidden])')) return;
-      try {
-        if (document.querySelector(':popover-open:not([popover="manual"])')) return;
-      } catch {
-        /* ignore */
-      }
       ev.preventDefault();
       this.toggleFullView();
       return;

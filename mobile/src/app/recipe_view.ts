@@ -90,7 +90,7 @@ export class RecipeView {
     this.wallHost = new RecipeWallHost({
       shell: () => this.shellEl(), api: this.api, engine: this.engine, photo: this.photo,
       rawKey: () => this.rawKey, scene: () => this.scene(),
-      levelsOf: (card, scene) => this.levelsOf(card, scene), activeCard: (scene) => this.target(scene),
+      levelsOf: (card, scene) => this.levelsOf(card, scene), activeCard: (scene) => this.activeCard(scene),
       geometry: () => this.hooks.geometry(), isDragging: () => this.hooks.dragging(),
       bakeCtrl: this.bakeCtrl, currentShelf: () => this.which,
       ipadMode: () => this.ipadMode, fineTune: () => this.fineTune, phoneHead: this.head,
@@ -414,6 +414,7 @@ export class RecipeView {
     this.pick(card, false);
     this.lastScrolledCardId = null;
     this.scheduleScrollActive(card.id);
+    void this.renderCards(this.scene(), this.token);
   }
 
   private buildHead(scene: Scene): void {

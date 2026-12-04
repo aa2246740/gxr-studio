@@ -160,8 +160,10 @@ def test_mobile_ux_recipe_wall_desktop_phone_and_landscape(tmp_path: Path) -> No
         and wall_pc["ariaLabel"] == "配方墙"
         and 4 <= wall_pc["cols"] <= 5
         and wall_pc["totalCards"] >= 26
-        and wall_pc["activeCount"] == 1,
-        f"computer wall structure and 4-5 columns on 26+ recipes: {wall_pc}",
+        and wall_pc["activeCount"] == 0
+        and wall_pc["stageZoomBlockedWhileOpen"] is True
+        and wall_pc["compareBlockedWhileOpen"] is True,
+        f"computer wall structure, unset activeCount=0, and blocked stage keys: {wall_pc}",
     )
     check(
         wall_pc["shelves"] == ["all", "builtin", "looks", "mine"]
@@ -190,10 +192,24 @@ def test_mobile_ux_recipe_wall_desktop_phone_and_landscape(tmp_path: Path) -> No
         f"computer Esc closes only wall, restores focus, keeps photo unchanged and zeroes canvases: {esc_pc}",
     )
 
+    unset_pc = pc["pickUnsetDefault"]
+    check(
+        unset_pc["activeCountBefore"] == 0
+        and unset_pc["defaultActiveAttrBefore"] == "0"
+        and unset_pc["choiceAfter"] == "builtin:4"
+        and unset_pc["revDelta"] == 1
+        and unset_pc["undoDelta"] == 1
+        and unset_pc["stripActiveAfter"] == "builtin:4",
+        f"computer clicking builtin:4 from unset state applies it instead of skipping: {unset_pc}",
+    )
+
     same_pc = pc["pickActive"]
     check(
-        same_pc["wallGone"] is True and same_pc["revUnchanged"] is True and same_pc["undoCountUnchanged"] is True,
-        f"computer clicking active recipe card closes wall without rev/undo bump: {same_pc}",
+        same_pc["activeCountWhenSelected"] == 1
+        and same_pc["wallGone"] is True
+        and same_pc["revUnchanged"] is True
+        and same_pc["undoCountUnchanged"] is True,
+        f"computer clicking genuinely active recipe card closes wall without rev/undo bump: {same_pc}",
     )
 
     pick_pc = pc["pickDifferent"]
@@ -204,9 +220,11 @@ def test_mobile_ux_recipe_wall_desktop_phone_and_landscape(tmp_path: Path) -> No
         and pick_pc["topTitleMatches"] is True
         and pick_pc["stripActiveMatches"] is True
         and pick_pc["stripActiveInView"] is True
+        and pick_pc["stripBakeCandidate"] is not None
+        and pick_pc["stripResumedBake"] is True
         and pick_pc["undoDelta"] == 1
         and pick_pc["afterCmdZRestored"] is True,
-        f"computer pick different card applies, scrolls strip, and Cmd+Z reverts: {pick_pc}",
+        f"computer pick different card applies, scrolls strip, resumes strip bake, and Cmd+Z reverts: {pick_pc}",
     )
 
     coex_pc = pc["sameAsPrevCoexist"]
@@ -243,8 +261,8 @@ def test_mobile_ux_recipe_wall_desktop_phone_and_landscape(tmp_path: Path) -> No
         and ph["looksFilteredCount"] > 0
         and ph["paintedVisibleCount"] >= 2
         and ph["paintedTotalCount"] < ph["totalCards"]
-        and ph["activeCount"] == 1,
-        f"phone portrait wall 2 cols, Looks filter, lazy visible cards rendered: {ph}",
+        and ph["activeCount"] == 0,
+        f"phone portrait wall 2 cols, Looks filter, lazy visible cards, unset activeCount=0: {ph}",
     )
     check(
         ph["backClose"]["wallGone"] is True
@@ -254,7 +272,8 @@ def test_mobile_ux_recipe_wall_desktop_phone_and_landscape(tmp_path: Path) -> No
         f"phone portrait back button closes wall cleanly: {ph['backClose']}",
     )
     check(
-        ph["pickActive"]["wallGone"] is True
+        ph["pickActive"]["activeCountWhenSelected"] == 1
+        and ph["pickActive"]["wallGone"] is True
         and ph["pickActive"]["revUnchanged"] is True
         and ph["pickActive"]["undoCountUnchanged"] is True
         and ph["pickActive"]["fineTuneStillHidden"] is True,
