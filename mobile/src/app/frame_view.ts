@@ -42,6 +42,7 @@ export interface FrameHost {
   backdrop: () => HTMLCanvasElement | null;
   backdropKey?: () => string;
   onChange: () => void;
+  onPreview?: () => void;
   isAlive?: () => boolean;
   onOptionsChange?: (open: boolean) => void;
   onBack?: () => void;
@@ -233,6 +234,12 @@ export class FrameView {
     this.host.onChange();
   }
 
+  private previewed(): void {
+    if (!this.aliveNow()) return;
+    this.refresh();
+    (this.host.onPreview ?? this.host.onChange)();
+  }
+
   private syncSubView(): void {
     const style = this.photo.border.style;
     if (style === 'none' && this.optionsOpen) {
@@ -351,7 +358,7 @@ export class FrameView {
     moreChip.dataset.act = 'frame-more';
     moreChip.addEventListener('click', () => {
       if (!this.aliveNow()) return;
-      openFrameMoreSheet(this.shell, this.photo, () => this.changed(), () => this.aliveNow());
+      openFrameMoreSheet(this.shell, this.photo, () => this.changed(), () => this.aliveNow(), () => this.previewed());
     });
     chips.append(moreChip);
 

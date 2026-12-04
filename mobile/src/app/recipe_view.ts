@@ -553,7 +553,7 @@ export class RecipeView {
     const next = this.scene();
     this.syncSubView(next);
     this.applyLook(next, true);
-    this.hooks.onEditedChanged?.();
+    this.hooks.onEditedChanged?.(); this.hooks.onCommit?.();
     void this.renderCards(next, this.token);
   }
 
@@ -621,7 +621,7 @@ export class RecipeView {
     this.syncRestore(card, nextScene);
     this.markApplying(!LIVE_KNOBS.has(name) && this.engine && this.hooks.mode() === 'raw' ? name : null);
     this.applyLook(nextScene, true);
-    this.hooks.onEditedChanged?.();
+    this.hooks.onEditedChanged?.(); this.hooks.onCommit?.();
     void this.renderCards(nextScene, this.token);
   }
 
@@ -669,7 +669,7 @@ export class RecipeView {
     const nextScene = this.scene();
     this.syncSubView(nextScene);
     this.applyLook(nextScene, true);
-    this.hooks.onEditedChanged?.();
+    this.hooks.onEditedChanged?.(); this.hooks.onCommit?.();
   }
 
   private applyLook(scene: Scene, userTap = false): void {

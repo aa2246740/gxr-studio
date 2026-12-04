@@ -1,0 +1,198 @@
+// 编辑器撤销 / 重做编排：维护会话级单实例历史栈、同步 pasteState.onEdit、响应 ⌘Z / ⇧⌘Z 并在恢复后重同步 GPU 与全部子视图。
+
+import { EditorHistory, MAX_HISTORY_STEPS, type HistoryPhoto } from '../lib/editor_history';
+import type { AdjustView } from './adjust_view';
+import type { CropStage } from './crop_stage';
+import type { CurvesView } from './curves_view';
+import type { EditorMedia, MediaMode } from './editor_media';
+import type { EditorNavHandle } from './editor_nav';
+import type { FrameView } from './frame_view';
+import { setEditorHistoryKeys, type EditorHistoryKeys } from './keys';
+import type { LutView } from './lut_view';
+import { releaseLooks, type AppApi, type Photo } from './model';
+import { pasteState } from './paste_state';
+import type { RecipeView } from './recipe_view';
+import type { StageDecorController } from './stage_finish';
+import type { StampBandView } from './stamp_band';
+
+export const editorHistory = new EditorHistory(MAX_HISTORY_STEPS, (photo) => {
+  releaseLooks(photo as unknown as Photo);
+});
+
+let boundApi: AppApi | null = null;
+let pasteWired = false;
+let activeRefresh: (() => void) | null = null;
+
+function exposeDevHistory(api: AppApi): void {
+  if (!import.meta.env?.DEV) return;
+  const find = (key: string): Photo | undefined => {
+    const direct = api.photo(key);
+    if (direct) return direct;
+    return api.photos().find((p) => p.stem === key || p.id === key.toLowerCase());
+  };
+  const w = window as unknown as {
+    __gxrHistory?: {
+      counts(key: string): { undo: number; redo: number };
+      canUndo(key: string): boolean;
+      canRedo(key: string): boolean;
+    };
+  };
+  w.__gxrHistory = {
+    counts: (key) => {
+      const p = find(key);
+      return p ? editorHistory.counts(api.session(), p as unknown as HistoryPhoto) : { undo: 0, redo: 0 };
+    },
+    canUndo: (key) => {
+      const p = find(key);
+      return p ? editorHistory.canUndo(api.session(), p as unknown as HistoryPhoto) : false;
+    },
+    canRedo: (key) => {
+      const p = find(key);
+      return p ? editorHistory.canRedo(api.session(), p as unknown as HistoryPhoto) : false;
+    },
+  };
+}
+
+/** 绑定全局 pasteState.onEdit 同步：粘贴或撤销粘贴改动任何已跟踪照片时，历史栈紧跟最新状态。 */
+export function syncHistoryApi(api: AppApi): void {
+  boundApi = api;
+  exposeDevHistory(api);
+  if (pasteWired) return;
+  pasteWired = true;
+  pasteState.onEdit((ids) => {
+    if (!boundApi) return;
+    const session = boundApi.session();
+    for (const id of ids) {
+      const photo = boundApi.photo(id);
+      if (photo && editorHistory.has(session, photo as unknown as HistoryPhoto)) {
+        editorHistory.record(session, photo as unknown as HistoryPhoto);
+      }
+    }
+    activeRefresh?.();
+  });
+}
+
+export interface EditorHistoryContext {
+  api(): AppApi;
+  photo(): Photo | null;
+  mode(): MediaMode;
+  token(): number;
+  dragging(): boolean;
+  media(): EditorMedia;
+  navCtrl(): EditorNavHandle | null;
+  recipes(): RecipeView | null;
+  luts(): LutView | null;
+  adjust(): AdjustView | null;
+  curves(): CurvesView | null;
+  frames(): FrameView | null;
+  stampBand(): StampBandView | null;
+  cropStage(): CropStage | null;
+  decor(): StageDecorController | null;
+  invalidateHdr(): void;
+  push(): void;
+  fitStageCanvas(redraw?: boolean): void;
+  syncFloatHistPos(): void;
+  updateEditedDots(): void;
+}
+
+export class EditorHistoryController {
+  private restoring = false;
+  private readonly keyHooks: EditorHistoryKeys;
+  private readonly refreshHook: () => void;
+  private readonly ctx: EditorHistoryContext;
+
+  constructor(ctx: EditorHistoryContext) {
+    this.ctx = ctx;
+    this.keyHooks = {
+      undo: () => {
+        this.undo();
+      },
+      redo: () => {
+        this.redo();
+      },
+    };
+    this.refreshHook = () => this.syncNav();
+  }
+
+  onOpen(photo: Photo): void {
+    const api = this.ctx.api();
+    syncHistoryApi(api);
+    editorHistory.ensureBase(api.session(), photo as unknown as HistoryPhoto);
+    activeRefresh = this.refreshHook;
+    setEditorHistoryKeys(this.keyHooks, this.keyHooks);
+  }
+
+  syncNav(): void {
+    const nav = this.ctx.navCtrl();
+    const photo = this.ctx.photo();
+    if (!nav || !photo) return;
+    const session = this.ctx.api().session();
+    const hp = photo as unknown as HistoryPhoto;
+    nav.setHistory(editorHistory.canUndo(session, hp), editorHistory.canRedo(session, hp));
+  }
+
+  record(): void {
+    if (this.restoring) return;
+    const photo = this.ctx.photo();
+    if (!photo) return;
+    const session = this.ctx.api().session();
+    editorHistory.record(session, photo as unknown as HistoryPhoto);
+    this.syncNav();
+  }
+
+  undo(): boolean {
+    return this.apply('undo');
+  }
+
+  redo(): boolean {
+    return this.apply('redo');
+  }
+
+  destroy(): void {
+    if (activeRefresh === this.refreshHook) activeRefresh = null;
+    setEditorHistoryKeys(null, this.keyHooks);
+  }
+
+  private apply(dir: 'undo' | 'redo'): boolean {
+    if (this.restoring || this.ctx.dragging()) return false;
+    const photo = this.ctx.photo();
+    if (!photo) return false;
+    this.ctx.curves()?.cancelDrag();
+    const session = this.ctx.api().session();
+    const hp = photo as unknown as HistoryPhoto;
+    this.restoring = true;
+    try {
+      const res = dir === 'undo' ? editorHistory.undo(session, hp) : editorHistory.redo(session, hp);
+      if (!res.changed) return false;
+      const cropStage = this.ctx.cropStage();
+      if (res.geometryChanged) {
+        cropStage?.syncFromPhoto(false);
+        if (this.ctx.mode() === 'raw') {
+          this.ctx.recipes()?.neutral(null);
+          void this.ctx.media().neutralCards(photo, `raw:${photo.id}`, this.ctx.token());
+        }
+        this.ctx.decor()?.onCropChanged();
+      } else {
+        cropStage?.syncFromPhoto(true);
+      }
+      this.ctx.recipes()?.refresh();
+      this.ctx.luts()?.refresh();
+      this.ctx.adjust()?.refresh();
+      this.ctx.curves()?.refresh();
+      this.ctx.frames()?.refresh();
+      this.ctx.stampBand()?.refresh();
+      void this.ctx.decor()?.sync();
+      this.ctx.invalidateHdr();
+      this.ctx.push();
+      if (res.geometryChanged) {
+        this.ctx.fitStageCanvas(true);
+        this.ctx.syncFloatHistPos();
+      }
+      this.ctx.updateEditedDots();
+      this.syncNav();
+      return true;
+    } finally {
+      this.restoring = false;
+    }
+  }
+}

@@ -19,6 +19,7 @@ const CORNER_ORDER: readonly StampCorner[] = ['br', 'bl', 'tr', 'tl'];
 export interface StampBandHooks {
   isAlive(): boolean;
   onChange(): void;
+  onPreview?: () => void;
   onBack?: () => void;
 }
 
@@ -62,7 +63,7 @@ export class StampBandView {
     detail.dataset.act = 'stamp-sheet';
     detail.addEventListener('click', () => {
       if (!this.hooks.isAlive()) return;
-      openStampSheet(this.shell, this.photo, () => this.changed(), () => this.hooks.isAlive());
+      openStampSheet(this.shell, this.photo, () => this.changed(), () => this.hooks.isAlive(), () => this.previewed());
     });
     row1.append(left, detail);
 
@@ -110,5 +111,11 @@ export class StampBandView {
     if (!this.hooks.isAlive()) return;
     this.refresh();
     this.hooks.onChange();
+  }
+
+  private previewed(): void {
+    if (!this.hooks.isAlive()) return;
+    this.refresh();
+    (this.hooks.onPreview ?? this.hooks.onChange)();
   }
 }

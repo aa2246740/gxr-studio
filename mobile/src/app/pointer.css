@@ -23,6 +23,8 @@
   .app .ipad-status-btn:hover:not(:disabled),
   .app .ipad-lut-row:hover:not(:disabled),
   .app .full-view-btn:hover:not(:disabled),
+  .app .nav-hist-btn:hover:not(:disabled),
+  .app .compare-hold:hover:not(:disabled) .compare-dot,
   .app .dock-rail-toggle:hover:not(:disabled),
   .app .hdr-toggle:hover:not(:disabled) { filter: brightness(1.18); }
 

@@ -25,6 +25,8 @@ import { groupsAnd, groupsText, pasteState, rangeOf } from './paste_state';
 import { showToast } from './toast';
 
 const jpegCopyrightCache = new WeakMap<File, Promise<string | null>>();
+const UNDO_ICON = 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11';
+const REDO_ICON = 'M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13';
 
 async function photoCopyright(photo: Photo): Promise<string | null> {
   const known = mergeCopyright(photo.jpgMeta?.copyright, photo.dngMeta?.copyright);
@@ -281,17 +283,24 @@ export interface EditorNavHandle {
   setHolding(on: boolean): void;
   setIpadLayout(ipad: boolean): void;
   setFullView(collapsed: boolean): void;
+  setHistory(canUndo: boolean, canRedo: boolean): void;
   destroy(): void;
 }
 
-/** 编辑器顶栏：返回「照片」、中间配方名 +「第几张 / 共几张」（不含文件名，长按看原图时第二行切为「原图」）、右侧全屏（仅电脑/iPad）、HDR 开关与可用 ⋯。 */
+/** 编辑器顶栏：返回「照片」、中间配方名 +「第几张 / 共几张」（不含文件名，长按看原图时第二行切为「原图」）、右侧渐进撤销/重做、全屏（仅电脑/iPad）、HDR 开关与可用 ⋯。 */
 export function mountEditorNav(
   shell: HTMLElement,
   api: AppApi,
   photo: Photo,
   index: number,
   total: number,
-  hooks?: { onToggleFullView?: () => void; onRefresh?: () => void; sdrNote?: () => string | null },
+  hooks?: {
+    onToggleFullView?: () => void;
+    onRefresh?: () => void;
+    sdrNote?: () => string | null;
+    onUndo?: () => void;
+    onRedo?: () => void;
+  },
 ): EditorNavHandle {
   const sdrNote = hooks?.sdrNote;
   const nav = el('header', 'nav');
@@ -326,6 +335,34 @@ export function mountEditorNav(
   title.append(recipeEl, posEl);
 
   const right = el('div', 'nav-r');
+  const histGroup = el('div', 'nav-history');
+  histGroup.setAttribute('role', 'group');
+  histGroup.setAttribute('aria-label', '撤销与重做');
+  histGroup.hidden = true;
+  const mac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+  const undoBtn = button('nav-hist-btn', '');
+  undoBtn.dataset.act = 'undo';
+  undoBtn.setAttribute('aria-label', '撤销');
+  undoBtn.disabled = true;
+  if (isComputer()) undoBtn.title = mac ? '撤销（⌘Z）' : '撤销（Ctrl+Z）';
+  undoBtn.append(icon(UNDO_ICON), el('span', 'nav-hist-lab', '撤销'));
+  undoBtn.addEventListener('click', () => hooks?.onUndo?.());
+
+  const redoBtn = button('nav-hist-btn', '');
+  redoBtn.dataset.act = 'redo';
+  redoBtn.setAttribute('aria-label', '重做');
+  redoBtn.disabled = true;
+  if (isComputer()) redoBtn.title = mac ? '重做（⇧⌘Z）' : '重做（Ctrl+Y）';
+  redoBtn.append(icon(REDO_ICON), el('span', 'nav-hist-lab', '重做'));
+  redoBtn.addEventListener('click', () => hooks?.onRedo?.());
+  histGroup.append(undoBtn, redoBtn);
+
+  const setHistory = (canUndo: boolean, canRedo: boolean) => {
+    histGroup.hidden = !canUndo && !canRedo;
+    undoBtn.disabled = !canUndo;
+    redoBtn.disabled = !canRedo;
+  };
+
   const fullViewBtn = button('full-view-btn', '全屏');
   fullViewBtn.dataset.act = 'full-view';
   fullViewBtn.setAttribute('aria-pressed', 'false');
@@ -386,7 +423,7 @@ export function mountEditorNav(
   more.setAttribute('aria-label', '这张照片');
   more.addEventListener('click', () => openEditorMoreSheet(shell, api, photo));
 
-  right.append(hdrWrap, more);
+  right.append(histGroup, hdrWrap, more);
   nav.append(back, title, right);
   const setIpadLayout = (ipad: boolean) => {
     if (ipad) {
@@ -426,6 +463,7 @@ export function mountEditorNav(
     setHolding,
     setIpadLayout,
     setFullView,
+    setHistory,
     destroy: () => {
       closeHdrNote(false);
       window.removeEventListener('keydown', onArrow);

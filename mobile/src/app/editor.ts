@@ -5,6 +5,7 @@ import type { Engine } from '../../../frontend/src/index';
 import { NEUTRAL_BAKE_KEY } from '../lib/neutral';
 import { AdjustView, toAdjust } from './adjust_view';
 import { showCalibSheet } from './calib_ui';
+import { CompareButton } from './compare_btn';
 import { CropStage, DEFAULT_GEOMETRY } from './crop_stage';
 import { openCurvesSheet } from './curves_sheet';
 import { mountCurves, previewCurve, type CurvesView } from './curves_view';
@@ -13,6 +14,7 @@ import { el } from './dom';
 import { EditorBand, positionFloatHist } from './editor_band';
 import { EditorBar, type BandTool, type BarTool } from './editor_bar';
 import { createHistWidget, editedFlagsOf, fitGpuCanvas, HistPoller, observeStageBox, syncEditorBarOrder, type HistWidget, type StageBoxCache } from './editor_hist';
+import { EditorHistoryController } from './editor_history_wire';
 import { createEditorIpadBridge, type EditorIpadBridge } from './editor_ipad_bridge';
 import { EditorMedia, NO_GPU_DETAIL, NO_GPU_RAW_DETAIL, NO_GPU_TITLE, type MediaMode } from './editor_media';
 import { openExportOptions, startQuickExport, syncExportDock } from './export_ui';
@@ -84,76 +86,48 @@ export class EditorView {
   settled: Promise<void> = Promise.resolve();
   private offPaste: (() => void) | null = null;
   private navCtrl: EditorNavHandle | null = null;
+  private compareBtn: CompareButton | null = null;
+  private readonly historyCtrl: EditorHistoryController;
   private readonly host: HTMLElement;
   private readonly shell: HTMLElement;
   private readonly api: AppApi;
   private readonly engine: Engine | null;
   private readonly media: EditorMedia;
   private readonly histPoller = new HistPoller({
-    engine: () => this.engine,
-    token: () => this.token,
-    isStill: () => this.mode === 'still',
-    isOpen: () => this.histOpen,
-    isDragging: () => this.dragging,
-    widget: () => this.histWidget,
+    engine: () => this.engine, token: () => this.token, isStill: () => this.mode === 'still',
+    isOpen: () => this.histOpen, isDragging: () => this.dragging, widget: () => this.histWidget,
     fitStageCanvas: () => this.fitStageCanvas(true),
   });
   private readonly hdr = createHdrPreview({
-    photo: () => this.photo,
-    api: () => this.api,
-    dragging: () => this.dragging,
-    holding: () => this.holding,
-    engine: () => this.engine,
-    onShowing: () => this.renderStageLabel(),
-    recipeKey: () => this.recipeKey,
-    lutToken: () => this.lutToken,
-    knobs: () => this.photo?.knobs ?? zeroKnobs(),
-    mode: () => this.mode,
+    photo: () => this.photo, api: () => this.api, dragging: () => this.dragging, holding: () => this.holding,
+    engine: () => this.engine, onShowing: () => this.renderStageLabel(), recipeKey: () => this.recipeKey,
+    lutToken: () => this.lutToken, knobs: () => this.photo?.knobs ?? zeroKnobs(), mode: () => this.mode,
   });
 
   constructor(host: HTMLElement, shell: HTMLElement, api: AppApi, engine: Engine | null) {
-    this.host = host;
-    this.shell = shell;
-    this.api = api;
-    this.engine = engine;
+    this.host = host; this.shell = shell; this.api = api; this.engine = engine;
     this.media = new EditorMedia({
-      api: () => this.api,
-      engine: () => this.engine,
-      host: () => this.host,
-      shell: () => this.shell,
-      photo: () => this.photo,
-      mode: () => this.mode,
-      setMode: (m) => {
-        this.mode = m;
-      },
-      nextToken: () => ++this.token,
-      same: (token, photo, version, session, rev) => this.same(token, photo, version, session, rev),
-      gpuCanvas: () => this.gpuCanvas,
-      stillCanvas: () => this.still,
-      placeholderEl: () => this.placeholder,
-      cropStage: () => this.cropStage,
-      setSharp: (bitmap) => {
-        this.sharp?.close();
-        this.sharp = bitmap;
-      },
-      setLookCaption: (text) => {
-        this.lookCaption = text;
-      },
-      lookCaption: () => this.lookCaption,
-      caption: () => this.caption,
-      isCropActive: () => this.activeTool === 'crop',
-      setLabel: (text) => this.setLabel(text),
-      push: () => this.push(),
-      setAdjustDisabled: (disabled) => this.adjust?.setDisabled(disabled),
-      startRecipes: (key) => this.recipes?.start(key),
+      api: () => this.api, engine: () => this.engine, host: () => this.host, shell: () => this.shell,
+      photo: () => this.photo, mode: () => this.mode, setMode: (m) => { this.mode = m; },
+      nextToken: () => ++this.token, same: (token, photo, version, session, rev) => this.same(token, photo, version, session, rev),
+      gpuCanvas: () => this.gpuCanvas, stillCanvas: () => this.still, placeholderEl: () => this.placeholder,
+      cropStage: () => this.cropStage, setSharp: (bitmap) => { this.sharp?.close(); this.sharp = bitmap; },
+      setLookCaption: (text) => { this.lookCaption = text; }, lookCaption: () => this.lookCaption, caption: () => this.caption,
+      isCropActive: () => this.activeTool === 'crop', setLabel: (text) => this.setLabel(text), push: () => this.push(),
+      setAdjustDisabled: (disabled) => this.adjust?.setDisabled(disabled), startRecipes: (key) => this.recipes?.start(key),
       refreshRecipes: () => { this.recipes?.refresh(); this.navCtrl?.refresh(); },
-      setNeutralRecipe: (bitmap) => this.recipes?.neutral(bitmap),
-      startLuts: (key) => this.luts?.start(key),
-      onMediaReady: () => {
-        this.fitStageCanvas(true);
-        this.decor?.onMediaReady(); this.ipad?.syncNoGpu(); if (!this.engine) this.hdr.sync(); // 说明条和舞台同时定下说什么
-      },
+      setNeutralRecipe: (bitmap) => this.recipes?.neutral(bitmap), startLuts: (key) => this.luts?.start(key),
+      onMediaReady: () => { this.fitStageCanvas(true); this.decor?.onMediaReady(); this.ipad?.syncNoGpu(); if (!this.engine) this.hdr.sync(); },
       syncFloatHistPos: () => this.syncFloatHistPos(),
+    });
+    this.historyCtrl = new EditorHistoryController({
+      api: () => this.api, photo: () => this.photo, mode: () => this.mode, token: () => this.token,
+      dragging: () => this.dragging, media: () => this.media, navCtrl: () => this.navCtrl,
+      recipes: () => this.recipes, luts: () => this.luts, adjust: () => this.adjust, curves: () => this.curves,
+      frames: () => this.frames, stampBand: () => this.stampBand, cropStage: () => this.cropStage,
+      decor: () => this.decor, invalidateHdr: () => this.hdr.invalidate(), push: () => this.push(),
+      fitStageCanvas: (r) => this.fitStageCanvas(r), syncFloatHistPos: () => this.syncFloatHistPos(),
+      updateEditedDots: () => this.updateEditedDots(),
     });
   }
 
@@ -163,6 +137,7 @@ export class EditorView {
     const index = this.api.photos().findIndex((item) => item.id === photo.id);
     lookCache.setOpen(photo);
     pasteState.gridLeft();
+    this.historyCtrl.onOpen(photo);
     this.offPaste?.();
     this.offPaste = pasteState.onEdit((ids) => {
       if (this.photo && ids.has(this.photo.id) && this.api.photo(this.photo.id) === this.photo) this.api.open(this.photo.id);
@@ -190,21 +165,13 @@ export class EditorView {
     lookCache.setOpen(null);
     this.offPaste?.();
     this.offPaste = null;
-    this.navCtrl?.destroy();
-    this.navCtrl = null;
+    this.navCtrl?.destroy(); this.navCtrl = null;
+    this.historyCtrl.destroy();
+    this.compareBtn?.destroy(); this.compareBtn = null;
     this.dragging = this.holding = this.histOpen = false;
-    this.stageZoom?.destroy();
-    this.cropStage?.destroy();
-    this.pvObserver?.disconnect();
-    this.sharp?.close();
-    this.recipes?.destroy();
-    this.adjust?.destroy();
-    this.curves?.destroy();
-    this.frames?.destroy();
-    this.ipad?.destroy();
-    this.scrubPill?.destroy();
-    this.decor?.destroy();
-    this.luts?.destroy();
+    this.stageZoom?.destroy(); this.cropStage?.destroy(); this.pvObserver?.disconnect(); this.sharp?.close();
+    this.recipes?.destroy(); this.adjust?.destroy(); this.curves?.destroy(); this.frames?.destroy();
+    this.ipad?.destroy(); this.scrubPill?.destroy(); this.decor?.destroy(); this.luts?.destroy();
     this.stageZoom = this.cropStage = this.pvObserver = this.sharp = null;
     this.boxCache.pv = this.boxCache.stage = null;
     this.recipes = this.adjust = this.curves = this.frames = this.stampBand = null;
@@ -264,7 +231,7 @@ export class EditorView {
       pvEl: () => this.pv,
       caption: () => this.caption,
       holding: () => this.holding,
-      setHolding: (on) => this.setHolding(on),
+      setHolding: (on) => this.compareBtn?.setStageHold(on),
       setLabel: (text) => this.setLabel(text),
       enterDrag: () => this.enterDrag(),
       leaveDrag: () => this.leaveDrag(),
@@ -282,7 +249,7 @@ export class EditorView {
           this.recipes?.refresh();
           this.decor?.onCropChanged();
           this.frames?.refresh();
-          this.updateEditedDots();
+          this.updateEditedDots(); this.historyCtrl.record();
           this.syncFloatHistPos();
         }
       },
@@ -299,7 +266,10 @@ export class EditorView {
       onToggleFullView: () => this.toggleBandCollapsed(),
       onRefresh: () => this.ipad?.syncDockRail(this.recipeSub),
       sdrNote: () => this.hdr.screenNoteText(),
+      onUndo: () => { this.historyCtrl.undo(); },
+      onRedo: () => { this.historyCtrl.redo(); },
     });
+    this.historyCtrl.syncNav();
     const nav = this.navCtrl.el;
 
     const stage = el('div', 'stage');
@@ -321,7 +291,10 @@ export class EditorView {
     const histWidget = createHistWidget();
     histWidget.root.hidden = true;
     this.histWidget = histWidget;
-    stage.append(pv, histWidget.root, this.scrubPill.el());
+    this.compareBtn?.destroy();
+    this.holding = false;
+    this.compareBtn = new CompareButton({ onHold: (on) => this.setHolding(on) });
+    stage.append(pv, histWidget.root, this.scrubPill.el(), this.compareBtn.el());
 
     this.pvObserver = observeStageBox(stage, pv, this.boxCache, () => {
       this.fitStageCanvas();
@@ -334,7 +307,7 @@ export class EditorView {
       isCropActive: () => this.activeTool === 'crop',
       onTap: () => this.toggleBandCollapsed(),
       onSwipe: (dir) => { if (this.photo) this.api.swipe(this.photo.id, dir); },
-      onHold: (on) => this.setHolding(on),
+      onHold: (on) => this.compareBtn?.setStageHold(on),
       imageSize: () => (this.photo ? photoExportSize(this.photo, this.engine) : null),
       // 电脑上：Ctrl/⌘ + 滚轮、捏合、双击和 + / - / 0 缩放，F 收起面板，按住 \ 看原图（stage_zoom.ts）。
     });
@@ -356,6 +329,7 @@ export class EditorView {
       lutActive: () => this.photo?.lut !== null,
       onScrub,
       onEditedChanged: () => this.updateEditedDots(),
+      onCommit: () => this.historyCtrl.record(),
     });
     this.luts = new LutView(this.shell, this.api, this.engine, photo, {
       mode: () => this.mode,
@@ -368,6 +342,7 @@ export class EditorView {
         this.ipad?.syncSub(this.recipeSub, this.photo?.lut !== null);
         this.updateEditedDots();
       },
+      onCommit: () => this.historyCtrl.record(),
       openRecipe: () => this.setRecipeSub('recipe'),
     });
     this.adjust?.destroy();
@@ -383,6 +358,7 @@ export class EditorView {
       histVisible: () => this.histOpen,
       onScrub,
       onEditedChanged: () => this.updateEditedDots(),
+      onCommit: () => this.historyCtrl.record(),
     });
     if (!this.engine) this.adjust.setDisabled(true);
     const cropPanelEl = this.cropStage.createPanel();
@@ -409,13 +385,15 @@ export class EditorView {
       backdropKey: () => this.decor?.backdrop()?.key ?? '',
       isAlive: viewAlive,
       onBack: () => this.selectBandTool('more', true),
-      onChange: () => { void this.decor?.sync(); this.hdr.invalidate(); this.stampBand?.refresh(); this.updateEditedDots(); },
+      onPreview: () => { void this.decor?.sync(); this.hdr.invalidate(); this.stampBand?.refresh(); this.updateEditedDots(); },
+      onChange: () => { void this.decor?.sync(); this.hdr.invalidate(); this.stampBand?.refresh(); this.updateEditedDots(); this.historyCtrl.record(); },
     });
 
     this.stampBand = new StampBandView(this.shell, photo, {
       isAlive: viewAlive,
       onBack: () => this.selectBandTool('more', true),
-      onChange: () => { void this.decor?.sync(); this.hdr.invalidate(); this.frames?.refresh(); this.updateEditedDots(); },
+      onPreview: () => { void this.decor?.sync(); this.hdr.invalidate(); this.frames?.refresh(); this.updateEditedDots(); },
+      onChange: () => { void this.decor?.sync(); this.hdr.invalidate(); this.frames?.refresh(); this.updateEditedDots(); this.historyCtrl.record(); },
     });
 
     this.curves = mountCurves(this.curves, {
@@ -424,6 +402,7 @@ export class EditorView {
       enterDrag: () => this.enterDrag(false),
       leaveDrag: () => this.leaveDrag(),
       dragging: () => this.dragging,
+      onCommit: () => this.historyCtrl.record(),
     });
     this.curves.panelEl().hidden = true;
 
@@ -554,6 +533,7 @@ export class EditorView {
     this.band?.setTool(tool);
     this.bar?.setActive(tool, Boolean(this.band?.isCollapsed()));
     if (prev === 'crop' || tool === 'crop') { void this.decor?.sync(); this.cropStage?.syncTabMode(); }
+    this.compareBtn?.setHidden(tool === 'crop' || this.dragging);
     if (dockChanged) this.refitStage();
     this.syncFloatHistPos();
   }
@@ -648,18 +628,22 @@ export class EditorView {
       this.requestHist();
     } else {
       this.histPoller.stop();
+      this.syncFloatHistPos();
     }
     return this.histOpen;
   }
 
   private syncFloatHistPos(): void {
-    if (isIpadLayout(this.layoutMode) || !this.histOpen || !this.stage || !this.pv || !this.histWidget) return;
-    const photo = this.photo;
-    const dims = photo ? photoExportSize(photo, this.engine) : null;
-    positionFloatHist(this.stage, this.pv, this.histWidget.root, dims ? { w: dims[0], h: dims[1] } : null);
+    if (!isIpadLayout(this.layoutMode) && this.histOpen && this.stage && this.pv && this.histWidget) {
+      const photo = this.photo;
+      const dims = photo ? photoExportSize(photo, this.engine) : null;
+      positionFloatHist(this.stage, this.pv, this.histWidget.root, dims ? { w: dims[0], h: dims[1] } : null);
+    }
+    this.compareBtn?.position(this.stage, this.histWidget?.root ?? null);
   }
 
   private setHolding(on: boolean): void {
+    if (!this.photo) { this.holding = false; return; }
     this.holding = on;
     this.navCtrl?.setHolding(on);
     this.renderStageLabel();
@@ -732,6 +716,7 @@ export class EditorView {
     if (this.dragging) return;
     this.dragging = true;
     if (layout) this.shell.dataset.drag = '1';
+    this.compareBtn?.setHidden(this.activeTool === 'crop' || layout);
     this.api.watch('drag', true);
     const token = this.token;
     requestAnimationFrame(() => {
@@ -742,6 +727,8 @@ export class EditorView {
   private leaveDrag(): void {
     this.dragging = false;
     this.shell.dataset.drag = '0';
+    this.compareBtn?.setHidden(this.activeTool === 'crop');
+    this.syncFloatHistPos();
     this.api.watch('drag', false);
     const token = this.token;
     requestAnimationFrame(() => {

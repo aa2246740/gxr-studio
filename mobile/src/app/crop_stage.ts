@@ -227,6 +227,28 @@ export class CropStage {
     this.cropPanel?.sync();
   }
 
+  /** 撤销 / 重做还原照片状态后同步裁剪框、面板和预览几何；`light` 为真时仅刷新状态点与面板。 */
+  syncFromPhoto(light = false): void {
+    if (this.destroyed) return;
+    this.paintTabDot();
+    if (light) {
+      if (this.host.active()) this.cropPanel?.sync();
+      return;
+    }
+    this.ix.cancel(false);
+    this.draftRect = null;
+    this.draftAngle = null;
+    this.straightenBaseRect = null;
+    this.straightening = false;
+    this.replyDuringHold = false;
+    this.exportSize = null;
+    this.ix.resetView();
+    this.cropPanel?.showError(null);
+    this.cropPanel?.sync();
+    if (this.host.active()) this.renderOverlay();
+    void this.applyPreviewGeometry();
+  }
+
   syncTabMode(): void {
     if (this.destroyed) return;
     // 离开裁剪页时还没提交的滚轮缩放照样提交（看到的就是要的）；拖到一半的手势作废、不提交。

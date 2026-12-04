@@ -100,6 +100,7 @@ export interface CurvesHost {
   enterDrag(): void;
   leaveDrag(): void;
   dragging(): boolean;
+  onCommit?(): void;
 }
 
 function svgEl(tag: string, attrs: Record<string, string | number>): SVGElement {
@@ -368,9 +369,11 @@ export class CurvesView {
     const before = curveJson(photo.curve);
     const after = curveJson(next);
     photo.curve = after;
-    if (!sameCurve(before, after)) photo.rev += 1;
+    const changed = !sameCurve(before, after);
+    if (changed) photo.rev += 1;
     this.draw();
     this.host.push();
+    if (changed) this.host.onCommit?.();
   }
 
   private finish(cancel: boolean): void {
@@ -386,6 +389,8 @@ export class CurvesView {
       this.preview = photo.curve;
       changed = !sameCurve(this.committed, photo.curve);
       if (!changed) photo.curve = this.committed;
+    } else if (!cancel && changed && this.owns(photo)) {
+      changed = !sameCurve(this.committed, photo.curve);
     }
     this.drag = null;
     this.working = null;
@@ -393,14 +398,17 @@ export class CurvesView {
     this.cancelFrame();
     this.releaseCapture(pointerId);
     const current = this.host.photo() === photo;
+    let committed = false;
     if (!current || cancel || !changed) {
       if (this.owns(photo)) photo.curve = this.committed;
     } else if (this.owns(photo)) {
       photo.rev += 1;
+      committed = true;
     }
     this.draw();
     if (current) this.host.push();
     if (this.host.dragging()) this.host.leaveDrag();
+    if (committed) this.host.onCommit?.();
   }
 
   private queuePreview(photo: Photo): void {

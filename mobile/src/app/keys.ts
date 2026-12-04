@@ -17,6 +17,12 @@ export interface GridMode {
   selectAll(): void;
 }
 
+/** 编辑器撤销 / 重做快捷键回调（⌘Z / ⇧⌘Z / Ctrl+Z / Ctrl+Y）。 */
+export interface EditorHistoryKeys {
+  undo(): void;
+  redo(): void;
+}
+
 interface Layer {
   scrim: HTMLElement;
   sheet: HTMLElement | null;
@@ -32,6 +38,7 @@ const NOT_TEXT = new Set(['range', 'checkbox', 'radio', 'button', 'submit', 'res
 const layers: Layer[] = [];
 let pending: Array<{ cancel: () => void; live: () => boolean }> = [];
 let gridMode: GridMode | null = null;
+let editorHistoryKeys: EditorHistoryKeys | null = null;
 let pressed = 0;
 let lastPressed: HTMLElement | null = null;
 let installed = false;
@@ -50,10 +57,21 @@ export function arrowsOwned(target: EventTarget | null): boolean {
   return !!target.closest('[role="slider"], [role="menu"], [role="menuitem"], [role="listbox"], [role="radiogroup"], [role="spinbutton"], [popover], .ruler');
 }
 
+function isMacPlatform(): boolean {
+  return /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+}
+
 /** Mac 上是 Cmd，别的系统是 Ctrl。 */
 export function modKey(ev: MouseEvent | KeyboardEvent): boolean {
-  const mac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
-  return mac ? ev.metaKey : ev.ctrlKey;
+  return isMacPlatform() ? ev.metaKey : ev.ctrlKey;
+}
+
+function hasOpenPopover(): boolean {
+  try {
+    return Boolean(document.querySelector(':popover-open'));
+  } catch {
+    return false;
+  }
 }
 
 /** 有没有还开着的面板（网格、开始页、编辑器的都算）。 */
@@ -63,6 +81,10 @@ export function sheetOpen(): boolean {
 
 export function setGridMode(mode: GridMode | null, owner?: GridMode): void {
   if (mode || !owner || gridMode === owner) gridMode = mode;
+}
+
+export function setEditorHistoryKeys(hooks: EditorHistoryKeys | null, owner?: EditorHistoryKeys): void {
+  if (hooks || !owner || editorHistoryKeys === owner) editorHistoryKeys = hooks;
 }
 
 /** sheet_lifecycle.registerSheet 调：同一轮挂上的遮罩就是这个面板的，Esc 调它的 onCancel。 */
@@ -159,11 +181,7 @@ function escape(ev: KeyboardEvent, shell: HTMLElement, hooks: KeyHooks): void {
   // 滑块或裁剪框还按着：不切屏也不关面板，松手后一切照常（不会留下 data-drag="1"）。
   if (pressed > 0) return;
   // 原生弹出层（配方条的菜单）由浏览器自己用 Esc 关。
-  try {
-    if (document.querySelector(':popover-open')) return;
-  } catch {
-    /* 老浏览器没有 :popover-open。 */
-  }
+  if (hasOpenPopover()) return;
   const top = liveLayers().pop();
   if (top) {
     ev.preventDefault();
@@ -203,6 +221,16 @@ function onKey(ev: KeyboardEvent, shell: HTMLElement, hooks: KeyHooks): void {
   if (inTextField(ev.target)) return;
   if (ev.key === 'Escape' && !ev.altKey && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey) {
     escape(ev, shell, hooks);
+    return;
+  }
+  const lower = ev.key.toLowerCase();
+  const mac = isMacPlatform();
+  if (!ev.altKey && ((modKey(ev) && lower === 'z') || (!mac && ev.ctrlKey && !ev.metaKey && !ev.shiftKey && lower === 'y'))) {
+    const wrongMod = mac ? ev.ctrlKey : ev.metaKey;
+    if (wrongMod || hooks.screen() !== 'editor' || !editorHistoryKeys || pressed > 0 || sheetOpen() || hasOpenPopover()) return;
+    ev.preventDefault();
+    if (lower === 'y' || ev.shiftKey) editorHistoryKeys.redo();
+    else editorHistoryKeys.undo();
     return;
   }
   if ((ev.key === 'a' || ev.key === 'A') && modKey(ev) && !ev.altKey && !ev.shiftKey) {
