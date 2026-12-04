@@ -81,14 +81,15 @@
 }
 
 /* 手机横屏（右栏 197px 窄顶栏）：保持顶栏返回 / HDR / ⋯ 原装 44×44pt 热区不动，
-   将撤销/重做胶囊贴在舞台右上角（紧邻右栏顶栏左侧），避免挤压窄顶栏并保持双方均满足 44×44pt 热区。 */
+   将撤销/重做胶囊纵向贴在舞台右上黑边（宽 44px、距右栏 6px），避开裁剪右上角手柄（tr）并保持 44×44pt 热区。 */
 .app[data-layout="phone-landscape"] .screen.editor > .nav .nav-history {
   position: fixed;
-  top: 6px;
-  right: calc(197px + var(--safe-right) + 8px);
+  top: 8px;
+  right: calc(197px + var(--safe-right) + 6px);
   z-index: 6;
+  flex-direction: column;
   gap: 2px;
-  padding: 0 2px;
+  padding: 2px 0;
   border-radius: 999px;
   background: rgba(18, 18, 20, 0.72);
   backdrop-filter: blur(8px);
