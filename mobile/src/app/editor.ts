@@ -436,7 +436,6 @@ export class EditorView {
       onToggleHist: () => { this.toggleHist(); },
       onSubChange: (sub) => this.setRecipeSub(sub),
       onRecipeFilter: () => this.recipes?.openFilter(),
-      onStageDismissPeek: (pointerId) => this.stageZoom?.ignorePointer(pointerId),
     });
 
     const recipeSlot = el('div', 'band-slot');

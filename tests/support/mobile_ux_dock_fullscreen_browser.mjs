@@ -521,6 +521,16 @@ async function runIpad(browser, label, width, height) {
     await frames(page, 3);
     const frameAfterStageTap = await readState(page);
 
+    // Next immediate stage tap with the same pointerId must NOT be swallowed (enters full view normally on iPad)
+    await page.mouse.click(frameCompact.stageRect.x + frameCompact.stageRect.w * 0.5, frameCompact.stageRect.y + 40);
+    await page.waitForTimeout(400);
+    await frames(page, 3);
+    const frameAfterSecondTap = await readState(page);
+    if (frameAfterSecondTap.collapsed === '1') {
+      await page.locator('.editor .nav [data-act="full-view"]').first().click();
+      await frames(page, 4);
+    }
+
     // Full-view button on iPad (and tapping photo syncs button)
     await page.locator('.editor .nav [data-act="full-view"]').first().click();
     await frames(page, 4);
@@ -550,6 +560,7 @@ async function runIpad(browser, label, width, height) {
       dockH: frameCompact.dockRect.h,
       stageTapClosedPeek: frameAfterStageTap.dockPeek === '0',
       stageTapKeptPanels: frameAfterStageTap.collapsed === '0',
+      nextStageTapWorked: frameAfterSecondTap.collapsed === '1',
     };
     res.fullView = {
       noComputerTitle: adjust.fullBtnTitle === null,

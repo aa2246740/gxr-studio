@@ -245,8 +245,9 @@ def test_mobile_ux_dock_collapse_peek_and_fullscreen(tmp_path: Path) -> None:
             pad["frame"]["compact"] == "1"
             and 35 <= pad["frame"]["dockH"] <= 37
             and pad["frame"]["stageTapClosedPeek"]
-            and pad["frame"]["stageTapKeptPanels"],
-            f"{key} frame compact & stage tap dismisses peek without collapsing: {pad['frame']}",
+            and pad["frame"]["stageTapKeptPanels"]
+            and pad["frame"]["nextStageTapWorked"],
+            f"{key} frame compact & stage tap dismisses peek without swallowing next gesture: {pad['frame']}",
         )
         check(
             pad["fullView"]["noComputerTitle"]

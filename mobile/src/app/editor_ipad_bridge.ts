@@ -242,7 +242,6 @@ export function createEditorIpadBridge(opts: {
   onToggleHist: () => void;
   onSubChange: (sub: 'recipe' | 'lut') => void;
   onRecipeFilter: () => void;
-  onStageDismissPeek?: (pointerId: number) => void;
 }): EditorIpadBridge {
   const watch: LayoutWatch = watchViewportLayout(opts.shell, (mode) => opts.onLayoutChange(mode));
   const histArea = createIpadHistArea(opts.onToggleHist);
@@ -259,7 +258,6 @@ export function createEditorIpadBridge(opts: {
     onSubChange: opts.onSubChange,
     onRecipeFilter: opts.onRecipeFilter,
     onStep: (dir) => opts.api.swipe(opts.photo.id, dir),
-    onStageDismissPeek: opts.onStageDismissPeek,
   });
 
   const syncDockRail = (recipeSub: 'recipe' | 'lut'): void => {

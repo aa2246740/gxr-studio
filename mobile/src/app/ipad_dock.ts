@@ -36,7 +36,6 @@ export interface IpadDockHooks {
   onSubChange(sub: 'recipe' | 'lut'): void;
   onRecipeFilter(): void;
   onStep(dir: -1 | 1): void;
-  onStageDismissPeek?(pointerId: number): void;
 }
 
 export class IpadDock {
@@ -56,7 +55,6 @@ export class IpadDock {
   private readonly prevBtn: HTMLButtonElement;
   private readonly countEl: HTMLElement;
   private readonly nextBtn: HTMLButtonElement;
-  private readonly hooks: IpadDockHooks;
   private screen: HTMLElement | null = null;
   private sub: 'recipe' | 'lut' = 'recipe';
   private compact = false;
@@ -69,7 +67,6 @@ export class IpadDock {
   private outsideBound = false;
 
   constructor(api: AppApi, currentPhotoId: string, hooks: IpadDockHooks) {
-    this.hooks = hooks;
     this.root = el('div', 'ipad-dock');
     this.root.dataset.ipadDock = '1';
     this.root.dataset.dockCompact = '0';
@@ -282,7 +279,6 @@ export class IpadDock {
     if (onStage) {
       // 在 document 捕获阶段阻断发往舞台的 pointerdown（window 捕获已由 keys.ts 记账），避免裁剪平移/手柄拖拽与舞台缩放误触发。
       ev.stopPropagation();
-      this.hooks.onStageDismissPeek?.(ev.pointerId);
     }
   };
 
