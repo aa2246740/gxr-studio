@@ -10,6 +10,8 @@ import { HDR_NO_RAW } from '../lib/hdr_text';
 import { loadExportHdr, saveExportHdr, watchExportHdr } from '../lib/prefs';
 import { adoptedSelectionOf, DEFAULT_CARD, namesOnly, recipeUnitOf, shelf, shelves, tagAmountLevels } from '../lib/recipes';
 import { NOTHING_COPIED, ONLY_SOURCE } from '../lib/paste_text';
+import { isComputer } from '../lib/save_mode';
+import { fullViewButtonState } from './dock_state';
 import { button, el, icon, ICON } from './dom';
 import { arrowsOwned, sheetOpen } from './keys';
 import { formatView } from './grid_filter';
@@ -275,11 +277,20 @@ export interface EditorNavHandle {
   el: HTMLElement;
   refresh(): void;
   setHolding(on: boolean): void;
+  setIpadLayout(ipad: boolean): void;
+  setFullView(collapsed: boolean): void;
   destroy(): void;
 }
 
-/** 编辑器顶栏：返回「照片」、中间配方名 +「第几张 / 共几张」（不含文件名，长按看原图时第二行切为「原图」）、右侧 HDR 开关与可用 ⋯。 */
-export function mountEditorNav(shell: HTMLElement, api: AppApi, photo: Photo, index: number, total: number): EditorNavHandle {
+/** 编辑器顶栏：返回「照片」、中间配方名 +「第几张 / 共几张」（不含文件名，长按看原图时第二行切为「原图」）、右侧全屏（仅电脑/iPad）、HDR 开关与可用 ⋯。 */
+export function mountEditorNav(
+  shell: HTMLElement,
+  api: AppApi,
+  photo: Photo,
+  index: number,
+  total: number,
+  hooks?: { onToggleFullView?: () => void; onRefresh?: () => void },
+): EditorNavHandle {
   const nav = el('header', 'nav');
   nav.dataset.photoId = photo.id; // 导出条按它找这张（同名的两张 stem 一样）
   const back = button('nb nav-back', '');
@@ -312,6 +323,19 @@ export function mountEditorNav(shell: HTMLElement, api: AppApi, photo: Photo, in
   title.append(recipeEl, posEl);
 
   const right = el('div', 'nav-r');
+  const fullViewBtn = button('full-view-btn', '全屏');
+  fullViewBtn.dataset.act = 'full-view';
+  fullViewBtn.setAttribute('aria-pressed', 'false');
+  fullViewBtn.addEventListener('click', () => hooks?.onToggleFullView?.());
+  const setFullView = (collapsed: boolean) => {
+    const state = fullViewButtonState(collapsed, isComputer());
+    if (fullViewBtn.textContent !== state.label) fullViewBtn.textContent = state.label;
+    fullViewBtn.setAttribute('aria-pressed', state.pressed);
+    if (state.title) fullViewBtn.title = state.title;
+    else fullViewBtn.removeAttribute('title');
+  };
+  setFullView(false);
+
   const canHdr = photo.dng !== null;
   const hdrWrap = el('span', 'hdr-wrap');
   const hdrBtn = button('hdr-toggle', 'HDR');
@@ -351,10 +375,18 @@ export function mountEditorNav(shell: HTMLElement, api: AppApi, photo: Photo, in
 
   right.append(hdrWrap, more);
   nav.append(back, title, right);
+  const setIpadLayout = (ipad: boolean) => {
+    if (ipad) {
+      if (fullViewBtn.parentElement !== right) right.insertBefore(fullViewBtn, hdrWrap);
+    } else {
+      fullViewBtn.remove();
+    }
+  };
 
   const refresh = () => {
     syncHead();
     syncHdr();
+    hooks?.onRefresh?.();
   };
   const setHolding = (on: boolean) => {
     posEl.textContent = on ? '原图' : posText;
@@ -378,6 +410,8 @@ export function mountEditorNav(shell: HTMLElement, api: AppApi, photo: Photo, in
     el: nav,
     refresh,
     setHolding,
+    setIpadLayout,
+    setFullView,
     destroy: () => {
       window.removeEventListener('keydown', onArrow);
       offHdr();
