@@ -103,8 +103,12 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
   private droppedBatchPhotos = new WeakMap<ActiveBatchView, Set<string>>();
   /** 因切换/修改/删除出片样式而整体作废的批次（含切换时仍在 running、之后才陆续 ok 的条目）。 */
   private droppedPresetBatches = new WeakSet<ActiveBatchView>();
-  /** 切换样式后用户显式点「重试」的旧样式批次：在再次切换样式前不被 dropStale 误删。 */
+  /** 切换样式后用户显式点「重试」的整批新任务：在再次切换样式前不被 dropStale 误删。 */
   private retryExemptBatches = new WeakSet<ActiveBatchView>();
+  /** 切换样式后在原批次上显式点「重试」的精确条目 id（如 `p1#half:2`）：不放行同照片其他已作废子条目。 */
+  private retryExemptEntries = new WeakMap<ActiveBatchView, Set<string>>();
+  /** 已通过 preserveBatch 移入 carryover 的显式重试成片：在再次切换样式前不被 dropStale 误删。 */
+  private retryExemptFiles = new WeakSet<File>();
   /** 因预设作废而不再提供的 File 对象引用（按 File 身份跟踪，浅拷贝 ReadyEntry 同样能拦住）。 */
   private droppedFiles = new WeakSet<File>();
   /** 做好以后又改过、成片作废了、还没重做的照片 id：下一次从就绪条交出以后一起重做（就绪条收起就忘掉）。 */
@@ -244,17 +248,22 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
     }
   }
 
-  /** 用户在切换样式后显式点击「重试」：放行该批次的本次重试，直到下一次再切换样式。 */
+  /**
+   * 用户在切换样式后显式点击「重试」：放行本次重试直到下一次再切换样式。
+   * 传 `retryEntryIds`（原批次内重做失败子项）时仅按精确条目 id 豁免，绝不放行同照片（如半格 `#half:1` / 双联）其余已作废条目。
+   */
   markBatchRetryExempt(batch: ActiveBatchView | null, retryEntryIds?: readonly string[]): void {
     if (!batch) return;
-    this.retryExemptBatches.add(batch);
     if (retryEntryIds && retryEntryIds.length) {
-      this.droppedPresetBatches.delete(batch);
-      const dropped = this.droppedBatchPhotos.get(batch);
-      if (dropped) {
-        for (const entryId of retryEntryIds) dropped.delete(basePhotoId(entryId));
+      let set = this.retryExemptEntries.get(batch);
+      if (!set) {
+        set = new Set();
+        this.retryExemptEntries.set(batch, set);
       }
+      for (const entryId of retryEntryIds) set.add(entryId);
+      return;
     }
+    this.retryExemptBatches.add(batch);
   }
 
   /**
@@ -263,9 +272,16 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
    * 防止跑完进入 ready 后经就绪条/preserveBatch/share 把旧样式文件交出去。
    */
   invalidateForPresetChange(batch: ActiveBatchView | null, activePresetFp: string, fromUserSwitch = false): string[] {
-    if (fromUserSwitch) this.retryExemptBatches = new WeakSet();
+    const prevBatchExempt = fromUserSwitch && batch ? this.retryExemptBatches.has(batch) : false;
+    const prevEntryExempt = fromUserSwitch && batch ? this.retryExemptEntries.get(batch) : undefined;
+    if (fromUserSwitch) {
+      this.retryExemptBatches = new WeakSet();
+      this.retryExemptEntries = new WeakMap();
+      this.retryExemptFiles = new WeakSet();
+    }
     const dropped = new Set<string>();
     this.carryover = this.carryover.filter((entry) => {
+      if (this.retryExemptFiles.has(entry.file)) return true;
       if (!this.sharedIds.has(entry.id) && !presetFresh(entry.presetFp, activePresetFp)) {
         dropped.add(basePhotoId(entry.id));
         this.droppedFiles.add(entry.file);
@@ -275,14 +291,16 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
     });
     if (batch && batch.phase !== 'closed' && !this.retryExemptBatches.has(batch) && !presetFresh(batch.presetFp, activePresetFp)) {
       this.droppedPresetBatches.add(batch);
+      const exempt = this.retryExemptEntries.get(batch);
       for (const item of batch.staged) {
-        if (!this.sharedIds.has(item.id)) this.droppedFiles.add(item.file);
+        if (!this.sharedIds.has(item.id) && !exempt?.has(item.id)) this.droppedFiles.add(item.file);
       }
       for (const [entryId, state] of batch.states) {
-        if (this.sharedIds.has(entryId)) continue;
+        if (this.sharedIds.has(entryId) || exempt?.has(entryId)) continue;
         if (state === 'ok' || state === 'run' || state === 'wait') {
           const id = basePhotoId(entryId);
-          const already = this.droppedBatchPhotos.get(batch)?.has(id) ?? false;
+          const wasExempt = prevBatchExempt || (prevEntryExempt?.has(entryId) ?? false);
+          const already = !wasExempt && (this.droppedBatchPhotos.get(batch)?.has(id) ?? false);
           this.markBatchPhotoDropped(batch, id);
           if (state === 'ok' && !already) dropped.add(id);
         }
@@ -310,7 +328,7 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
         if (
           state === 'ok' &&
           !this.sharedIds.has(entryId) &&
-          !this.isBatchPhotoDropped(batch, id) &&
+          (this.isRetryExempt(batch, entryId) || !this.isBatchPhotoDropped(batch, id)) &&
           this.currentRev(id, batch.revs?.get(id))
         ) {
           made.set(id, batch.revs?.get(id));
@@ -355,11 +373,19 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
   current(entry: ReadyEntry, batch?: ActiveBatchView | null, activePresetFp?: string): boolean {
     if (this.droppedFiles.has(entry.file)) return false;
     const pid = basePhotoId(entry.id);
-    if (batch && this.isBatchPhotoDropped(batch, pid)) return false;
-    if (activePresetFp !== undefined && !(batch && this.retryExemptBatches.has(batch)) && !presetFresh(entry.presetFp, activePresetFp)) {
+    const exempt = this.isRetryExempt(batch, entry.id, entry.file);
+    if (batch && !exempt && this.isBatchPhotoDropped(batch, pid)) return false;
+    if (activePresetFp !== undefined && !exempt && !presetFresh(entry.presetFp, activePresetFp)) {
       return false;
     }
     return this.currentRev(pid, entry.rev);
+  }
+
+  private isRetryExempt(batch: ActiveBatchView | null | undefined, entryId?: string, file?: File): boolean {
+    if (file && this.retryExemptFiles.has(file)) return true;
+    if (!batch) return false;
+    if (this.retryExemptBatches.has(batch)) return true;
+    return entryId !== undefined && (this.retryExemptEntries.get(batch)?.has(entryId) ?? false);
   }
 
   private markBatchPhotoDropped(batch: ActiveBatchView, photoId: string): void {
@@ -416,6 +442,7 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
 
     for (const entry of entries) {
       if (this.sharedIds.has(entry.id) || !this.current(entry, batch)) continue;
+      if (this.isRetryExempt(batch, entry.id, entry.file)) this.retryExemptFiles.add(entry.file);
       const idx = this.carryover.findIndex((c) => c.id === entry.id);
       if (idx >= 0) this.carryover[idx] = entry;
       else this.carryover.push(entry);
@@ -559,6 +586,8 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
     this.droppedBatchPhotos = new WeakMap();
     this.droppedPresetBatches = new WeakSet();
     this.retryExemptBatches = new WeakSet();
+    this.retryExemptEntries = new WeakMap();
+    this.retryExemptFiles = new WeakSet();
     this.droppedFiles = new WeakSet();
     this.owed.clear();
     this.currentOptions = null;

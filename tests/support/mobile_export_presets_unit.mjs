@@ -690,6 +690,60 @@ test('ExportQueueState invalidates stale ready entries on preset change and pres
   const fpC = presets.presetFingerprint(null);
   assert.deepEqual(q3.invalidateForPresetChange(retryBatch, fpC, true), ['p1']);
   assert.deepEqual(q3.readyEntries([], [retryEntry], retryBatch, fpC), []);
+
+  // Half-frame / "both" mode R2 regression:
+  // While running, p1 (diptych) and p1#half:1 are still running when user switches Preset A -> Preset B;
+  // afterwards p1#half:1 finishes ok (never in droppedFiles at switch time) and p1#half:2 fails.
+  // Retrying ONLY p1#half:2 in-place must exempt ONLY p1#half:2, NEVER un-dropping p1 or p1#half:1!
+  const q4 = new ExportQueueState();
+  const hfFileDiptych = new File([new Uint8Array(20)], 'P1.jpg', { type: 'image/jpeg' });
+  const hfFile1 = new File([new Uint8Array(18)], 'P1-1.jpg', { type: 'image/jpeg' });
+  const hfFile2Retry = new File([new Uint8Array(19)], 'P1-2.jpg', { type: 'image/jpeg' });
+  const hfBatch = {
+    phase: 'running',
+    states: new Map([
+      ['p1', 'run'],
+      ['p1#half:1', 'wait'],
+      ['p1#half:2', 'wait'],
+    ]),
+    failures: new Map(),
+    staged: [],
+    revs: new Map([['p1', 0]]),
+    presetFp: fpA,
+    savedCount: () => 0,
+  };
+  assert.deepEqual(q4.invalidateForPresetChange(hfBatch, fpB, true), []);
+  // Switch happened while all 3 were still running/waiting; now diptych + half:1 turn ok and half:2 fails:
+  hfBatch.states.set('p1', 'ok');
+  hfBatch.states.set('p1#half:1', 'ok');
+  hfBatch.states.set('p1#half:2', 'fail');
+  hfBatch.staged.push({ id: 'p1', file: hfFileDiptych }, { id: 'p1#half:1', file: hfFile1 });
+  hfBatch.failures.set('p1#half:2', { id: 'p1#half:2', stem: 'P1', kind: 'error', message: 'fail' });
+  hfBatch.phase = 'ready';
+
+  const hfEntryDip = { id: 'p1', stem: 'P1', file: hfFileDiptych, rev: 0, presetFp: fpA };
+  const hfEntry1 = { id: 'p1#half:1', stem: 'P1', file: hfFile1, rev: 0, presetFp: fpA };
+  assert.deepEqual(q4.readyEntries([], [hfEntryDip, hfEntry1], hfBatch, fpB), []);
+
+  // User clicks Retry on p1#half:2 -> only p1#half:2 is exempted!
+  q4.markBatchRetryExempt(hfBatch, ['p1#half:2']);
+  hfBatch.failures.clear();
+  hfBatch.states.set('p1#half:2', 'ok');
+  hfBatch.staged.push({ id: 'p1#half:2', file: hfFile2Retry });
+  const hfEntry2 = { id: 'p1#half:2', stem: 'P1', file: hfFile2Retry, rev: 0, presetFp: fpA };
+
+  // paint() runs dropStale(..., fpB): stale diptych & half:1 MUST stay blocked while retried half:2 succeeds
+  q4.dropStale(hfBatch, () => photo, fpB);
+  const hfReady = q4.readyEntries([], [hfEntryDip, hfEntry1, hfEntry2], hfBatch, fpB);
+  assert.deepEqual(hfReady.map((e) => e.id), ['p1#half:2']);
+  assert.equal(q4.current(hfEntryDip, hfBatch, fpB), false);
+  assert.equal(q4.current(hfEntry1, hfBatch, fpB), false);
+  assert.equal(q4.current(hfEntry2, hfBatch, fpB), true);
+
+  // Another preset switch invalidates even the retried half:2 immediately and reports ['p1'] for repaint
+  assert.deepEqual(q4.invalidateForPresetChange(hfBatch, fpC, true), ['p1']);
+  assert.deepEqual(q4.readyEntries([], [hfEntryDip, hfEntry1, hfEntry2], hfBatch, fpC), []);
+  assert.equal(q4.current(hfEntry2, hfBatch, fpC), false);
 });
 
 test('estimatePeak evaluates preset-resolved item and scales numeric ExportSize properly', async () => {
