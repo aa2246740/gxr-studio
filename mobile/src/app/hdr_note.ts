@@ -137,6 +137,15 @@ export function showHdrNote(trigger: HTMLButtonElement, message: string): void {
   place(card, trigger);
 }
 
+function hasBlockingLayer(): boolean {
+  if (document.querySelector('.scrim:not([hidden])')) return true;
+  try {
+    return Boolean(document.querySelector(':popover-open:not([popover="manual"])'));
+  } catch {
+    return false;
+  }
+}
+
 /** 同步 HDR 胶囊上的黄点、无障碍描述和说明卡片；`message` 为空时移除黄点并收起卡片。 */
 export function syncHdrNoteIndicator(
   hdrBtn: HTMLButtonElement,
@@ -169,7 +178,7 @@ export function syncHdrNoteIndicator(
   } else if (openCard && openCard.trigger === hdrBtn && isOpen(openCard.card)) {
     openCard.msgEl.textContent = sentence;
     place(openCard.card, hdrBtn);
-  } else if (opts.autoShow && !seen() && !openCard) {
+  } else if (opts.autoShow && !seen() && !openCard && !hasBlockingLayer()) {
     showHdrNote(hdrBtn, message);
   }
 }
