@@ -1,10 +1,54 @@
-// 成片怎么交出去（2026-11-26）：电脑浏览器（没有触摸点、指针精确）直接下载；手机和 iPad 开系统共享面板。
-// iPadOS Safari 报的是 Mac 的 UA，但有触摸点，所以仍算 iPad，走共享。每次现查，不缓存。
+// 成片怎么交出去（2026-11-26）：电脑浏览器直接下载；手机和 iPad 开系统共享面板。
+// iPadOS Safari（含配妙控键盘）报 Mac 的 UA 且有触摸点，仍算 iPad 走共享；
+// Windows / 桌面 Linux / ChromeOS 触屏电脑会同时报 maxTouchPoints > 0 与 (pointer: fine)，明确识别为电脑。每次现查，不缓存。
+
+export interface ComputerEnv {
+  userAgent?: string;
+  platform?: string;
+  uaPlatform?: string;
+  uaMobile?: boolean;
+  maxTouchPoints?: number;
+  /** `(pointer: fine)` 是否成立。 */
+  finePointer?: boolean;
+}
+
+export function readComputerEnv(): ComputerEnv {
+  const nav = typeof navigator === 'object' && navigator ? navigator : null;
+  if (!nav) return {};
+  const uad = (nav as Navigator & { userAgentData?: { platform?: unknown; mobile?: unknown } }).userAgentData;
+  return {
+    userAgent: typeof nav.userAgent === 'string' ? nav.userAgent : '',
+    platform: typeof nav.platform === 'string' ? nav.platform : '',
+    uaPlatform: typeof uad?.platform === 'string' ? uad.platform : '',
+    uaMobile: typeof uad?.mobile === 'boolean' ? uad.mobile : undefined,
+    maxTouchPoints: typeof nav.maxTouchPoints === 'number' ? nav.maxTouchPoints : undefined,
+    finePointer: typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(pointer: fine)').matches,
+  };
+}
+
+function isNonAppleDesktopOs(env: ComputerEnv): boolean {
+  if (env.uaMobile === true) return false;
+  const ua = env.userAgent ?? '';
+  const platform = env.platform ?? '';
+  const uaPlatform = env.uaPlatform ?? '';
+  if (/\b(Android|iPhone|iPad|iPod|Mobile)\b/i.test(ua)) return false;
+  if (/\b(Android|iPhone|iPad|iPod)\b/i.test(platform)) return false;
+  if (/\b(Android|iOS|iPhone|iPad)\b/i.test(uaPlatform)) return false;
+  if (/\bWindows\b/i.test(ua) || /^Win/i.test(platform) || /^Windows$/i.test(uaPlatform)) return true;
+  if (/\bCrOS\b/i.test(ua) || /^Chrome OS$/i.test(uaPlatform)) return true;
+  return /\bLinux\b/i.test(ua) && /\b(X11|Wayland|Ubuntu|Fedora)\b/i.test(ua);
+}
+
+/** 电脑浏览器判定（纯函数）：支持无触控电脑与带触屏/触控 HID 的 Windows/桌面 Linux/ChromeOS，绝不误判 iPad/iPhone/Android。 */
+export function isComputerEnv(env: ComputerEnv = readComputerEnv()): boolean {
+  if (env.finePointer !== true) return false;
+  if (typeof env.maxTouchPoints !== 'number') return false;
+  if (env.maxTouchPoints === 0) return true;
+  return isNonAppleDesktopOs(env);
+}
 
 export function isComputer(): boolean {
-  const nav = globalThis.navigator as Navigator | undefined;
-  if (!nav || nav.maxTouchPoints !== 0) return false;
-  return typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(pointer: fine)').matches;
+  return isComputerEnv();
 }
 
 /** 底栏和导出选项上的主按钮：手机「存到相册」，电脑「导出」（做好后点就绪条的「下载 JPG」才下载，2026-11-30）。 */
