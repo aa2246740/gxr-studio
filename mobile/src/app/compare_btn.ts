@@ -37,6 +37,7 @@ export class CompareButton {
   private activePointerId: number | null = null;
   private keyHeld = false;
   private stageHeld = false;
+  private latchedHold = false;
   private combinedHolding = false;
   private destroyed = false;
 
@@ -111,10 +112,23 @@ export class CompareButton {
     this.syncCombined();
   }
 
+  /** 右键菜单「看原图」切换的锁定原图态：失焦、隐藏、销毁或自动释放监听都会安全清零。 */
+  setLatchedHold(on: boolean): void {
+    const next = on && !this.destroyed && !this.btn.hidden;
+    if (this.latchedHold === next) return;
+    this.latchedHold = next;
+    this.syncCombined();
+  }
+
+  isLatchedHold(): boolean {
+    return this.latchedHold;
+  }
+
   releaseAll(): void {
     const pid = this.activePointerId;
     this.activePointerId = null;
     this.keyHeld = false;
+    this.latchedHold = false;
     if (pid !== null) this.releaseCapture(pid);
     this.syncCombined();
   }
@@ -158,7 +172,7 @@ export class CompareButton {
   }
 
   private syncCombined(): void {
-    const next = this.stageHeld || this.activePointerId !== null || this.keyHeld;
+    const next = this.stageHeld || this.activePointerId !== null || this.keyHeld || this.latchedHold;
     this.btn.classList.toggle('active', next);
     this.btn.setAttribute('aria-pressed', next ? 'true' : 'false');
     if (this.combinedHolding === next) return;

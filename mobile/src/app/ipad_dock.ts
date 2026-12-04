@@ -25,7 +25,7 @@ function canHoverPeek(): boolean {
 
 function hasOpenPopupOrSheet(): boolean {
   try {
-    if (document.querySelector(':popover-open')) return true;
+    if (document.querySelector(':popover-open:not([popover="manual"])')) return true;
   } catch {
     /* 老浏览器没有 :popover-open。 */
   }

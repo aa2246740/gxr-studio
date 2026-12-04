@@ -2,6 +2,7 @@
 // 开机时装一次（boot.ts）。所有面板都是「.scrim + 面板」一起挂上去的，这里看着 DOM 记下打开的先后；
 // 在 sheet_lifecycle.ts 登记过的编辑器面板，Esc 就是「取消」，调它登记的 onCancel；其余的等于点一下遮罩。
 // 自己处理 Esc 的面板（导出、关机图、下载兜底）先拿到按键并 preventDefault，这里就不再动别的。
+import { isComputer } from '../lib/save_mode';
 import { dismissDockPeek } from './ipad_dock';
 import { leaveStageFullView } from './stage_zoom';
 
@@ -23,6 +24,12 @@ export interface EditorHistoryKeys {
   redo(): void;
 }
 
+/** 编辑器复制 / 粘贴调整快捷键回调（⌘C / ⌘V / Ctrl+C / Ctrl+V）。 */
+export interface EditorCopyPasteKeys {
+  copy(): void;
+  paste(): void;
+}
+
 interface Layer {
   scrim: HTMLElement;
   sheet: HTMLElement | null;
@@ -39,6 +46,7 @@ const layers: Layer[] = [];
 let pending: Array<{ cancel: () => void; live: () => boolean }> = [];
 let gridMode: GridMode | null = null;
 let editorHistoryKeys: EditorHistoryKeys | null = null;
+let editorCopyPasteKeys: EditorCopyPasteKeys | null = null;
 let pressed = 0;
 let lastPressed: HTMLElement | null = null;
 let installed = false;
@@ -68,7 +76,7 @@ export function modKey(ev: MouseEvent | KeyboardEvent): boolean {
 
 function hasOpenPopover(): boolean {
   try {
-    return Boolean(document.querySelector(':popover-open'));
+    return Boolean(document.querySelector(':popover-open:not([popover="manual"])'));
   } catch {
     return false;
   }
@@ -85,6 +93,10 @@ export function setGridMode(mode: GridMode | null, owner?: GridMode): void {
 
 export function setEditorHistoryKeys(hooks: EditorHistoryKeys | null, owner?: EditorHistoryKeys): void {
   if (hooks || !owner || editorHistoryKeys === owner) editorHistoryKeys = hooks;
+}
+
+export function setEditorCopyPasteKeys(hooks: EditorCopyPasteKeys | null, owner?: EditorCopyPasteKeys): void {
+  if (hooks || !owner || editorCopyPasteKeys === owner) editorCopyPasteKeys = hooks;
 }
 
 /** sheet_lifecycle.registerSheet 调：同一轮挂上的遮罩就是这个面板的，Esc 调它的 onCancel。 */
@@ -231,6 +243,26 @@ function onKey(ev: KeyboardEvent, shell: HTMLElement, hooks: KeyHooks): void {
     ev.preventDefault();
     if (lower === 'y' || ev.shiftKey) editorHistoryKeys.redo();
     else editorHistoryKeys.undo();
+    return;
+  }
+  if (!ev.altKey && !ev.shiftKey && modKey(ev) && (lower === 'c' || lower === 'v')) {
+    const wrongMod = mac ? ev.ctrlKey : ev.metaKey;
+    if (
+      wrongMod ||
+      ev.repeat ||
+      !isComputer() ||
+      hooks.screen() !== 'editor' ||
+      !editorCopyPasteKeys ||
+      pressed > 0 ||
+      sheetOpen() ||
+      hasOpenPopover() ||
+      Boolean(window.getSelection()?.toString())
+    ) {
+      return;
+    }
+    ev.preventDefault();
+    if (lower === 'c') editorCopyPasteKeys.copy();
+    else editorCopyPasteKeys.paste();
     return;
   }
   if ((ev.key === 'a' || ev.key === 'A') && modKey(ev) && !ev.altKey && !ev.shiftKey) {

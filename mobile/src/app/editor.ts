@@ -29,10 +29,12 @@ import { LutView } from './lut_view';
 import { zeroKnobs, type AppApi, type Photo } from './model';
 import { openMoreSheet } from './more_sheet';
 import { pasteState } from './paste_state';
-import { mountEditorNav, type EditorNavHandle } from './editor_nav';
+import { mountEditorNav, openPhotoInfoSheet, type EditorNavHandle } from './editor_nav';
 import { RecipeView } from './recipe_view';
+import { SameAsPrevUi } from './same_as_prev_ui';
 import { ScrubPill } from './scrub_pill';
 import { cancelHostSheets } from './sheet_lifecycle';
+import { StageContextMenu } from './stage_context_menu';
 import { StageDecorController } from './stage_finish';
 import { StageZoom } from './stage_zoom';
 import { StampBandView } from './stamp_band';
@@ -87,6 +89,8 @@ export class EditorView {
   private offPaste: (() => void) | null = null;
   private navCtrl: EditorNavHandle | null = null;
   private compareBtn: CompareButton | null = null;
+  private samePrev: SameAsPrevUi | null = null;
+  private stageMenu: StageContextMenu | null = null;
   private readonly historyCtrl: EditorHistoryController;
   private readonly host: HTMLElement;
   private readonly shell: HTMLElement;
@@ -168,6 +172,8 @@ export class EditorView {
     this.navCtrl?.destroy(); this.navCtrl = null;
     this.historyCtrl.destroy();
     this.compareBtn?.destroy(); this.compareBtn = null;
+    this.samePrev?.destroy(); this.samePrev = null;
+    this.stageMenu?.destroy(); this.stageMenu = null;
     this.dragging = this.holding = this.histOpen = false;
     this.stageZoom?.destroy(); this.cropStage?.destroy(); this.pvObserver?.disconnect(); this.sharp?.close();
     this.recipes?.destroy(); this.adjust?.destroy(); this.curves?.destroy(); this.frames?.destroy();
@@ -330,6 +336,22 @@ export class EditorView {
       onScrub,
       onEditedChanged: () => this.updateEditedDots(),
       onCommit: () => this.historyCtrl.record(),
+    });
+    this.samePrev?.destroy();
+    this.samePrev = new SameAsPrevUi({
+      shell: this.shell, stage, stripWrap: this.recipes.stripWrapEl(), api: this.api, photo, isAlive: viewAlive,
+      onAppliedInPlace: (geom) => this.historyCtrl.syncExternalApply(geom), onUndo: () => this.historyCtrl.undo(),
+    });
+    this.stageMenu?.destroy();
+    this.stageMenu = new StageContextMenu({
+      shell: this.shell, stage, isCropActive: () => this.activeTool === 'crop', isDragging: () => this.dragging,
+      canCopy: () => this.samePrev?.canCopyCurrent() ?? false, canPaste: () => this.samePrev?.canPasteToCurrent() ?? false,
+      canApplyGroup: () => this.samePrev?.canApplyToGroup() ?? false,
+      onCopy: () => this.samePrev?.copyCurrent(), onPaste: () => { void this.samePrev?.pasteToCurrent(); },
+      onApplyGroup: () => this.samePrev?.openApplyToGroup(),
+      isCompareHolding: () => this.holding, setCompareLatched: (on) => this.compareBtn?.setLatchedHold(on),
+      onExport: () => { if (!startQuickExport(this.shell, [photo.id])) this.api.exportPhotos([photo.id]); },
+      onPhotoInfo: () => openPhotoInfoSheet(this.shell, this.api, photo),
     });
     this.luts = new LutView(this.shell, this.api, this.engine, photo, {
       mode: () => this.mode,
@@ -520,6 +542,7 @@ export class EditorView {
     const prev = this.activeTool;
     if (expand) this.expandBand();
     this.activeTool = tool;
+    this.stageMenu?.releaseCompare();
     this.ipad?.dismissDockPeek();
     const dockChanged = this.syncDockCompact();
     if (tool === 'crop') { this.stageZoom?.reset(); this.stageZoom?.cancel(); }
@@ -654,7 +677,7 @@ export class EditorView {
   private updateEditedDots(): void {
     if (this.photo && this.bar) this.bar.setEdited(editedFlagsOf(this.photo));
     if (this.photo) this.ipad?.refreshMore(this.photo);
-    this.navCtrl?.refresh(); this.adjust?.syncCurvesDot();
+    this.navCtrl?.refresh(); this.adjust?.syncCurvesDot(); this.samePrev?.sync();
   }
 
   /** 配方那边定下了舞台该用哪张烘焙表。 */
