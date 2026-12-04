@@ -179,6 +179,20 @@ def test_mobile_ux_undo_redo_and_compare(tmp_path: Path) -> None:
     check(cmp_pc["blurReleased"] is True, f"window blur releases compare: {cmp_pc}")
     check(cmp_pc["backslashStillWorks"] is True, f"existing backslash shortcut still works: {cmp_pc}")
 
+    st_hist = pc["stampTextHistory"]
+    check(
+        st_hist
+        == {
+            "peekHidesCompare": True,
+            "midTypingNoStep": True,
+            "commitSingleStep": True,
+            "committedText": "TOKYO",
+            "oneUndoClearedAll": True,
+            "cancelNoGhostStep": True,
+        },
+        f"stamp text live preview does not pollute undo stack and peek hides compare: {st_hist}",
+    )
+
     # 2. Phone portrait 390x844 + phone landscape 844x390
     ph = report["surfaces"]["phone"]
     check(ph["untouched"]["layout"] == "phone-portrait", f"phone layout: {ph['untouched']}")

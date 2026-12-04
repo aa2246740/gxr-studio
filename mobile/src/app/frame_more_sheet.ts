@@ -50,6 +50,7 @@ export function openFrameMoreSheet(
   photo: Photo,
   onUpdate: () => void,
   isAlive: () => boolean = () => true,
+  onPreview: () => void = onUpdate,
 ): void {
   cancelHostSheets(host);
   host.querySelector('.scrim.frame-more-scrim')?.remove();
@@ -256,7 +257,7 @@ export function openFrameMoreSheet(
       photo.border = normalizeFrame({ ...photo.border, text: checked.text });
       timer = window.setTimeout(() => {
         timer = 0;
-        if (stillAlive()) onUpdate();
+        if (stillAlive()) onPreview();
       }, 140);
     };
     flushText = () => {
@@ -278,7 +279,7 @@ export function openFrameMoreSheet(
         initialText = next.text;
         onUpdate();
       } else if (next.text !== prevDraftText) {
-        onUpdate();
+        onPreview();
       }
     };
     restoreText = () => {

@@ -1,6 +1,6 @@
 // 编辑器撤销 / 重做编排：维护会话级单实例历史栈、同步 pasteState.onEdit、响应 ⌘Z / ⇧⌘Z 并在恢复后重同步 GPU 与全部子视图。
 
-import { EditorHistory, type HistoryPhoto } from '../lib/editor_history';
+import { EditorHistory, MAX_HISTORY_STEPS, type HistoryPhoto } from '../lib/editor_history';
 import type { AdjustView } from './adjust_view';
 import type { CropStage } from './crop_stage';
 import type { CurvesView } from './curves_view';
@@ -9,13 +9,15 @@ import type { EditorNavHandle } from './editor_nav';
 import type { FrameView } from './frame_view';
 import { setEditorHistoryKeys, type EditorHistoryKeys } from './keys';
 import type { LutView } from './lut_view';
-import type { AppApi, Photo } from './model';
+import { releaseLooks, type AppApi, type Photo } from './model';
 import { pasteState } from './paste_state';
 import type { RecipeView } from './recipe_view';
 import type { StageDecorController } from './stage_finish';
 import type { StampBandView } from './stamp_band';
 
-export const editorHistory = new EditorHistory();
+export const editorHistory = new EditorHistory(MAX_HISTORY_STEPS, (photo) => {
+  releaseLooks(photo as unknown as Photo);
+});
 
 let boundApi: AppApi | null = null;
 let pasteWired = false;

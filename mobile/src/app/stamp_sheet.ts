@@ -62,6 +62,7 @@ export function openStampSheet(
   photo: Photo,
   onUpdate: () => void,
   isAlive: () => boolean = () => true,
+  onPreview: () => void = onUpdate,
 ): void {
   cancelHostSheets(host);
   host.querySelector('.scrim.stamp-scrim')?.remove();
@@ -96,6 +97,7 @@ export function openStampSheet(
 
   const update = (patch: Partial<typeof photo.stamp>): void => {
     if (!stillAlive()) return;
+    flushText?.();
     if (commitStamp(photo, patch, onUpdate) && stillAlive()) renderBody();
   };
 
@@ -237,7 +239,7 @@ export function openStampSheet(
         photo.stamp = normalizeStamp({ ...photo.stamp, text: checked.text });
         timer = window.setTimeout(() => {
           timer = 0;
-          if (stillAlive()) onUpdate();
+          if (stillAlive()) onPreview();
         }, 120);
       };
       flushText = () => {
@@ -259,7 +261,7 @@ export function openStampSheet(
           initialText = next.text;
           onUpdate();
         } else if (next.text !== prevDraftText) {
-          onUpdate();
+          onPreview();
         }
       };
 

@@ -423,6 +423,71 @@ async function runComputer(browser) {
       blurReleased,
       backslashStillWorks: bsHeld && bsRel,
     };
+
+    // P1 regression: stamp live-preview typing must NOT push per-keystroke history entries, and cancel must not leave draft on stack
+    await clickTool(page, 'more');
+    await page.locator('.more-panel [data-more="stamp"]').first().click();
+    await frames(page, 3);
+    // Peek in stamp mode hides compare button cleanly so it is not covered by the overlay strip
+    await page.locator('[data-act="dock-peek-toggle"]').first().click();
+    await frames(page, 3);
+    const peekHidesCompare = !(await page.locator('.editor [data-act="compare-hold"]').isVisible());
+    await page.locator('[data-act="dock-peek-toggle"]').first().click();
+    await frames(page, 3);
+
+    await page.locator('.stamp-band [data-act="stamp-sheet"]').first().click();
+    await page.waitForSelector('.stamp-sheet', { timeout: 5_000 });
+    const stampSwitch = page.locator('.stamp-sheet input.switch').first();
+    if (!(await stampSwitch.isChecked())) {
+      await stampSwitch.click();
+      await frames(page, 3);
+    }
+    await page.locator('.stamp-sheet [aria-label="内容"] button', { hasText: /^文字$/ }).click();
+    await frames(page, 3);
+    const beforeTypingUndo = (await readState(page, stem1)).histCounts.undo;
+    const textInput = page.locator('.stamp-sheet input.txtbox').first();
+    await textInput.focus();
+    await textInput.fill('T');
+    await page.waitForTimeout(220);
+    await textInput.fill('TOKYO');
+    await page.waitForTimeout(220);
+    const midTypingUndo = (await readState(page, stem1)).histCounts.undo;
+    await page.locator('.stamp-sheet .nb.bold').first().click();
+    await page.waitForFunction(() => !document.querySelector('.stamp-sheet'), null, { timeout: 5_000 });
+    await frames(page, 4);
+    const afterCommitUndo = (await readState(page, stem1)).histCounts.undo;
+    const committedText = await page.evaluate((s) => window.__gxrEdits?.().find((r) => r.stem === s)?.stamp?.text ?? '', stem1);
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await page.keyboard.press('Meta+z');
+    await frames(page, 4);
+    const afterOneUndoText = await page.evaluate((s) => window.__gxrEdits?.().find((r) => r.stem === s)?.stamp?.text ?? '', stem1);
+
+    // Draft cancel on photo switch: typing draft + pausing >120ms + switching photo must NOT leave draft on Undo stack
+    const beforeCancelUndo = (await readState(page, stem1)).histCounts.undo;
+    await page.locator('.stamp-band [data-act="stamp-sheet"]').first().click();
+    await page.waitForSelector('.stamp-sheet', { timeout: 5_000 });
+    const cancelInput = page.locator('.stamp-sheet input.txtbox').first();
+    await cancelInput.fill('DRAFT');
+    await page.waitForTimeout(220);
+    // 直接触发切照片（走 cancelHostSheets -> cancel -> restoreText，绕开 scrim 的「完成」关闭）
+    await page.locator('[data-act="dock-next"]').first().evaluate((btn) => btn.click());
+    await page.waitForFunction((want) => document.querySelector('.screen.editor')?.dataset.photo === want, stem2, { timeout: 30_000 });
+    await page.waitForFunction((want) => document.querySelector('.app')?.dataset.settled === want, stem2, { timeout: 60_000 });
+    await frames(page, 4);
+    await page.locator('.ipad-dock .ipad-filmstrip .cell:not(.cur)').first().click();
+    await page.waitForFunction((want) => document.querySelector('.screen.editor')?.dataset.photo === want, stem1, { timeout: 30_000 });
+    await page.waitForFunction((want) => document.querySelector('.app')?.dataset.settled === want, stem1, { timeout: 60_000 });
+    await frames(page, 4);
+    const afterCancelUndoCount = (await readState(page, stem1)).histCounts.undo;
+    const afterCancelText = await page.evaluate((s) => window.__gxrEdits?.().find((r) => r.stem === s)?.stamp?.text ?? '', stem1);
+    res.stampTextHistory = {
+      peekHidesCompare,
+      midTypingNoStep: midTypingUndo === beforeTypingUndo,
+      commitSingleStep: afterCommitUndo === beforeTypingUndo + 1,
+      committedText,
+      oneUndoClearedAll: afterOneUndoText === '',
+      cancelNoGhostStep: afterCancelUndoCount === beforeCancelUndo && afterCancelText === '',
+    };
   } finally {
     await ctx.close();
   }

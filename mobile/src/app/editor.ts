@@ -385,12 +385,14 @@ export class EditorView {
       backdropKey: () => this.decor?.backdrop()?.key ?? '',
       isAlive: viewAlive,
       onBack: () => this.selectBandTool('more', true),
+      onPreview: () => { void this.decor?.sync(); this.hdr.invalidate(); this.stampBand?.refresh(); this.updateEditedDots(); },
       onChange: () => { void this.decor?.sync(); this.hdr.invalidate(); this.stampBand?.refresh(); this.updateEditedDots(); this.historyCtrl.record(); },
     });
 
     this.stampBand = new StampBandView(this.shell, photo, {
       isAlive: viewAlive,
       onBack: () => this.selectBandTool('more', true),
+      onPreview: () => { void this.decor?.sync(); this.hdr.invalidate(); this.frames?.refresh(); this.updateEditedDots(); },
       onChange: () => { void this.decor?.sync(); this.hdr.invalidate(); this.frames?.refresh(); this.updateEditedDots(); this.historyCtrl.record(); },
     });
 

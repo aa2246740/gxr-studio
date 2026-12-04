@@ -116,10 +116,12 @@ export function snapshotSignature(snap: Before): string {
   });
 }
 
-function invalidateThumbs(photo: HistoryPhoto): void {
+function invalidateThumbs(photo: HistoryPhoto, onInvalidateLooks?: (photo: HistoryPhoto) => void): void {
   photo.neutral?.bitmap?.close?.();
   photo.neutral = null;
-  if (photo.looks) {
+  if (onInvalidateLooks) {
+    onInvalidateLooks(photo);
+  } else if (photo.looks) {
     for (const entry of photo.looks.values()) entry?.bitmap?.close?.();
     photo.looks.clear();
   }
@@ -148,11 +150,13 @@ function decorDiffers(a: Before, b: Before): boolean {
 /** 每张照片独立的编辑历史栈，按 `(session, photo.id, photo.version)` 隔离。 */
 export class EditorHistory {
   private readonly maxSteps: number;
+  private readonly onInvalidateLooks?: (photo: HistoryPhoto) => void;
   private currentSession: number | null = null;
   private readonly stacks = new Map<string, PhotoStack>();
 
-  constructor(maxSteps = MAX_HISTORY_STEPS) {
+  constructor(maxSteps = MAX_HISTORY_STEPS, onInvalidateLooks?: (photo: HistoryPhoto) => void) {
     this.maxSteps = Math.max(1, Math.floor(maxSteps));
+    this.onInvalidateLooks = onInvalidateLooks;
   }
 
   private syncSession(session: number): void {
@@ -256,7 +260,7 @@ export class EditorHistory {
     if (status !== 'restored') return NO_CHANGE;
     stack.index = nextIndex;
     const geometryChanged = geometryDiffers(currentSnap, target);
-    if (geometryChanged) invalidateThumbs(photo);
+    if (geometryChanged) invalidateThumbs(photo, this.onInvalidateLooks);
     return {
       changed: true,
       geometryChanged,

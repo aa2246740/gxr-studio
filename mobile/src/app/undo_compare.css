@@ -135,7 +135,8 @@
 .app .screen.editor .stage .compare-hold[hidden] {
   display: none;
 }
-.app[data-drag="1"] .screen.editor .stage .compare-hold {
+.app[data-drag="1"] .screen.editor .stage .compare-hold,
+.app .screen.editor[data-dock-peek="1"] .stage .compare-hold {
   display: none;
 }
 .app .screen.editor .stage .compare-hold .compare-dot {
