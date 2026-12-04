@@ -39,6 +39,8 @@ export interface StageHooks {
   onScrub?(text: string | null): void;
   /** 配方改动后刷新底栏圆点。 */
   onEditedChanged?(): void;
+  /** 配方选择、旋钮落定或还原后写入撤销栈。 */
+  onCommit?(): void;
 }
 
 export interface Scene {

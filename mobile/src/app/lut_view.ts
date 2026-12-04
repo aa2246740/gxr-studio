@@ -47,6 +47,8 @@ export interface LutStageHooks {
   lutTab(): boolean;
   /** 通知编辑器 LUT 选中状态变了（更新蓝点指示）。 */
   lutChanged(): void;
+  /** LUT 选中或清除落定后写入撤销栈。 */
+  onCommit?(): void;
   /** 点带首「配方」切回配方子视图。 */
   openRecipe?(): void;
 }
@@ -316,6 +318,7 @@ export class LutView {
         this.photo.rev += 1;
         this.statusMsg = '';
         this.refresh();
+        this.hooks.onCommit?.();
       });
       this.strip.append(noneBtn);
       this.slots.push({ record: null, node: noneBtn, thumb: noneThumb, nameEl: noneName, sub: noneSub });
@@ -468,6 +471,7 @@ export class LutView {
       this.photo.rev += 1;
       this.statusMsg = '';
       this.refresh();
+      this.hooks.onCommit?.();
     });
   }
 
@@ -475,16 +479,21 @@ export class LutView {
     openLutSpaceSheet(this.shell, this.api.lutBook(), record, {
       hasRaw: this.hasRaw(),
       onUpdated: (updated) => {
+        let committed = false;
         if (applyIfUsable) {
           if (this.isUsable(updated)) {
-            this.photo.lut = updated.cube_id;
-            this.photo.rev += 1;
+            if (this.photo.lut !== updated.cube_id) {
+              this.photo.lut = updated.cube_id;
+              this.photo.rev += 1;
+              committed = true;
+            }
             this.statusMsg = '';
           } else if (updated.input_space && !this.hasRaw() && !isDisplaySpace(updated.input_space)) {
             this.statusMsg = LUT_ERRORS.lut_needs_raw;
           }
         }
         this.refresh();
+        if (committed) this.hooks.onCommit?.();
       },
     });
   }
