@@ -189,6 +189,8 @@ def test_mobile_ux_undo_redo_and_compare(tmp_path: Path) -> None:
             "committedText": "TOKYO",
             "oneUndoClearedAll": True,
             "cancelNoGhostStep": True,
+            "frameMidTypingNoStep": True,
+            "frameFlushBeforeNonText": True,
         },
         f"stamp text live preview does not pollute undo stack and peek hides compare: {st_hist}",
     )

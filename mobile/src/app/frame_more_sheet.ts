@@ -79,6 +79,13 @@ export function openFrameMoreSheet(
   const body = el('div', 'ms-body');
   const cur = photo.border;
   const opts = STYLE_OPTIONS[cur.style];
+  let flushText: (() => void) | null = null;
+  let restoreText: (() => void) | null = null;
+  const commit = (patch: Partial<typeof photo.border>): void => {
+    if (!stillAlive()) return;
+    flushText?.();
+    commitFrame(photo, patch, onUpdate);
+  };
 
   // 成品比例
   const ratioRow = el('div', 'fsrow');
@@ -95,8 +102,7 @@ export function openFrameMoreSheet(
     select.append(opt);
   }
   select.addEventListener('change', () => {
-    if (!stillAlive()) return;
-    commitFrame(photo, { output_ratio: select.value as OutputRatio }, onUpdate);
+    commit({ output_ratio: select.value as OutputRatio });
   });
   ratioLine.append(select);
   ratioRow.append(ratioLine);
@@ -109,8 +115,7 @@ export function openFrameMoreSheet(
     const formats = cur.style === 'film' ? FILM_FORMATS : INSTANT_FORMATS;
     row.append(
       segGroup(formats, cur.fmt, '画幅', (fmt) => {
-        if (!stillAlive()) return;
-        commitFrame(photo, { fmt }, onUpdate);
+        commit({ fmt });
       }),
     );
     body.append(row);
@@ -129,8 +134,7 @@ export function openFrameMoreSheet(
         cur.table,
         '背景',
         (table) => {
-          if (!stillAlive()) return;
-          commitFrame(photo, { table }, onUpdate);
+          commit({ table });
         },
       ),
     );
@@ -179,8 +183,7 @@ export function openFrameMoreSheet(
         cur.logo_mode,
         '标志颜色',
         (logo_mode) => {
-          if (!stillAlive()) return;
-          commitFrame(photo, { logo_mode }, onUpdate);
+          commit({ logo_mode });
         },
       ),
     );
@@ -196,8 +199,7 @@ export function openFrameMoreSheet(
         cur.logo_size,
         '大小',
         (logo_size) => {
-          if (!stillAlive()) return;
-          commitFrame(photo, { logo_size }, onUpdate);
+          commit({ logo_size });
         },
       ),
     );
@@ -215,8 +217,7 @@ export function openFrameMoreSheet(
     input.className = 'switch';
     input.checked = cur.model !== false;
     input.addEventListener('change', () => {
-      if (!stillAlive()) return;
-      commitFrame(photo, { model: input.checked }, onUpdate);
+      commit({ model: input.checked });
     });
     swRow.append(input);
     row.append(swRow);
@@ -224,8 +225,6 @@ export function openFrameMoreSheet(
   }
 
   // 题字文字（24 字上限，拒收中文）
-  let flushText: (() => void) | null = null;
-  let restoreText: (() => void) | null = null;
   if (opts.includes('text')) {
     const row = el('div', 'fsrow');
     row.append(el('span', 'fslab', '文字'));

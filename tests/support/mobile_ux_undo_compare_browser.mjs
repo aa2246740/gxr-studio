@@ -480,6 +480,39 @@ async function runComputer(browser) {
     await frames(page, 4);
     const afterCancelUndoCount = (await readState(page, stem1)).histCounts.undo;
     const afterCancelText = await page.evaluate((s) => window.__gxrEdits?.().find((r) => r.stem === s)?.stamp?.text ?? '', stem1);
+
+    // Frame more-sheet text: typing draft + pausing >140ms adds 0 steps; changing a non-text option flushes text cleanly and advances initialText
+    await clickTool(page, 'more');
+    await page.locator('.more-panel [data-more="frame"]').first().click();
+    await frames(page, 3);
+    await page.locator('.panel.frame .rc[data-style="instant"]').first().click();
+    await frames(page, 4);
+    await page.locator('.panel.frame .ipad-sub-act, .panel.frame [data-act="frame-settings"]').first().click();
+    await frames(page, 3);
+    await page.locator('.panel.frame [data-act="frame-more"]').first().click();
+    await page.waitForSelector('.frame-more-sheet', { timeout: 5_000 });
+    const frameBeforeUndo = (await readState(page, stem1)).histCounts.undo;
+    const frameInput = page.locator('.frame-more-sheet input.txtbox').first();
+    await frameInput.focus();
+    await frameInput.fill('KYOTO');
+    await page.waitForTimeout(240);
+    const frameMidTypingUndo = (await readState(page, stem1)).histCounts.undo;
+    await page.locator('.frame-more-sheet select[aria-label="成品比例"]').selectOption('4:5');
+    await frames(page, 3);
+    // Cancel sheet by switching photo right after changing ratio: KYOTO was already flushed on ratio change, NOT reverted!
+    await page.locator('[data-act="dock-next"]').first().evaluate((btn) => btn.click());
+    await page.waitForFunction((want) => document.querySelector('.screen.editor')?.dataset.photo === want, stem2, { timeout: 30_000 });
+    await page.waitForFunction((want) => document.querySelector('.app')?.dataset.settled === want, stem2, { timeout: 60_000 });
+    await frames(page, 4);
+    await page.locator('.ipad-dock .ipad-filmstrip .cell:not(.cur)').first().click();
+    await page.waitForFunction((want) => document.querySelector('.screen.editor')?.dataset.photo === want, stem1, { timeout: 30_000 });
+    await page.waitForFunction((want) => document.querySelector('.app')?.dataset.settled === want, stem1, { timeout: 60_000 });
+    await frames(page, 4);
+    const frameAfterSwitch = await page.evaluate((s) => {
+      const b = window.__gxrEdits?.().find((r) => r.stem === s)?.border;
+      return b ? { text: b.text, ratio: b.output_ratio } : null;
+    }, stem1);
+
     res.stampTextHistory = {
       peekHidesCompare,
       midTypingNoStep: midTypingUndo === beforeTypingUndo,
@@ -487,6 +520,8 @@ async function runComputer(browser) {
       committedText,
       oneUndoClearedAll: afterOneUndoText === '',
       cancelNoGhostStep: afterCancelUndoCount === beforeCancelUndo && afterCancelText === '',
+      frameMidTypingNoStep: frameMidTypingUndo === frameBeforeUndo,
+      frameFlushBeforeNonText: frameAfterSwitch?.text === 'KYOTO' && frameAfterSwitch?.ratio === '4:5',
     };
   } finally {
     await ctx.close();
