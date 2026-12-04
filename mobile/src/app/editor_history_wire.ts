@@ -131,13 +131,24 @@ export class EditorHistoryController {
     nav.setHistory(editorHistory.canUndo(session, hp), editorHistory.canRedo(session, hp));
   }
 
-  record(): void {
-    if (this.restoring) return;
+  record(): boolean {
+    if (this.restoring) return false;
     const photo = this.ctx.photo();
-    if (!photo) return;
+    if (!photo) return false;
     const session = this.ctx.api().session();
-    editorHistory.record(session, photo as unknown as HistoryPhoto);
+    const recorded = editorHistory.record(session, photo as unknown as HistoryPhoto);
     this.syncNav();
+    return recorded;
+  }
+
+  /** 原地外部套用（「同上一张」或 ⌘V）落定后：严格只记一条历史步并同步全部子视图与 GPU，不重建编辑器；返回是否实际新入栈。 */
+  syncExternalApply(geometryChanged: boolean): boolean {
+    const photo = this.ctx.photo();
+    if (!photo) return false;
+    this.ctx.curves()?.cancelDrag();
+    const recorded = this.record();
+    this.syncOpenViews(photo, geometryChanged);
+    return recorded;
   }
 
   undo(): boolean {
@@ -164,35 +175,39 @@ export class EditorHistoryController {
     try {
       const res = dir === 'undo' ? editorHistory.undo(session, hp) : editorHistory.redo(session, hp);
       if (!res.changed) return false;
-      const cropStage = this.ctx.cropStage();
-      if (res.geometryChanged) {
-        cropStage?.syncFromPhoto(false);
-        if (this.ctx.mode() === 'raw') {
-          this.ctx.recipes()?.neutral(null);
-          void this.ctx.media().neutralCards(photo, `raw:${photo.id}`, this.ctx.token());
-        }
-        this.ctx.decor()?.onCropChanged();
-      } else {
-        cropStage?.syncFromPhoto(true);
-      }
-      this.ctx.recipes()?.refresh();
-      this.ctx.luts()?.refresh();
-      this.ctx.adjust()?.refresh();
-      this.ctx.curves()?.refresh();
-      this.ctx.frames()?.refresh();
-      this.ctx.stampBand()?.refresh();
-      void this.ctx.decor()?.sync();
-      this.ctx.invalidateHdr();
-      this.ctx.push();
-      if (res.geometryChanged) {
-        this.ctx.fitStageCanvas(true);
-        this.ctx.syncFloatHistPos();
-      }
-      this.ctx.updateEditedDots();
-      this.syncNav();
+      this.syncOpenViews(photo, res.geometryChanged);
       return true;
     } finally {
       this.restoring = false;
     }
+  }
+
+  private syncOpenViews(photo: Photo, geometryChanged: boolean): void {
+    const cropStage = this.ctx.cropStage();
+    if (geometryChanged) {
+      cropStage?.syncFromPhoto(false);
+      if (this.ctx.mode() === 'raw') {
+        this.ctx.recipes()?.neutral(null);
+        void this.ctx.media().neutralCards(photo, `raw:${photo.id}`, this.ctx.token());
+      }
+      this.ctx.decor()?.onCropChanged();
+    } else {
+      cropStage?.syncFromPhoto(true);
+    }
+    this.ctx.recipes()?.refresh();
+    this.ctx.luts()?.refresh();
+    this.ctx.adjust()?.refresh();
+    this.ctx.curves()?.refresh();
+    this.ctx.frames()?.refresh();
+    this.ctx.stampBand()?.refresh();
+    void this.ctx.decor()?.sync();
+    this.ctx.invalidateHdr();
+    this.ctx.push();
+    if (geometryChanged) {
+      this.ctx.fitStageCanvas(true);
+      this.ctx.syncFloatHistPos();
+    }
+    this.ctx.updateEditedDots();
+    this.syncNav();
   }
 }

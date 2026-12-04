@@ -1,0 +1,276 @@
+/* UX #5：「同上一张」条首动作芯片、带「撤销」的非阻塞顶层提示条、电脑舞台右键上下文菜单。
+   由 ipad.css 顶部引入并随主包打包；选择器保持高优先级，不被后续 ipad.css / shell.css 覆盖。 */
+
+/* ---------- 1. 「同上一张」条首动作芯片（非 .rc，不影响 .rc.on + .rc 与 .rc[data-card]） ---------- */
+.app .screen.editor .recipe-strip-wrap .same-prev-chip {
+  flex: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 64px;
+  height: 70px;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: 6px;
+  padding: 6px 4px;
+  border-radius: 10px;
+  background: var(--accent-weak);
+  box-shadow: inset 0 0 0 1px rgba(106, 166, 255, 0.42);
+  color: var(--accent-text);
+  font: 600 11px/14px var(--font-ui);
+  text-align: center;
+  white-space: nowrap;
+}
+.app .screen.editor .recipe-strip-wrap .same-prev-chip[hidden] {
+  display: none;
+}
+.app .screen.editor .recipe-strip-wrap .same-prev-chip .same-prev-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+}
+.app .screen.editor .recipe-strip-wrap .same-prev-chip .same-prev-ic .ico {
+  width: 17px;
+  height: 17px;
+}
+.app .screen.editor .recipe-strip-wrap .same-prev-chip .same-prev-lab {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.app .screen.editor .recipe-strip-wrap .same-prev-chip:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* iPad / 电脑底部配方条：高度与配方卡缩略图对齐，贴齐最左侧 */
+.app[data-layout^="ipad"] .screen.editor .ipad-strip-host .recipe-strip-wrap .same-prev-chip {
+  align-self: flex-start;
+  width: 88px;
+  height: 88px;
+  margin: 0 8px 0 0;
+  padding: 8px 6px;
+  gap: 6px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.app[data-layout^="ipad"] .screen.editor .ipad-strip-host .recipe-strip-wrap .same-prev-chip .same-prev-ic .ico {
+  width: 20px;
+  height: 20px;
+}
+.app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor .ipad-strip-host .recipe-strip-wrap .same-prev-chip {
+  width: 82px;
+  height: 72px;
+  gap: 4px;
+}
+@media (max-height: 699px) {
+  .app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor .ipad-strip-host .recipe-strip-wrap .same-prev-chip {
+    width: 78px;
+    height: 56px;
+    padding: 4px;
+    gap: 2px;
+    font-size: 11px;
+    line-height: 14px;
+  }
+  .app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor .ipad-strip-host .recipe-strip-wrap .same-prev-chip .same-prev-ic {
+    width: 18px;
+    height: 18px;
+  }
+  .app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor .ipad-strip-host .recipe-strip-wrap .same-prev-chip .same-prev-ic .ico {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+/* 手机横屏右栏（197px）：横排铺满整行，44pt 触控高度、零水平溢出 */
+.app[data-layout="phone-landscape"] .screen.editor .recipe-strip-wrap .same-prev-chip {
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  margin-left: 0;
+  padding: 0 10px;
+  flex-direction: row;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.app[data-layout="phone-landscape"] .screen.editor .recipe-strip-wrap .same-prev-chip .same-prev-ic {
+  width: 16px;
+  height: 16px;
+}
+.app[data-layout="phone-landscape"] .screen.editor .recipe-strip-wrap .same-prev-chip .same-prev-ic .ico {
+  width: 15px;
+  height: 15px;
+}
+
+/* ---------- 2. 带「撤销」的非阻塞顶层浮动提示条（popover="manual"） ---------- */
+.app .same-prev-toast {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 42;
+  max-width: calc(100vw - 24px);
+  padding: 4px 6px 4px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(30, 30, 34, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-1);
+  box-shadow: var(--shadow-dialog);
+  font: 500 13px/18px var(--font-ui);
+}
+.app .same-prev-toast:is(:popover-open, .\:popover-open, [data-open="1"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+@supports not selector(:popover-open) {
+  .app .same-prev-toast:not(.\:popover-open):not([data-open="1"]) {
+    display: none;
+  }
+}
+.app .same-prev-toast .same-prev-toast-msg {
+  color: var(--text-1);
+  word-break: break-word;
+}
+.app .same-prev-toast .same-prev-toast-sep {
+  color: var(--text-3);
+}
+.app .same-prev-toast .same-prev-toast-undo {
+  min-width: 44px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-text);
+  background: rgba(106, 166, 255, 0.12);
+  font: 600 13px/1 var(--font-ui);
+  white-space: nowrap;
+}
+.app .same-prev-toast .same-prev-toast-undo:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* ---------- 3. 电脑舞台右键上下文菜单（popover="auto"） ---------- */
+.app .stage-ctx-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 45;
+  min-width: 196px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(36, 36, 40, 0.96);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--text-1);
+  box-shadow: var(--shadow-dialog);
+}
+.app .stage-ctx-menu:is(:popover-open, .\:popover-open, [data-open="1"]) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+@supports not selector(:popover-open) {
+  .app .stage-ctx-menu:not(.\:popover-open):not([data-open="1"]) {
+    display: none;
+  }
+}
+.app .stage-ctx-menu .stage-menu-sep {
+  border: 0;
+  border-top: 1px solid var(--line-subtle);
+  margin: 4px 6px;
+}
+.app .stage-ctx-menu .stage-menu-item {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--text-1);
+  font: 500 13px/18px var(--font-ui);
+  text-align: left;
+  white-space: nowrap;
+}
+.app .stage-ctx-menu .stage-menu-item[data-active="1"] .stage-menu-lab {
+  color: var(--warn-text);
+}
+.app .stage-ctx-menu .stage-menu-item:hover:not(:disabled) {
+  background: var(--surface-selected);
+}
+.app .stage-ctx-menu .stage-menu-item:focus-visible {
+  background: var(--accent);
+  color: var(--text-on-accent);
+  outline: none;
+}
+.app .stage-ctx-menu .stage-menu-item:focus-visible .stage-menu-kbd,
+.app .stage-ctx-menu .stage-menu-item:focus-visible[data-active="1"] .stage-menu-lab {
+  color: var(--text-on-accent);
+}
+.app .stage-ctx-menu .stage-menu-item:disabled {
+  color: var(--text-3);
+  opacity: 0.45;
+  cursor: default;
+}
+.app .stage-ctx-menu .stage-menu-lab {
+  flex: none;
+}
+.app .stage-ctx-menu .stage-menu-kbd {
+  margin-inline-start: auto;
+  font: 500 12px/1 var(--font-num);
+  color: var(--text-3);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app .stage-ctx-menu {
+    opacity: 0;
+    transition: opacity, display, overlay;
+    transition-duration: 0.12s;
+    transition-behavior: allow-discrete;
+  }
+  .app .stage-ctx-menu:is(:popover-open, .\:popover-open) {
+    opacity: 1;
+    transition-duration: 0.08s;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  .app .same-prev-toast {
+    opacity: 0;
+    transition: opacity, display, overlay;
+    transition-duration: 0.16s;
+    transition-behavior: allow-discrete;
+  }
+  .app .same-prev-toast:is(:popover-open, .\:popover-open) {
+    opacity: 1;
+    transition-duration: 0.12s;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .app .screen.editor .recipe-strip-wrap .same-prev-chip:hover:not(:disabled),
+  .app .same-prev-toast .same-prev-toast-undo:hover:not(:disabled) {
+    filter: brightness(1.18);
+  }
+}

@@ -7,7 +7,7 @@ import { mergeMeta } from '../lib/exif';
 import { formatClock } from '../lib/group';
 import { isDisplaySpace } from '../lib/lut';
 import { curveJson } from '../lib/export_request';
-import { copyFrom, pasteBatch, PasteUndo, undoBatch, type Clip, type Env, type Target } from '../lib/paste';
+import { copyFrom, pasteBatch, pasteOne, pasteOneAsync, PasteUndo, undoBatch, type Clip, type Env, type GeomHooks, type Target } from '../lib/paste';
 import { photoWithAdopted, shelf, shelves } from '../lib/recipes';
 import { copyMessage, DIPTYCH_NEEDS_RAW, groupName, pasteMessage, undoMessage, type GroupId, type Outcome } from '../lib/paste_text';
 import type { AppApi, Photo } from './model';
@@ -39,12 +39,12 @@ export type Bar =
   | null;
 
 /** 每张目标照片在这次会话里的身份：清空、去掉、重新选过的照片不再套用。 */
-function targetOf(photo: Photo): Target {
+export function targetOf(photo: Photo): Target {
   const meta = mergeMeta(photo.jpgMeta, photo.dngMeta);
   return { photo, raw: photo.dng !== null, unit: unitOfLens(meta.lens), version: photo.version, rev: photo.rev };
 }
 
-function envOf(api: AppApi): Env {
+export function envOf(api: AppApi): Env {
   const dat = api.book().dat;
   const lutBook = (api as Partial<AppApi>).lutBook?.();
   return {
@@ -54,6 +54,35 @@ function envOf(api: AppApi): Env {
       const rec = lutBook?.get(cubeId);
       if (!rec || !rec.input_space) return 'missing';
       return !isDisplaySpace(rec.input_space);
+    },
+  };
+}
+
+function makeGeomHooks(coreApi: typeof import('../core/api')): GeomHooks {
+  return {
+    applyGeometry: async (photo, geometry) => {
+      const reply = await coreApi.geomGeometryWrite(
+        sideSubset({
+          frame: photo.frame ?? null,
+          geometry: photo.geometry ?? zeroGeometry(),
+          crop: photo.crop ?? null,
+        }),
+        geometrySidecar(geometry.straighten),
+      );
+      return {
+        geometry: { straighten: reply.geometry?.straighten ?? 0 },
+        crop: reply.crop,
+      };
+    },
+    applyCrop: async (photo, geometry, crop, preset, rect) => {
+      const reply = await coreApi.geomCropWrite(
+        sideSubset({ frame: photo.frame ?? null, geometry, crop }),
+        { preset, rect, fit: true },
+      );
+      return {
+        geometry: { straighten: reply.geometry?.straighten ?? 0 },
+        crop: reply.crop,
+      };
     },
   };
 }
@@ -242,36 +271,7 @@ export class PasteState {
         alive: () => api.session() === session,
         current: (id) => api.photo(id),
         budgetMs: this.budgetMs,
-        ...(coreApi
-          ? {
-              geom: {
-                applyGeometry: async (photo, geometry) => {
-                  const reply = await coreApi.geomGeometryWrite(
-                    sideSubset({
-                      frame: photo.frame ?? null,
-                      geometry: photo.geometry ?? zeroGeometry(),
-                      crop: photo.crop ?? null,
-                    }),
-                    geometrySidecar(geometry.straighten),
-                  );
-                  return {
-                    geometry: { straighten: reply.geometry?.straighten ?? 0 },
-                    crop: reply.crop,
-                  };
-                },
-                applyCrop: async (photo, geometry, crop, preset, rect) => {
-                  const reply = await coreApi.geomCropWrite(
-                    sideSubset({ frame: photo.frame ?? null, geometry, crop }),
-                    { preset, rect, fit: true },
-                  );
-                  return {
-                    geometry: { straighten: reply.geometry?.straighten ?? 0 },
-                    crop: reply.crop,
-                  };
-                },
-              },
-            }
-          : {}),
+        ...(coreApi ? { geom: makeGeomHooks(coreApi) } : {}),
       });
     } finally {
       this.busy = false;
@@ -286,6 +286,55 @@ export class PasteState {
     else this.setBar({ kind: 'info', line });
     this.edited(ids);
     return outcomes;
+  }
+
+  /**
+   * 编辑器原地单张套用（「同上一张」与 ⌘V 共用）：不写网格底栏、不触发 onEdit 重开编辑器，
+   * 交由调用方只记一次单张撤销栈并原地同步全部子视图。
+   */
+  async applyToOne(
+    api: AppApi,
+    photo: Photo,
+    clip: Clip,
+    groups: readonly GroupId[] = clip.groups,
+  ): Promise<{ outcome: Outcome; geometryChanged: boolean } | null> {
+    this.sync(api);
+    if (this.busy || api.photo(photo.id) !== photo) return null;
+    this.busy = true;
+    const session = api.session();
+    const version = photo.version;
+    const rev = photo.rev;
+    const target = targetOf(photo);
+    const env = envOf(api);
+    const needsGeom = groups.includes('geometry') || groups.includes('crop');
+    try {
+      let outcome: Outcome;
+      if (!needsGeom) {
+        outcome = pasteOne(target, clip, groups, env).outcome;
+      } else {
+        const coreApi = await import('../core/api');
+        const stale = (): Outcome | null => {
+          const cur = api.photo(photo.id);
+          if (api.session() !== session || !cur || cur !== photo) {
+            return { id: photo.id, status: 'error', applied: [], skipped: [], code: 'photo_not_found', message: '找不到这张照片。' };
+          }
+          if (cur.version !== version || cur.rev !== rev) {
+            return { id: photo.id, status: 'error', applied: [], skipped: [], code: 'rev_conflict', message: '这张照片已在别处修改，没有粘贴。' };
+          }
+          return null;
+        };
+        const gone = stale();
+        if (gone) return { outcome: gone, geometryChanged: false };
+        outcome = (await pasteOneAsync(target, clip, groups, env, makeGeomHooks(coreApi), stale)).outcome;
+      }
+      if (api.session() !== session) return null;
+      this.lastOutcomes = [outcome];
+      const geometryChanged = outcome.applied.includes('geometry') || outcome.applied.includes('crop');
+      if (geometryChanged) invalidateThumbs(photo);
+      return { outcome, geometryChanged };
+    } finally {
+      this.busy = false;
+    }
   }
 
   /** 「撤销」：这一批每张还原成套用之前；套用之后又改过的不动，并说明。 */

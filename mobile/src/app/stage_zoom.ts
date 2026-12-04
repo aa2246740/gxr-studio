@@ -254,7 +254,7 @@ export class StageZoom {
       if (!isComputer() || ev.repeat) return;
       if (document.querySelector('.scrim:not([hidden])')) return;
       try {
-        if (document.querySelector(':popover-open')) return;
+        if (document.querySelector(':popover-open:not([popover="manual"])')) return;
       } catch {
         /* ignore */
       }
