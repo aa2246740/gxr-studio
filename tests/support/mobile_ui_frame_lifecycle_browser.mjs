@@ -1995,6 +1995,8 @@ try {
       const api = {
         photos: () => [croppedPhoto],
         photo: (id) => (id === croppedPhoto.id ? croppedPhoto : undefined),
+        order: () => 'oldest',
+        gap: () => 15,
         session: () => 1,
         open: () => {},
         back: () => {},

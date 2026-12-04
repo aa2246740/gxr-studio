@@ -296,11 +296,11 @@ export async function runReachability(page, session, ctx) {
     }
   }
 
-  // 7. 两套独立菜单：底栏「更多」严格 5 项（不含复制调整）；顶栏「⋯」进入「复制调整」
+  // 7. 两套独立菜单：底栏「更多」精简为 3 项成品整理（不含复制调整、曲线与校准）；顶栏「⋯」进入「复制配方和调整」与「校准与配方文件」
   if (await clickVisible(page, '.editor .toolbar [data-tool="more"]', 'open more menu check')) {
     const moreLabels = await page.locator('.more-sheet .more-row b').allInnerTexts();
     behaviour.bottomMoreEntries = moreLabels;
-    const wantMore = ['边框', '时间戳', '曲线', '导出选项', '校准与配方文件'];
+    const wantMore = ['边框', '时间戳', '导出选项'];
     check(
       JSON.stringify(moreLabels) === JSON.stringify(wantMore),
       `bottom 更多 items=${JSON.stringify(moreLabels)}, want ${JSON.stringify(wantMore)}`,
@@ -311,8 +311,8 @@ export async function runReachability(page, session, ctx) {
     const topMoreBefore = await page.locator('.ms[data-state="editor-more"] .lrow b').allInnerTexts();
     behaviour.topMoreEntriesBeforeCopy = topMoreBefore;
     check(
-      JSON.stringify(topMoreBefore) === JSON.stringify(['复制配方和调整', '导出选项', '做成关机图', '照片信息']),
-      `top ⋯ items before copy=${JSON.stringify(topMoreBefore)}, want ['复制配方和调整','导出选项','做成关机图','照片信息']`,
+      JSON.stringify(topMoreBefore) === JSON.stringify(['复制配方和调整', '导出选项', '做成关机图', '照片信息', '校准与配方文件']),
+      `top ⋯ items before copy=${JSON.stringify(topMoreBefore)}, want ['复制配方和调整','导出选项','做成关机图','照片信息','校准与配方文件']`,
     );
     if (await clickVisible(page, '.ms[data-state="editor-more"] [data-act="more-copy"]', 'top ⋯ -> 复制调整')) {
       check(await page.locator('.ms.paste-sheet[data-state="copy-options"]').isVisible().catch(() => false), 'copy sheet did not open from top ⋯');
@@ -339,12 +339,12 @@ export async function runReachability(page, session, ctx) {
     }
   }
 
-  // 9. 校准与配方文件
-  if (await clickVisible(page, '.editor .toolbar [data-tool="more"]', 'open more for calib')) {
-    if (await clickVisible(page, '.more-sheet [data-more="calib"]', 'more -> 校准与配方文件')) {
+  // 9. 校准与配方文件（经编辑器顶栏 ⋯ 菜单直达）
+  if (await clickVisible(page, '.editor .nav [data-act="editor-more"]', 'open top ⋯ for calib')) {
+    if (await clickVisible(page, '.ms[data-state="editor-more"] [data-act="more-calib"]', 'top ⋯ -> 校准与配方文件')) {
       check(await page.locator('.ms.calib-sheet').isVisible().catch(() => false), 'calib sheet did not open');
       await closeSheet('.ms.calib-sheet');
-      paths.calibration = ['底栏点「更多」', '点「校准与配方文件」'];
+      paths.calibration = ['顶栏点「⋯」', '点「校准与配方文件」'];
     }
   }
 }

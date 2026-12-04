@@ -74,7 +74,7 @@ def test_mobile_ui_frame_browser(tmp_path: Path) -> None:
         "weights": ["thin", "medium", "thick"],
     }
     assert report["slideColors"] == ["cream", "black"]
-    assert report["leicaChips"] == ["标志", "参数", "日期", "更多"]
+    assert report["leicaChips"] == ["标志", "参数", "日期", "边框细节"]
 
     assert report["decorActive"] is True
     assert report["decoPixels"] > 500

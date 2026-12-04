@@ -184,8 +184,8 @@ async function placePoint(page, session) {
 async function openCurves(page) {
   const sheet = page.locator('.curves-sheet');
   if ((await sheet.count()) && (await sheet.isVisible())) return;
-  await page.locator('.editor .toolbar [data-tool="more"]').click();
-  await page.locator('.more-sheet [data-more="curves"]').click();
+  await page.locator('.editor .toolbar [data-tool="adjust"]').click();
+  await page.locator('.editor .panel.adjust [data-act="open-curves"]').click();
   await page.waitForSelector('.curves-sheet svg.curve');
 }
 

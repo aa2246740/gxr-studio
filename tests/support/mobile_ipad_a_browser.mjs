@@ -557,24 +557,21 @@ async function auditLayout(page, session, spec, lAspect, shotDir) {
     check(mStamp?.dockCompact === '1' && mStamp?.railVis && !mStamp?.rstripVis && !mStamp?.filmVis, `${spec.label}: dock must be compact 36px rail in 时间戳`);
     await checkHit(page, '.stamp-band [data-act="more-back"]', `${spec.label} stamp_back`, { click: true });
     await trackShift('tools', 'stamp-back');
-    hits.calibration = await checkHit(page, '.more-panel [data-more="calib"]', `${spec.label} more_calib`, { click: true });
-    await page.locator('.calib-sheet').waitFor({ state: 'visible', timeout: 5000 });
-    await closeTopSheet(page);
   } else {
     hits.frame = await checkHit(page, '.ms [data-more="frame"]', `${spec.label} more_frame`, { click: true });
     await trackShift('tools', 'frame');
     await checkHit(page, '.toolbar [data-tool="more"]', `${spec.label} tool_more_2`, { click: true });
     hits.stamp = await checkHit(page, '.ms [data-more="stamp"]', `${spec.label} more_stamp`, { click: true });
     await trackShift('tools', 'stamp');
-    await checkHit(page, '.toolbar [data-tool="more"]', `${spec.label} tool_more_3`, { click: true });
-    hits.calibration = await checkHit(page, '.ms [data-more="calib"]', `${spec.label} more_calib`, { click: true });
-    await page.locator('.calib-sheet').waitFor({ state: 'visible', timeout: 5000 });
-    await closeTopSheet(page);
   }
 
-  // 11. copy_paste + 12. export via ⋯ (editor-more)
+  // 11. copy_paste + 12. export + 13. calibration via ⋯ (editor-more)
   hits.editor_more = await checkHit(page, '.editor .nav [data-act="editor-more"]', `${spec.label} editor_more`, { click: true });
   hits.copy_paste = await checkHit(page, '.ms [data-act="more-copy"]', `${spec.label} copy_edits`, { click: true });
+  await closeTopSheet(page);
+  await checkHit(page, '.editor .nav [data-act="editor-more"]', `${spec.label} editor_more_calib`, { click: true });
+  hits.calibration = await checkHit(page, '.ms[data-state="editor-more"] [data-act="more-calib"]', `${spec.label} more_calib`, { click: true });
+  await page.locator('.calib-sheet').waitFor({ state: 'visible', timeout: 5000 });
   await closeTopSheet(page);
   await checkHit(page, '.editor .nav [data-act="editor-more"]', `${spec.label} editor_more_2`, { click: true });
   hits.export_opts = await checkHit(page, '.ms [data-act="more-export-options"]', `${spec.label} export_options`, { click: true });

@@ -4,7 +4,6 @@
 import type { Engine } from '../../../frontend/src/index';
 import { NEUTRAL_BAKE_KEY } from '../lib/neutral';
 import { AdjustView, toAdjust } from './adjust_view';
-import { showCalibSheet } from './calib_ui';
 import { CompareButton } from './compare_btn';
 import { CropStage, DEFAULT_GEOMETRY } from './crop_stage';
 import { openCurvesSheet } from './curves_sheet';
@@ -407,6 +406,7 @@ export class EditorView {
       backdropKey: () => this.decor?.backdrop()?.key ?? '',
       isAlive: viewAlive,
       onBack: () => this.selectBandTool('more', true),
+      onStamp: () => this.selectBandTool('stamp', true),
       onPreview: () => { void this.decor?.sync(); this.hdr.invalidate(); this.stampBand?.refresh(); this.updateEditedDots(); },
       onChange: () => { void this.decor?.sync(); this.hdr.invalidate(); this.stampBand?.refresh(); this.updateEditedDots(); this.historyCtrl.record(); },
     });
@@ -487,9 +487,7 @@ export class EditorView {
     return {
       onFrame: () => this.selectBandTool('frame', true),
       onStamp: () => this.selectBandTool('stamp', true),
-      onCurves: () => this.openCurves(),
       onExport: () => { if (!openExportOptions(this.shell, [photo.id])) this.api.exportPhotos([photo.id]); },
-      onCalib: () => showCalibSheet(this.shell, this.api),
     };
   }
 
@@ -503,6 +501,7 @@ export class EditorView {
       if (!nowIpad && this.activeTool === 'more') this.selectBandTool('recipe', false);
     }
     this.syncIpad(mode, this.recipeSub);
+    this.frames?.setLayoutMode(mode);
     this.adjust?.setExpandedMode(mode === 'ipad-landscape'); this.adjust?.syncHistBtn();
     if (this.histOpen) this.requestHist();
     else this.histPoller.stop();

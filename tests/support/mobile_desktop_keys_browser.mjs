@@ -463,10 +463,10 @@ async function computerPhoneLayout(browser) {
   await page.locator('.more-sheet [data-act="close"]').click();
   step.moreState = { esc: s1 === s0, button: (await edits(ids[0])) === s0 };
 
-  // 曲线：同样拖一下，一张用 Esc 关，另一张用「完成」关，两张的结果一样
+  // 曲线：从「调整」里的「曲线 ›」打开，同样拖一下，一张用 Esc 关，另一张用「完成」关，两张的结果一样
   const curveDrag = async () => {
-    await page.locator('.editor .toolbar [data-tool="more"]').click();
-    await page.locator('.more-sheet [data-more="curves"]').click();
+    await page.locator('.editor .toolbar [data-tool="adjust"]').click();
+    await page.locator('.editor .panel.adjust [data-act="open-curves"]').click();
     await page.waitForSelector('.curves-sheet svg.curve');
     const box = await page.locator('.curves-sheet svg.curve').boundingBox();
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);

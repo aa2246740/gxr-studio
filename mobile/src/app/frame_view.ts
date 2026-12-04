@@ -16,6 +16,13 @@ import { button, el, icon } from './dom';
 import { drawDecor } from './finish_draw';
 import { openFrameMoreSheet } from './frame_more_sheet';
 import {
+  openFrameRatioSheet,
+  ratioButtonAriaLabel,
+  ratioButtonLabel,
+  styleSupportsLogo,
+  syncContainerNodes,
+} from './frame_quick_ui';
+import {
   autoMonoMessage,
   checkMissingLogo,
   commitFrame,
@@ -29,6 +36,7 @@ import {
 } from './frame_state';
 import { openLogoSheet } from './logo_sheet';
 import { logoStore } from './logo_store';
+import { isIpadLayout, type LayoutMode } from './layout';
 import type { Photo } from './model';
 import { cancelHostSheets } from './sheet_lifecycle';
 import { openStampSheet } from './stamp_sheet';
@@ -46,6 +54,7 @@ export interface FrameHost {
   isAlive?: () => boolean;
   onOptionsChange?: (open: boolean) => void;
   onBack?: () => void;
+  onStamp?: () => void;
 }
 
 export class FrameView {
@@ -57,11 +66,16 @@ export class FrameView {
   private readonly optsBtn: HTMLButtonElement;
   private readonly ipadTitle: HTMLElement;
   private readonly ipadOptsBtn: HTMLButtonElement;
+  private readonly quickBar: HTMLElement;
+  private readonly quickRatioBtn: HTMLButtonElement;
+  private readonly quickLogoBtn: HTMLButtonElement;
+  private readonly quickStampBtn: HTMLButtonElement;
   private readonly root: HTMLElement;
   private readonly strip: HTMLElement;
   private readonly controls: HTMLElement;
   private readonly holders = new Map<FrameStyle, { card: HTMLButtonElement; thumb: HTMLElement }>();
   private readonly unsubLogo: () => void;
+  private layoutMode: LayoutMode;
   private tabOpen = false;
   private optionsOpen = false;
   private cardLayouts = new Map<FrameStyle, FrameLayoutData | null>();
@@ -77,6 +91,11 @@ export class FrameView {
     this.shell = shell;
     this.photo = photo;
     this.host = host;
+    const initLayout = shell.dataset.layout;
+    this.layoutMode =
+      initLayout === 'ipad-landscape' || initLayout === 'ipad-portrait' || initLayout === 'phone-landscape'
+        ? initLayout
+        : 'phone-portrait';
 
     this.head = el('div', 'band-frame-hd');
     this.headTitle = el('b', 'frame-hd-name', FRAME_NAMES[photo.border.style] || '无');
@@ -86,6 +105,29 @@ export class FrameView {
       if (this.photo.border.style !== 'none') this.setOptionsOpen(true);
     });
     this.head.append(this.headTitle, this.optsBtn);
+
+    this.quickBar = el('div', 'frame-quick-bar');
+    this.quickBar.hidden = true;
+    this.quickRatioBtn = button('frame-qbtn frame-qratio', '比例');
+    this.quickRatioBtn.dataset.act = 'frame-quick-ratio';
+    this.quickRatioBtn.setAttribute('aria-haspopup', 'dialog');
+    this.quickRatioBtn.addEventListener('click', () => {
+      if (!this.aliveNow() || this.photo.border.style === 'none') return;
+      openFrameRatioSheet(this.shell, this.photo, () => this.changed(), () => this.aliveNow());
+    });
+    this.quickLogoBtn = button('frame-qbtn frame-qlogo', '标志');
+    this.quickLogoBtn.dataset.act = 'frame-quick-logo';
+    this.quickLogoBtn.setAttribute('aria-haspopup', 'dialog');
+    this.quickLogoBtn.addEventListener('click', () => {
+      if (!this.aliveNow() || !styleSupportsLogo(this.photo.border.style)) return;
+      openLogoSheet(this.shell, this.photo, () => this.changed(), () => this.aliveNow());
+    });
+    this.quickStampBtn = button('frame-qbtn frame-qstamp', '时间戳');
+    this.quickStampBtn.dataset.act = 'frame-quick-stamp';
+    this.quickStampBtn.addEventListener('click', () => {
+      if (!this.aliveNow()) return;
+      this.host.onStamp?.();
+    });
 
     const subHd = el('div', 'ipad-sub-hd');
     const subBack = button('ipad-sub-back', '‹ 更多');
@@ -143,9 +185,15 @@ export class FrameView {
       });
     });
 
-    this.root.append(subHd, this.strip, this.controls);
+    this.root.append(subHd, this.quickBar, this.strip, this.controls);
     this.syncSelection();
     this.syncSubView();
+  }
+
+  setLayoutMode(mode: LayoutMode): void {
+    if (this.layoutMode === mode) return;
+    this.layoutMode = mode;
+    this.syncQuickActions();
   }
 
   private aliveNow(): boolean {
@@ -254,7 +302,45 @@ export class FrameView {
     this.ipadOptsBtn.hidden = hideOpts;
     this.strip.hidden = this.optionsOpen;
     this.controls.hidden = !this.optionsOpen;
+    this.syncQuickActions();
     this.renderControls();
+  }
+
+  /** 按当前版式与边框状态挂载唯一一份快捷按钮，不产生隐藏重复 DOM 控件。 */
+  private syncQuickActions(): void {
+    const cur = this.photo.border;
+    const hasFrame = cur.style !== 'none' && !this.optionsOpen;
+    const hasLogo = hasFrame && styleSupportsLogo(cur.style);
+    const wide = isIpadLayout(this.layoutMode);
+    const showStamp = wide && !this.optionsOpen && Boolean(this.host.onStamp);
+
+    this.head.dataset.hasFrame = hasFrame ? '1' : '0';
+    this.quickRatioBtn.textContent = ratioButtonLabel(cur.output_ratio);
+    this.quickRatioBtn.setAttribute('aria-label', ratioButtonAriaLabel(cur.output_ratio));
+    this.quickRatioBtn.classList.toggle('on', cur.output_ratio !== 'original');
+
+    const logoOn = cur.show_logo && cur.logo !== 'none';
+    this.quickLogoBtn.classList.toggle('on', logoOn);
+    this.quickStampBtn.classList.toggle('on', this.photo.stamp.enabled);
+
+    const headNodes: HTMLElement[] = [];
+    const barNodes: HTMLElement[] = [];
+    if (this.layoutMode === 'phone-portrait') {
+      if (hasFrame) headNodes.push(this.quickRatioBtn);
+      if (hasLogo) headNodes.push(this.quickLogoBtn);
+    } else {
+      if (hasFrame) barNodes.push(this.quickRatioBtn);
+      if (hasLogo) barNodes.push(this.quickLogoBtn);
+      if (showStamp) barNodes.push(this.quickStampBtn);
+    }
+
+    const wanted = new Set<HTMLElement>([...headNodes, ...barNodes]);
+    for (const btn of [this.quickRatioBtn, this.quickLogoBtn, this.quickStampBtn]) {
+      if (!wanted.has(btn)) btn.remove();
+    }
+    if (headNodes.length) syncContainerNodes(this.head, headNodes, this.optsBtn);
+    if (barNodes.length) syncContainerNodes(this.quickBar, barNodes);
+    this.quickBar.hidden = barNodes.length === 0;
   }
 
   private syncSelection(): void {
@@ -354,7 +440,7 @@ export class FrameView {
       });
       chips.append(dateChip);
     }
-    const moreChip = button('chip', '更多');
+    const moreChip = button('chip', '边框细节');
     moreChip.dataset.act = 'frame-more';
     moreChip.addEventListener('click', () => {
       if (!this.aliveNow()) return;

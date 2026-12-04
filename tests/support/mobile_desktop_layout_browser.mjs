@@ -492,8 +492,9 @@ async function lockGroup(browser, url, engine, kind, vp) {
       };
     });
     await tool(page, 'more');
-    await page.locator('[data-more="curves"]:visible').first().waitFor({ timeout: 10_000 });
-    out.moreCurves = await page.locator('[data-more="curves"]:visible').first().evaluate((n) => ({ disabled: n.disabled, text: n.textContent }));
+    await page.locator('[data-more="frame"]:visible').first().waitFor({ timeout: 10_000 });
+    out.moreEntries = await page.locator('[data-more]:visible').evaluateAll((nodes) => nodes.map((n) => n.dataset.more));
+    out.moreCurvesCount = await page.locator('[data-more="curves"]').count();
     if (manifest.shotsDir) await shot(page, `lock-${engine}-${kind}-${vp.width}x${vp.height}-more`);
   } finally {
     await ctx.close();
