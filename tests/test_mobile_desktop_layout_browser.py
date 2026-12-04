@@ -195,13 +195,25 @@ def test_mobile_desktop_short_windows(tmp_path: Path) -> None:
             check(m["pageScroll"] is False, f"{size} {view}: the page itself does not scroll")
             check(m["clipped"] == [], f"{size} {view}: nothing clipped: {m['clipped']}")
         check(row["grid"]["gridCols"] >= 5, f"{size}: grid has desktop columns ({row['grid']['gridCols']})")
-        for view in ("recipe", "adjust", "crop"):
+        for view in ("recipe", "adjust"):
             m = row[view]
             check(m["recipeStrip"] is not None and m["recipeStrip"]["inside"], f"{size} {view}: recipe strip visible: {m['recipeStrip']}")
             check(m["filmstrip"] is not None and m["filmstrip"]["inside"], f"{size} {view}: filmstrip visible: {m['filmstrip']}")
             check(len(m["filmCells"]) >= 2 and min(m["filmCells"]) >= 44, f"{size} {view}: filmstrip cells usable: {m['filmCells']}")
             check(m["stageH"] >= 360, f"{size} {view}: the stage keeps room for the photo ({m['stageH']} px)")
             check(m["panel"] is not None and m["panel"]["h"] >= 180, f"{size} {view}: side panel keeps room ({m['panel']})")
+        # UX #1：裁剪模式下底条自动收起为 36px 细栏，给舞台腾出更多高度。
+        crop_m = row["crop"]
+        check(
+            crop_m["dockRail"] is not None and crop_m["dockRail"]["inside"] and crop_m["dockRail"]["h"] <= 40,
+            f"{size} crop: compact 36px dock rail visible: {crop_m['dockRail']}",
+        )
+        check(crop_m["recipeStrip"] is None and crop_m["filmstrip"] is None, f"{size} crop: strips collapsed in compact rail")
+        check(
+            crop_m["stageH"] > row["adjust"]["stageH"] + 100,
+            f"{size} crop: stage grew when dock collapsed ({crop_m['stageH']} vs {row['adjust']['stageH']})",
+        )
+        check(crop_m["panel"] is not None and crop_m["panel"]["h"] >= 180, f"{size} crop: side panel keeps room ({crop_m['panel']})")
         check(row["recipe"]["panel"]["inView"] >= 3, f"{size}: recipe panel shows 3 controls without scrolling ({row['recipe']['panel']})")
         check(
             row["adjust"]["panel"]["inView"] >= 4,

@@ -446,7 +446,9 @@ async function gestureSurface(browser, kind) {
       const before = await editRow(page, stem);
       await sampleStart(page);
       await moveTimerStart(page);
-      await drag(page, kind, c, { x: c.x + 600, y: c.y + 500 }, 20);
+      const panX = Math.max(600, Math.ceil((f0.rect.x / f0.rect.w) * f0.boxClient.w + 180));
+      const panY = Math.max(500, Math.ceil((f0.rect.y / f0.rect.h) * f0.boxClient.h + 180));
+      await drag(page, kind, c, { x: c.x + panX, y: c.y + panY }, 20);
       const timing = await moveTimerStop(page);
       await idle(page);
       const samp = await sampleStop(page);

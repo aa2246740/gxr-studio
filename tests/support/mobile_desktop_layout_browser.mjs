@@ -259,6 +259,7 @@ function measureClip(page) {
       clipped: clipped.slice(0, 12),
       recipeStrip: strip('.editor .ipad-recipe-strip'),
       filmstrip: strip('.editor .ipad-filmstrip'),
+      dockRail: strip('.editor .dock-rail'),
       filmCells,
       // 侧边面板不用滚动就能看到的完整控件数，以及舞台的高度：太矮时面板只剩直方图、照片很小。
       panel: (() => {

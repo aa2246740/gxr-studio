@@ -1,9 +1,12 @@
 // iPad / 横屏布局与编辑器子视图的桥接：直方图面板槽、配方/LUT 卡片横条在面板与底条间的无损挂载切换。
 
+import { dockPhotoPosition, dockRailLabel } from './dock_state';
 import { button, el, icon } from './dom';
 import type { HistWidget } from './editor_hist';
 import { NO_GPU_DETAIL, NO_GPU_RAW_DETAIL, NO_GPU_TITLE } from './editor_media';
+import { currentRecipeLabel } from './editor_nav';
 import { NO_PREVIEW_TEXT } from './gpu_loss';
+import { formatView } from './grid_filter';
 import { IpadDock } from './ipad_dock';
 import { isIpadLayout, watchViewportLayout, type LayoutMode, type LayoutWatch } from './layout';
 import type { LutView } from './lut_view';
@@ -205,6 +208,12 @@ export interface EditorIpadBridge {
   refreshMore(photo: Photo): void;
   syncHistUi(open: boolean): void;
   syncSub(sub: 'recipe' | 'lut', lutActive: boolean): void;
+  /** 同步 36px 紧凑细栏状态；返回紧凑态是否发生变化。 */
+  setDockCompact(compact: boolean, ipad: boolean): boolean;
+  /** 若紧凑底条正浮层展开则收起。 */
+  dismissDockPeek(): boolean;
+  /** 同步细栏里的配方/LUT 名称与「第几张 / 共几张」步进按钮。 */
+  syncDockRail(recipeSub: 'recipe' | 'lut'): void;
   /** 舞台定下显示什么之后（相机 JPG 或「预览不了」）再对一次说明条的话。 */
   syncNoGpu(): void;
   apply(opts: {
@@ -225,6 +234,8 @@ export function createEditorIpadBridge(opts: {
   shell: HTMLElement;
   api: AppApi;
   photo: Photo;
+  index: number;
+  total: number;
   hasGpu: boolean;
   moreHooks: MoreSheetHooks;
   onLayoutChange: (mode: LayoutMode) => void;
@@ -246,7 +257,21 @@ export function createEditorIpadBridge(opts: {
   const dock = new IpadDock(opts.api, opts.photo.id, {
     onSubChange: opts.onSubChange,
     onRecipeFilter: opts.onRecipeFilter,
+    onStep: (dir) => opts.api.swipe(opts.photo.id, dir),
   });
+
+  const syncDockRail = (recipeSub: 'recipe' | 'lut'): void => {
+    const recipe = currentRecipeLabel(opts.api, opts.photo);
+    const lut = opts.photo.lut ? opts.api.lutBook().get(opts.photo.lut)?.name ?? null : null;
+    const shown = formatView(opts.api.photos(), opts.api.session()).visible;
+    const step = dockPhotoPosition(
+      shown.map((item) => item.id),
+      opts.photo.id,
+      opts.index,
+      opts.total,
+    );
+    dock.syncRail(dockRailLabel(recipeSub, recipe, lut), step);
+  };
 
   return {
     mode: () => watch.mode(),
@@ -254,13 +279,21 @@ export function createEditorIpadBridge(opts: {
     morePanelEl: () => morePanel.panelEl(),
     refreshMore: (photo) => morePanel.refresh(photo),
     syncHistUi: (open) => histArea.sync(opts.hasGpu && open),
-    syncSub: (sub, lutActive) => dock.syncSub(sub, lutActive),
+    syncSub: (sub, lutActive) => {
+      dock.syncSub(sub, lutActive);
+      syncDockRail(sub);
+    },
+    setDockCompact: (compact, ipad) => dock.setCompact(compact, ipad),
+    dismissDockPeek: () => dock.dismissPeek(),
+    syncDockRail,
     syncNoGpu: () => {
       if (noGpuNotice) syncNoGpuNotice(noGpuNotice, isRawOnlyPreview(opts.photo));
     },
     apply: (s) => {
       const ipad = isIpadLayout(s.mode);
-      attachIpadNodes(ipad, histArea.root, s.band, dock.el(), s.stage?.parentElement ?? null);
+      const screen = s.stage?.parentElement ?? null;
+      attachIpadNodes(ipad, histArea.root, s.band, dock.el(), screen);
+      dock.setScreen(ipad ? screen : null);
       mountHistForLayout(s.mode, s.histOpen, histArea, s.stage, s.histWidget, opts.hasGpu);
       histArea.root.dataset.sub = s.recipeSub; // 下面那条是 LUT 时，顶上那一行不出配方状态（ipad.css）
       if (noGpuNotice) {
@@ -276,6 +309,7 @@ export function createEditorIpadBridge(opts: {
       }
       syncStripsForLayout(s.mode, s.recipeSub, dock, s.recipes, s.luts);
       dock.syncSub(s.recipeSub, s.lutActive);
+      syncDockRail(s.recipeSub);
       dock.setActive(ipad);
     },
     destroy: () => {

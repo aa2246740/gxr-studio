@@ -149,9 +149,9 @@ export class StageZoom {
     return true;
   }
 
-  /** `F` 键：收起或展开面板，和手机上单击照片是同一个动作。 */
+  /** `F` 键：收起或展开面板，和手机上单击照片 / 顶栏「全屏」键是同一个动作。 */
   toggleFullView(): void {
-    if (!this.destroyed && !this.hooks.isCropActive()) this.hooks.onTap();
+    if (!this.destroyed) this.hooks.onTap();
   }
 
   private fullView(): boolean {
@@ -247,21 +247,28 @@ export class StageZoom {
   };
 
   private readonly onKeyDown = (ev: KeyboardEvent): void => {
-    if (this.destroyed || ev.defaultPrevented || !this.stage.isConnected || this.hooks.isCropActive()) return;
+    if (this.destroyed || ev.defaultPrevented || !this.stage.isConnected) return;
     if (ev.ctrlKey || ev.metaKey || ev.altKey || textTarget(ev.target)) return;
     const key = ev.key;
+    if (key === 'f' || key === 'F') {
+      if (!isComputer() || ev.repeat) return;
+      if (document.querySelector('.scrim:not([hidden])')) return;
+      try {
+        if (document.querySelector(':popover-open')) return;
+      } catch {
+        /* ignore */
+      }
+      ev.preventDefault();
+      this.toggleFullView();
+      return;
+    }
+    if (this.hooks.isCropActive()) return;
     if (key === '\\' || ev.code === 'Backslash') {
       if (!isComputer()) return;
       ev.preventDefault();
       if (ev.repeat || this.keyHeld) return;
       this.keyHeld = true;
       if (!this.held) this.hooks.onHold(true);
-      return;
-    }
-    if (key === 'f' || key === 'F') {
-      if (!isComputer() || ev.repeat) return;
-      ev.preventDefault();
-      this.toggleFullView();
       return;
     }
     const c = this.stageCenter();

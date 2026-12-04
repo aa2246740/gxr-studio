@@ -1,0 +1,177 @@
+/* UX #1：电脑与 iPad 顶栏「全屏」胶囊按钮，以及裁剪/边框/时间戳下底部双条收起为 36px 细栏与零重排浮层展开。
+   由 ipad.css 引入并随主包打包；所有选择器的权重均高于 ipad.css 里的基准规则，保证样式层叠与原先一致。 */
+
+/* 顶栏 HDR 旁「全屏」胶囊：28 高，命中区向上下各扩 8 凑满 44 */
+.app[data-layout^="ipad"] .screen.editor .nav-r { gap: 4px; }
+.app[data-layout^="ipad"] .screen.editor .full-view-btn {
+  position: relative;
+  min-width: 44px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  font: 500 12px/1 var(--font-ui);
+  color: var(--text-1);
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.app[data-layout^="ipad"] .screen.editor .full-view-btn::before { content: ""; position: absolute; inset: -8px 0; }
+.app[data-layout^="ipad"] .screen.editor .full-view-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--text-on-accent);
+  box-shadow: none;
+}
+.app[data-layout^="ipad"] .screen.editor .full-view-btn:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* ---------- 裁剪 / 边框 / 时间戳下底条收起为 36px 细栏，悬停或点击零重排浮层展开 ---------- */
+/* 显式覆盖 11"/13" 与矮窗口规则（属性选择器权重高于基础布局），始终保持 36px 布局行高。 */
+.app[data-layout="ipad-landscape"] .screen.editor[data-dock-compact="1"]:not([data-collapsed="1"]),
+.app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor[data-dock-compact="1"]:not([data-collapsed="1"]) {
+  grid-template-rows: 44px minmax(0, 1fr) 71px calc(36px + var(--safe-bottom));
+}
+.app[data-layout="ipad-landscape"] .screen.editor[data-dock-compact="1"]:not([data-collapsed="1"]) > .ipad-dock {
+  padding-bottom: var(--safe-bottom);
+}
+.app[data-layout="ipad-portrait"] .screen.editor[data-dock-compact="1"]:not([data-collapsed="1"]) > .ipad-dock {
+  height: 36px;
+}
+.app[data-layout^="ipad"] .screen.editor[data-dock-compact="1"]:not([data-collapsed="1"]) > .ipad-dock > .ipad-dock-body {
+  display: none;
+}
+.app[data-layout^="ipad"] .screen.editor[data-dock-compact="1"]:not([data-collapsed="1"]) > .ipad-dock > .dock-rail {
+  flex: none;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  background: var(--surface-titlebar);
+  border-top: 1px solid var(--line-subtle);
+  min-width: 0;
+}
+.app[data-layout^="ipad"] .dock-rail-toggle {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 1px var(--line-subtle);
+  color: var(--text-1);
+  font: 500 13px/1 var(--font-ui);
+}
+.app[data-layout^="ipad"] .dock-rail-toggle[aria-expanded="true"] {
+  background: var(--surface-selected);
+  box-shadow: inset 0 0 0 1px var(--accent-text);
+}
+.app[data-layout^="ipad"] .dock-rail-toggle:focus-visible,
+.app[data-layout^="ipad"] .dock-rail-step:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+.app[data-layout^="ipad"] .dock-rail-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app[data-layout^="ipad"] .dock-rail-chev {
+  flex: none;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-2);
+}
+.app[data-layout^="ipad"] .dock-rail-hint {
+  display: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 12px/1 var(--font-ui);
+  color: var(--text-3);
+}
+@media (hover: hover) and (pointer: fine) {
+  .app[data-layout^="ipad"] .ipad-dock[data-dock-compact="1"][data-dock-peek="0"] .dock-rail-hint {
+    display: inline;
+  }
+}
+.app[data-layout^="ipad"] .dock-rail-nav {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.app[data-layout^="ipad"] .dock-rail-step {
+  min-width: 28px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-1);
+  font: 500 16px/1 var(--font-ui);
+}
+.app[data-layout^="ipad"] .dock-rail-step:disabled {
+  opacity: 0.35;
+  color: var(--text-3);
+  pointer-events: none;
+}
+.app[data-layout^="ipad"] .dock-rail-count {
+  min-width: 40px;
+  text-align: center;
+  font: 500 12px/1 var(--font-num);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+/* 浮层展开：.ipad-dock 仍占 36px 布局行不挤舞台，.ipad-dock-body 以绝对定位贴在细栏上方盖住舞台底边（高于裁剪层，低于遮罩工作表）。 */
+.app[data-layout^="ipad"] .screen.editor[data-dock-compact="1"][data-dock-peek="1"]:not([data-collapsed="1"]) > .ipad-dock {
+  overflow: visible;
+  z-index: 15;
+}
+.app[data-layout^="ipad"] .screen.editor[data-dock-compact="1"][data-dock-peek="1"]:not([data-collapsed="1"]) > .ipad-dock > .ipad-dock-body {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  background: var(--surface-titlebar);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.56);
+}
+.app[data-layout^="ipad"] .screen.editor[data-dock-compact="1"][data-dock-peek="1"]:not([data-collapsed="1"]) > .ipad-dock > .ipad-dock-body .ipad-recipe-strip {
+  border-top: 0;
+}
+.app[data-layout^="ipad"] .screen.editor[data-dock-compact="1"][data-dock-peek="1"]:not([data-collapsed="1"]) > .ipad-dock > .ipad-dock-body .ipad-filmstrip {
+  flex: none;
+  padding-bottom: 10px;
+}
+@media (max-height: 699px) {
+  .app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor[data-dock-compact="1"][data-dock-peek="1"]:not([data-collapsed="1"]) > .ipad-dock > .ipad-dock-body .ipad-filmstrip {
+    padding-bottom: 8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes dock-peek-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .app[data-layout^="ipad"] .screen.editor[data-dock-compact="1"][data-dock-peek="1"]:not([data-collapsed="1"]) > .ipad-dock > .ipad-dock-body {
+    animation: dock-peek-in 120ms ease-out both;
+  }
+}

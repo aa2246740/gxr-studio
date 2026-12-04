@@ -1,5 +1,6 @@
 // 编辑器悬浮直方图画布绘制与底栏已修改圆点判定。
 
+import type { Engine } from '../../../frontend/src/index';
 import { curveJson } from '../lib/export_request';
 import { histPoint, histShape } from '../lib/hist';
 import { el } from './dom';
@@ -160,5 +161,92 @@ export function syncEditorBarOrder(
   } else if (band.nextElementSibling !== bar) {
     if (active && band.contains(active)) screen.insertBefore(bar, band.nextElementSibling);
     else screen.insertBefore(band, bar);
+  }
+}
+
+const HIST_FAST_MISSES = 300;
+const HIST_SLOW_MS = 250;
+
+export interface HistPollerHost {
+  engine(): Engine | null;
+  token(): number;
+  isStill(): boolean;
+  isOpen(): boolean;
+  isDragging(): boolean;
+  widget(): HistWidget | null;
+  fitStageCanvas(): void;
+}
+
+/** 直方图异步拉取与重试调度：避免在静止状态下反复读取显卡。 */
+export class HistPoller {
+  private busy = false;
+  private again = false;
+  private drawn = -1;
+  private frame = 0;
+  private timer = 0;
+  private misses = 0;
+  private readonly host: HistPollerHost;
+
+  constructor(host: HistPollerHost) {
+    this.host = host;
+  }
+
+  request(retry = false, fit = !retry): void {
+    if (!this.host.engine() || this.host.isStill()) return;
+    if (!retry) {
+      if (fit && !this.host.isDragging()) this.host.fitStageCanvas();
+      this.misses = 0;
+      this.cancelRetry();
+    }
+    if (!this.host.isOpen()) {
+      this.stop();
+      return;
+    }
+    if (this.busy) {
+      this.again = true;
+      return;
+    }
+    this.busy = true;
+    this.again = false;
+    const token = this.host.token();
+    void this.count(token)
+      .catch(() => false)
+      .then((ok) => {
+        this.busy = false;
+        if (token !== this.host.token() || !this.host.isOpen()) return;
+        this.misses = ok ? 0 : this.misses + 1;
+        const engine = this.host.engine();
+        if (ok && !this.again && !(engine && engine.contentVersion !== this.drawn)) return;
+        this.cancelRetry();
+        const next = (): void => {
+          this.frame = 0;
+          this.timer = 0;
+          if (token === this.host.token() && this.host.isOpen()) this.request(true);
+        };
+        if (this.misses < HIST_FAST_MISSES) this.frame = requestAnimationFrame(next);
+        else this.timer = window.setTimeout(next, HIST_SLOW_MS);
+      });
+  }
+
+  stop(): void {
+    this.again = false;
+    this.cancelRetry();
+  }
+
+  private cancelRetry(): void {
+    if (this.frame) cancelAnimationFrame(this.frame);
+    if (this.timer) window.clearTimeout(this.timer);
+    this.frame = 0;
+    this.timer = 0;
+  }
+
+  private async count(token: number): Promise<boolean> {
+    const engine = this.host.engine();
+    if (!engine || token !== this.host.token() || !this.host.isOpen() || engine.pending) return false;
+    const data = await engine.histogram();
+    if (!data || token !== this.host.token() || !this.host.isOpen()) return false;
+    this.drawn = data.version;
+    drawHistCanvas(this.host.widget(), data.counts, data.samples, data.version);
+    return true;
   }
 }

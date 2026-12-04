@@ -5,6 +5,7 @@
 @import './recipe_sheet.css';
 @import './hdr_note.css';
 @import './adjust_expanded.css';
+@import './dock_compact.css';
 
 /* 响应式版式（iPad 方案 A + 手机横屏）：只在 .app[data-layout=...] 下生效，手机竖屏 0 影响。
    尺寸照 round-6/ipad-design-r2/mockups/alt-a-desktop.html（主屏幕打开：iPad 顶上 24 状态栏、底下 20 横条；
@@ -42,7 +43,7 @@
 .app[data-layout^="ipad"] .screen.editor > .toolbar .tbtn .tlab { font-size: 12px; }
 .app[data-layout^="ipad"] .screen.editor > .toolbar .save-btn { min-height: 52px; padding: 0 16px; border-radius: 16px; font-size: 16px; }
 
-/* 顶栏 HDR：胶囊照旧 28 高，命中区向上下各扩 8，凑满 44（iPad 和手机横屏；手机竖屏不动） */
+/* 顶栏 HDR：胶囊照旧 28 高，命中区向上下各扩 8，凑满 44（iPad 和手机横屏；手机竖屏不动）；「全屏」样式在 dock_compact.css */
 .app[data-layout^="ipad"] .screen.editor .hdr-toggle,
 .app[data-layout="phone-landscape"] .screen.editor .hdr-toggle { position: relative; }
 .app[data-layout^="ipad"] .screen.editor .hdr-toggle::before,
@@ -127,8 +128,10 @@
 .app[data-layout^="ipad"] .stamp-band .band-row { height: auto; min-height: 48px; padding: 4px 16px; }
 .app[data-layout^="ipad"] .stamp-band .stamp-quick { height: auto; margin-top: 4px; padding: 0 16px; flex-wrap: wrap; gap: 6px; }
 
-/* ---------- iPad 照片下面：配方卡一条 + 胶片条（所有工具下都在） ---------- */
-.app[data-layout^="ipad"] .ipad-dock { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-titlebar); overflow: hidden; z-index: 5; }
+/* ---------- iPad 照片下面：配方卡一条 + 胶片条（正常工具常驻，裁剪/边框/时间戳收为 36px 细栏） ---------- */
+.app[data-layout^="ipad"] .ipad-dock { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-titlebar); overflow: hidden; z-index: 5; }
+.app[data-layout^="ipad"] .ipad-dock-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.app[data-layout^="ipad"] .dock-rail { display: none; }
 .app[data-layout^="ipad"] .ipad-recipe-strip { flex: none; height: 150px; display: flex; align-items: stretch; gap: 10px; padding: 10px 14px; background: var(--surface-app); border-top: 1px solid var(--line-subtle); min-width: 0; }
 .app[data-layout^="ipad"] .ipad-recipe-strip .vseg { flex: none; width: 84px; display: flex; flex-direction: column; gap: 6px; justify-content: center; }
 .app[data-layout^="ipad"] .ipad-recipe-strip .vseg-btn { position: relative; flex: 1; min-width: 44px; min-height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 2px; background: var(--surface-control); box-shadow: inset 0 0 0 1px var(--line-subtle); color: var(--text-2); font: 500 15px/1 var(--font-ui); }
@@ -223,7 +226,8 @@
 /* ---------- iPad 点照片收起：面板和下面两条都收起，只留底栏 ---------- */
 .app[data-layout^="ipad"] .screen.editor[data-collapsed="1"] > .band,
 .app[data-layout^="ipad"] .screen.editor[data-collapsed="1"] > .ipad-dock { display: none; }
-.app[data-layout="ipad-landscape"] .screen.editor[data-collapsed="1"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr) auto; }
+.app[data-layout="ipad-landscape"] .screen.editor[data-collapsed="1"],
+.app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor[data-collapsed="1"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr) auto; }
 .app[data-layout="ipad-landscape"] .screen.editor[data-collapsed="1"] > .nav { grid-column: 1; grid-row: 1; }
 .app[data-layout="ipad-landscape"] .screen.editor[data-collapsed="1"] > .stage { grid-column: 1; grid-row: 2; }
 .app[data-layout^="ipad"] .screen.editor[data-collapsed="1"] > .toolbar { grid-column: 1; grid-row: 3; height: calc(56px + var(--safe-bottom)); padding: 2px 16px calc(2px + var(--safe-bottom)); border-left: 0; }
@@ -625,8 +629,8 @@
 /* 宽 >= 1440（MacBook 的浏览器窗口）：面板 512，旋钮排两列（和 iPad 竖屏一样），直方图照上面（13" 104、11" 84），9 个旋钮和「全部重置」不用滚。
    照片多半是被高度卡住的（下面两条横跨整屏），面板加宽只吃掉照片两边的空档。27 寸大屏照旧 456（下面那段在后面）。 */
 @media (hover: hover) and (pointer: fine) and (min-width: 1440px) {
-  .app[data-layout="ipad-landscape"] .screen.editor,
-  .app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor { grid-template-columns: minmax(0, 1fr) 512px; }
+  .app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]),
+  .app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor:not([data-collapsed="1"]) { grid-template-columns: minmax(0, 1fr) 512px; }
   .app[data-layout="ipad-landscape"] .panel.recipe .knobs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 16px; }
   .app[data-layout="ipad-landscape"] .panel.recipe .krow { height: 40px; min-height: 40px; grid-template-columns: 48px minmax(0, 1fr) 32px; }
 }
@@ -635,7 +639,7 @@
    右边栏 392 → 456，网格角标和拉直尺上的度数 10 → 12 px；网格每格约 214–238 由 layout.ts 的 gridColumns 分列。
    手机、iPad 和小窗口碰不到这一段。 ---------- */
 @media (min-width: 2000px) and (min-height: 1100px) {
-  .app[data-layout="ipad-landscape"] .screen.editor { grid-template-columns: minmax(0, 1fr) 456px; }
+  .app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]) { grid-template-columns: minmax(0, 1fr) 456px; }
   .app .bdg { height: 20px; padding: 0 6px; font-size: 12px; }
   .app .ruler-tape .tnum { font-size: 12px; line-height: 14px; }
 }

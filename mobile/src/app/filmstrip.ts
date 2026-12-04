@@ -70,6 +70,11 @@ export class FilmstripView {
     return this.root;
   }
 
+  /** 浮层展开时把当前张重新滚到胶片条中间。 */
+  centerActive(): void {
+    if (this.built) this.scheduleCenter();
+  }
+
   destroy(): void {
     this.built = false;
     this.clear();
