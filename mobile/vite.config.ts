@@ -249,10 +249,15 @@ function prodStaticBoot(): Plugin {
   };
 }
 
+/** 统一模块路径分隔符与 Windows 盘符大小写，避免 Windows 下 path.resolve 的反斜杠与 Rolldown 正斜杠 ID 不匹配。 */
+function normModuleId(id: string): string {
+  return id.replace(/\\/g, '/').replace(/^([a-z]):\//, (_, drive: string) => `${drive.toUpperCase()}:/`);
+}
+
 /** 首屏之后只懒加载这两个分包（见 src/app/boot_lazy.ts）。 */
 const LAZY_ENTRIES: Record<string, string> = {
-  grid: path.resolve(root, 'src', 'app', 'grid.ts'),
-  editor: path.resolve(root, 'src', 'app', 'editor_chunk.ts'),
+  grid: normModuleId(path.resolve(root, 'src', 'app', 'grid.ts')),
+  editor: normModuleId(path.resolve(root, 'src', 'app', 'editor_chunk.ts')),
 };
 
 /**
@@ -265,13 +270,13 @@ function lazyChunkNames(): Plugin {
     apply: 'build',
     generateBundle(_options, bundle) {
       const chunks = Object.values(bundle).filter((item) => item.type === 'chunk');
-      const mainFile = path.resolve(root, 'src', 'main.ts');
+      const mainFile = normModuleId(path.resolve(root, 'src', 'main.ts'));
       // 主包：装着 main.ts 和首屏代码的那一块（两个 HTML 入口各有一个小门面，都静态导入它）。
-      const entry = chunks.find((item) => item.moduleIds.includes(mainFile));
+      const entry = chunks.find((item) => item.moduleIds.some((id) => normModuleId(id) === mainFile));
       if (!entry) throw new Error('gxr-lazy-chunk-names: main chunk not found');
       const files: Record<string, string> = {};
       for (const [key, file] of Object.entries(LAZY_ENTRIES)) {
-        const chunk = chunks.find((item) => item.facadeModuleId === file);
+        const chunk = chunks.find((item) => Boolean(item.facadeModuleId) && normModuleId(item.facadeModuleId!) === file);
         if (!chunk || !chunk.isDynamicEntry) throw new Error(`gxr-lazy-chunk-names: ${key} is not a lazy chunk`);
         const extra = chunk.imports.filter((dep) => dep !== entry.fileName);
         if (extra.length) throw new Error(`gxr-lazy-chunk-names: ${key} chunk also depends on ${extra.join(', ')}`);
@@ -280,7 +285,8 @@ function lazyChunkNames(): Plugin {
         files[key] = path.posix.relative(path.posix.dirname(entry.fileName), chunk.fileName);
       }
       const lazy = chunks.filter((item) => item.isDynamicEntry && !item.isEntry);
-      const unexpected = lazy.filter((item) => !Object.values(LAZY_ENTRIES).includes(item.facadeModuleId ?? ''));
+      const allowedLazy = Object.values(LAZY_ENTRIES);
+      const unexpected = lazy.filter((item) => !allowedLazy.includes(normModuleId(item.facadeModuleId ?? '')));
       if (unexpected.length) throw new Error(`gxr-lazy-chunk-names: unexpected lazy chunks ${unexpected.map((item) => item.fileName).join(', ')}`);
       if (!entry.code.includes('__GXR_LAZY_CHUNKS__')) throw new Error('gxr-lazy-chunk-names: placeholder missing from the main chunk');
       entry.code = entry.code.replace(/(['"`])__GXR_LAZY_CHUNKS__\1/g, JSON.stringify(JSON.stringify(files)));

@@ -40,21 +40,50 @@ const WINDOWS = {
   maxTouchPoints: 0,
   finePointer: true,
 };
+// Windows 触屏本 / 2-in-1 / 带触控 HID 驱动的台式机：Chrome/Edge 同时报 maxTouchPoints=10 与 (pointer: fine)，仍必须是电脑。
+const WINDOWS_TOUCH = { ...WINDOWS, uaPlatform: 'Windows', uaMobile: false, maxTouchPoints: 10, finePointer: true };
+const WINDOWS_TOUCH_COARSE = { ...WINDOWS_TOUCH, finePointer: false };
+const LINUX_TOUCH_DESKTOP = {
+  userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
+  platform: 'Linux x86_64',
+  maxTouchPoints: 10,
+  finePointer: true,
+};
+const ANDROID_MOUSE = {
+  userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36',
+  platform: 'Linux armv8l',
+  uaPlatform: 'Android',
+  uaMobile: true,
+  maxTouchPoints: 5,
+  finePointer: true,
+};
 // iPad 配妙控键盘：指针精确，但有触摸点，仍是 iPad。
 const IPAD_TRACKPAD = { ...IPAD_MAC_UA, finePointer: true };
 
 test('deviceName: iPhone, iPadOS (Mac UA with 5 touch points) and computers', async () => {
   const { deviceName, isComputerDevice, isIpadDevice } = await import('../../mobile/src/lib/device.ts');
+  const { isComputerEnv } = await import('../../mobile/src/lib/save_mode.ts');
   assert.equal(deviceName(IPHONE), 'iPhone');
   assert.equal(deviceName(IPAD_MAC_UA), 'iPad');
   assert.equal(deviceName(IPAD_TRACKPAD), 'iPad');
   assert.equal(deviceName(MAC), '电脑');
   assert.equal(deviceName(WINDOWS), '电脑');
+  assert.equal(deviceName(WINDOWS_TOUCH), '电脑');
+  assert.equal(deviceName(LINUX_TOUCH_DESKTOP), '电脑');
   assert.equal(isComputerDevice(MAC), true);
   assert.equal(isComputerDevice(WINDOWS), true);
+  assert.equal(isComputerDevice(WINDOWS_TOUCH), true);
+  assert.equal(isComputerEnv(WINDOWS_TOUCH), true);
+  assert.equal(isComputerDevice(WINDOWS_TOUCH_COARSE), false);
+  assert.equal(isComputerEnv(WINDOWS_TOUCH_COARSE), false);
+  assert.equal(isComputerDevice(LINUX_TOUCH_DESKTOP), true);
+  assert.equal(isComputerDevice(ANDROID_MOUSE), false);
+  assert.equal(isComputerEnv(ANDROID_MOUSE), false);
   assert.equal(isComputerDevice(IPHONE), false);
   assert.equal(isComputerDevice(IPAD_TRACKPAD), false);
+  assert.equal(isComputerEnv(IPAD_TRACKPAD), false);
   assert.equal(isIpadDevice(MAC), false);
+  assert.equal(isIpadDevice(WINDOWS_TOUCH), false);
   // 和 isComputer() 一样：没触摸点但指针不精确、或者读不到触摸点数，都不算电脑。
   assert.equal(deviceName({ ...MAC, finePointer: false }), 'iPhone');
   assert.equal(deviceName({ ...MAC, maxTouchPoints: undefined }), 'iPhone');
