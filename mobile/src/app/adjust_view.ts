@@ -56,18 +56,22 @@ let resetHintMemorySeen = false;
 
 function resetHintSeen(): boolean {
   try {
-    const val = globalThis.localStorage?.getItem(SLIDER_RESET_HINT_KEY);
-    if (val === '1') return true;
-    if (val === null) return false;
+    const storage = globalThis.localStorage;
+    if (storage && storage.getItem(SLIDER_RESET_HINT_KEY) === '1') return true;
   } catch {
     return resetHintMemorySeen;
   }
-  return false;
+  return resetHintMemorySeen;
 }
 
 function markResetHintSeen(): void {
   try {
-    globalThis.localStorage?.setItem(SLIDER_RESET_HINT_KEY, '1');
+    const storage = globalThis.localStorage;
+    if (!storage) {
+      resetHintMemorySeen = true;
+      return;
+    }
+    storage.setItem(SLIDER_RESET_HINT_KEY, '1');
   } catch {
     resetHintMemorySeen = true;
   }
@@ -171,6 +175,7 @@ export class AdjustView {
   /** 在紧凑（手机 / iPad 竖屏）与 10 滑块展开（电脑 / iPad 横屏）之间切换，只保留一套 DOM，不留隐藏副本。 */
   setExpandedMode(expanded: boolean): void {
     if (this.expanded === expanded && this.panel.childElementCount > 0) return;
+    this.commitUnsettledDrag();
     this.finishDrag();
     this.expanded = expanded;
     if (expanded) this.mountExpanded();
@@ -205,10 +210,38 @@ export class AdjustView {
   }
 
   destroy(): void {
+    this.commitUnsettledDrag();
     this.finishDrag();
     this.clearBodyRefs();
     this.valueEl = null;
     this.labelEl = null;
+  }
+
+  /** 版式切换或销毁若发生在拖动未松手（尚未触发 change）期间，补一次落定提交，避免丢失 photo.rev 与 onCommit。 */
+  private commitUnsettledDrag(): void {
+    const photo = this.host.photo();
+    if (!photo) return;
+    let changed = false;
+    if (this.expanded) {
+      for (const row of this.expandedRows.values()) {
+        const value = photo.knobs[row.spec.key];
+        if (value !== row.committed) {
+          row.committed = value;
+          changed = true;
+        }
+      }
+    } else if (this.input) {
+      const value = photo.knobs[this.key];
+      if (value !== this.committed) {
+        this.committed = value;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    photo.rev += 1;
+    this.host.onEditedChanged?.();
+    this.host.onCommit?.();
+    this.maybeShowResetHint();
   }
 
   private clearBodyRefs(): void {

@@ -308,7 +308,33 @@ async function runDesktopFlow(browser) {
       };
     });
 
-    // 验证 AdjustHost.onCommit 钩子在紧凑态和展开态下（change、dblclick、resetAll）准确触发，空操作不触发。
+    // 拖动未松手期间跨 ipad-landscape 切换版式：不能丢 photo.rev（否则导出会命中旧缓存）。
+    const revBeforeMidDrag = await currentRev(page);
+    const expSlider = page.locator('.editor .panel.adjust .arow[data-key="exposure_ev"] input[type="range"]');
+    const expBox = await expSlider.boundingBox();
+    await page.mouse.move(expBox.x + expBox.width * 0.5, expBox.y + expBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(expBox.x + expBox.width * 0.72, expBox.y + expBox.height / 2, { steps: 4 });
+    await frames(page, 80);
+    const midDragVal = await expSlider.inputValue();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+    await page.waitForFunction(() => document.querySelector('.app')?.dataset.layout === 'phone-portrait', null, { timeout: 10_000 });
+    await page.mouse.up();
+    await frames(page, 150);
+    const revAfterMidDrag = await currentRev(page);
+    await page.setViewportSize({ width: 1407, height: 882 });
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+    await page.waitForFunction(() => document.querySelector('.app')?.dataset.layout === 'ipad-landscape', null, { timeout: 10_000 });
+    await frames(page, 150);
+    const valAfterMidDrag = await page.locator('.editor .panel.adjust .arow[data-key="exposure_ev"] input[type="range"]').inputValue();
+    res.midDragResize = {
+      moved: Number(midDragVal) !== 1.2,
+      keptValue: valAfterMidDrag === midDragVal,
+      revDelta: revAfterMidDrag - revBeforeMidDrag,
+    };
+
+    // 验证 AdjustHost.onCommit 钩子在紧凑态和展开态下（change、dblclick、resetAll、拖动中切版式）准确触发，空操作不触发。
     res.onCommitHook = await page.evaluate(async () => {
       const { AdjustView } = await import('/src/app/adjust_view.ts');
       const { zeroKnobs } = await import('/src/app/model.ts');
@@ -338,8 +364,12 @@ async function runDesktopFlow(browser) {
       const afterCompactDbl = commits;
       view.panelEl().querySelector('[data-act="adjust-reset-all"]').click();
       const afterZeroReset = commits;
-      // 展开态：change(+1) -> resetAll(+1) -> change(+1) -> dblclick(+1)
+      // 紧凑态拖动未触发 change 就切展开态：补一次提交（+1）。
+      cIn.value = '0.8';
+      cIn.dispatchEvent(new Event('input', { bubbles: true }));
       view.setExpandedMode(true);
+      const afterCompactMidDragSwitch = commits;
+      // 展开态：change(+1) -> resetAll(+1) -> change(+1) -> dblclick(+1)
       const eIn = view.panelEl().querySelector('.arow[data-key="contrast"] input[type="range"]');
       eIn.value = '20';
       eIn.dispatchEvent(new Event('input', { bubbles: true }));
@@ -352,9 +382,25 @@ async function runDesktopFlow(browser) {
       eIn.dispatchEvent(new Event('change', { bubbles: true }));
       eIn.dispatchEvent(new Event('dblclick', { bubbles: true }));
       const afterExpandedDbl = commits;
+      // 展开态拖动未触发 change 就切紧凑态：补一次提交（+1），不重复加。
+      eIn.value = '15';
+      eIn.dispatchEvent(new Event('input', { bubbles: true }));
+      view.setExpandedMode(false);
+      const afterExpandedMidDragSwitch = commits;
       view.destroy();
       host.remove();
-      return { afterNoop, afterCompactChange, afterCompactDbl, afterZeroReset, afterExpandedChange, afterExpandedReset, afterExpandedDbl, rev: photo.rev };
+      return {
+        afterNoop,
+        afterCompactChange,
+        afterCompactDbl,
+        afterZeroReset,
+        afterCompactMidDragSwitch,
+        afterExpandedChange,
+        afterExpandedReset,
+        afterExpandedDbl,
+        afterExpandedMidDragSwitch,
+        rev: photo.rev,
+      };
     });
   } finally {
     await ctx.close();

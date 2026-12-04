@@ -117,16 +117,19 @@ def test_mobile_ux_hints_and_expanded_sliders(tmp_path: Path) -> None:
     back = d["resizedBackDesktop"]
     assert back == {"mode": "expanded", "rangeCount": 10, "exposure_ev": "1.2", "warm": "-24", "saturation": "33"}, back
 
-    # 4. AdjustHost.onCommit 钩子
+    # 4. 拖动未松手跨 ipad-landscape 切换版式补提 rev，且 AdjustHost.onCommit 钩子在各路径准确触发
+    assert d["midDragResize"] == {"moved": True, "keptValue": True, "revDelta": 1}, d["midDragResize"]
     assert d["onCommitHook"] == {
         "afterNoop": 0,
         "afterCompactChange": 1,
         "afterCompactDbl": 2,
         "afterZeroReset": 2,
-        "afterExpandedChange": 3,
-        "afterExpandedReset": 4,
-        "afterExpandedDbl": 6,
-        "rev": 6,
+        "afterCompactMidDragSwitch": 3,
+        "afterExpandedChange": 4,
+        "afterExpandedReset": 5,
+        "afterExpandedDbl": 7,
+        "afterExpandedMidDragSwitch": 8,
+        "rev": 8,
     }, d["onCommitHook"]
 
     # 5. iPad 横屏 (1180×820) 展开 10 滑块且保持触控行高 >= 44px

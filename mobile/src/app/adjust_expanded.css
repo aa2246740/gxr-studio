@@ -1,7 +1,7 @@
 /* 电脑与 iPad 横屏（ipad-landscape）展开态 10 滑块「调整」面板（光 / 色 / 效果 + 底部操作条）。
    只在 .panel.adjust[data-mode="expanded"] 生效；手机竖屏、手机横屏与 iPad 竖屏仍走紧凑 1 滑块 DOM。 */
 
-.app .panel.adjust[data-mode="expanded"] {
+.app[data-layout="ipad-landscape"] .panel.adjust[data-mode="expanded"] {
   padding: 8px 14px 12px;
   gap: 8px;
 }
@@ -151,7 +151,7 @@
 
 /* 电脑精确指针：行高收紧到 30px，1407×882 下 10 根滑块几乎无需滚动即可看全。 */
 @media (hover: hover) and (pointer: fine) {
-  .app .panel.adjust[data-mode="expanded"] {
+  .app[data-layout="ipad-landscape"] .panel.adjust[data-mode="expanded"] {
     padding: 8px 14px 10px;
     gap: 6px;
   }

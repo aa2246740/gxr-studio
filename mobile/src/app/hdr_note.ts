@@ -22,18 +22,22 @@ let memorySeen = false;
 
 function seen(): boolean {
   try {
-    const val = globalThis.localStorage?.getItem(HDR_SDR_SEEN_KEY);
-    if (val === '1') return true;
-    if (val === null) return false;
+    const storage = globalThis.localStorage;
+    if (storage && storage.getItem(HDR_SDR_SEEN_KEY) === '1') return true;
   } catch {
     return memorySeen;
   }
-  return false;
+  return memorySeen;
 }
 
 function markSeen(): void {
   try {
-    globalThis.localStorage?.setItem(HDR_SDR_SEEN_KEY, '1');
+    const storage = globalThis.localStorage;
+    if (!storage) {
+      memorySeen = true;
+      return;
+    }
+    storage.setItem(HDR_SDR_SEEN_KEY, '1');
   } catch {
     memorySeen = true;
   }
