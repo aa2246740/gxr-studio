@@ -402,6 +402,7 @@ export class ExportPresetMenu {
       if (preset && !preset.builtin) {
         const acts = el('span', 'ep-row-acts');
         const ren = button('ep-mini-btn', '改名');
+        ren.setAttribute('role', 'menuitem');
         ren.dataset.act = 'preset-rename';
         ren.dataset.presetId = preset.id;
         ren.setAttribute('aria-label', `重命名 ${preset.name}`);
@@ -416,6 +417,7 @@ export class ExportPresetMenu {
           });
         });
         const del = button('ep-mini-btn danger', '删');
+        del.setAttribute('role', 'menuitem');
         del.dataset.act = 'preset-delete';
         del.dataset.presetId = preset.id;
         del.setAttribute('aria-label', `删除 ${preset.name}`);
@@ -426,6 +428,7 @@ export class ExportPresetMenu {
         });
         acts.append(ren, del);
         row.append(acts);
+        primary.push(ren, del);
       }
       return row;
     };

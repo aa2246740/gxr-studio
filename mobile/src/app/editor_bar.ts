@@ -63,6 +63,7 @@ export class EditorBar {
   private readonly toolsWrap: HTMLElement;
   private readonly offPreset: () => void;
   private wide = false;
+  private cropActive = false;
 
   constructor(hooks: EditorBarHooks) {
     this.stage = hooks.stage;
@@ -172,6 +173,10 @@ export class EditorBar {
         this.saveSub.textContent = active.name;
         this.saveSub.hidden = false;
         this.stagePill.remove();
+      } else if (this.cropActive) {
+        this.saveSub.textContent = '';
+        this.saveSub.hidden = true;
+        this.stagePill.remove();
       } else {
         this.saveSub.textContent = '';
         this.saveSub.hidden = true;
@@ -194,11 +199,16 @@ export class EditorBar {
   setActive(activeBand: BandTool, collapsed: boolean): void {
     const activeBar: BarTool =
       activeBand === 'frame' || activeBand === 'stamp' || activeBand === 'more' ? 'more' : activeBand;
+    const nextCrop = activeBand === 'crop';
     this.root.dataset.collapsed = collapsed ? '1' : '0';
     for (const [id, btn] of this.buttons) {
       const on = !collapsed && id === activeBar;
       btn.classList.toggle('on', on);
       if (id !== 'more') btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    if (nextCrop !== this.cropActive) {
+      this.cropActive = nextCrop;
+      this.syncPresetUi();
     }
   }
 

@@ -460,9 +460,22 @@ async function runPhone(browser) {
 
     await page.locator('.ms.export [data-preset-id="builtin:xhs-3x4-gallery"]').click();
     await frames(page, 2);
+    const lockedTier = await page.evaluate(() => {
+      const rows = document.querySelectorAll('.ms.export .frow[data-preset-locked="1"]');
+      const sizeOn = rows[0]?.querySelector('.seg button.on')?.dataset.value ?? null;
+      const qualOn = rows[1]?.querySelector('.seg button.on')?.dataset.value ?? null;
+      return { sizeOn, qualOn };
+    });
     // Close sheet without starting export to inspect stage pill + unsplit main button
     await page.locator('.ms.export .row .nb').click();
     await page.waitForFunction(() => !document.querySelector('.ms.export'), null, { timeout: 10_000 });
+    await frames(page, 2);
+
+    // Entering crop mode on phone must detach the stage pill so top crop edge handle is unobstructed, then restore on leave
+    await page.locator('.editor .toolbar [data-tool="crop"]').click();
+    await frames(page, 2);
+    const pillDuringCrop = await page.locator('[data-act="export-preset-pill"]').count();
+    await page.locator('.editor .toolbar [data-tool="recipe"]').click();
     await frames(page, 2);
 
     step.activePill = await page.evaluate(() => {
@@ -479,6 +492,8 @@ async function runPhone(browser) {
         splitToggleCount: document.querySelectorAll('[data-act="export-preset-toggle"]').length,
       };
     });
+    step.activePill.pillDuringCrop = pillDuringCrop;
+    step.activePill.lockedTier = lockedTier;
 
     // Export Preset A on phone via 1-tap 存到相册 -> share
     await page.locator('.editor .toolbar [data-act="export"]').click();

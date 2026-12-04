@@ -593,12 +593,47 @@ test('ExportQueueState invalidates stale ready entries on preset change and pres
   const batchA2 = { ...batchA };
   assert.equal(q.photoExportState('p1', batchA2, 0, fpA), 'ready');
 
-  // While batchRunning (Preset A) is running, switching to Preset B queues a Preset B job
-  // while preserving both snapshots cleanly (even if caller mutates input preset object).
+  // While batchRunning (Preset A) is running (with p1 already ok and p2 still running),
+  // switching to Preset B invalidates BOTH the already-ok item AND the whole running batch
+  // so once it transitions to ready it NEVER leaks stale Preset A files into readyEntries/preserveBatch/share.
   const q2 = new ExportQueueState();
+  const photo2 = { id: 'p2', stem: 'P2', rev: 0 };
   const mutablePresetA = presets.cloneExportPreset(presetA);
-  q2.beginBatch([photo], { size: mutablePresetA.size, quality: mutablePresetA.quality, hdr: false, preset: mutablePresetA, presetFp: fpA });
+  const fileA1 = new File([new Uint8Array(12)], 'P1.jpg', { type: 'image/jpeg' });
+  const fileA2 = new File([new Uint8Array(14)], 'P2.jpg', { type: 'image/jpeg' });
+  q2.beginBatch([photo, photo2], { size: mutablePresetA.size, quality: mutablePresetA.quality, hdr: false, preset: mutablePresetA, presetFp: fpA });
   const batchRunning = {
+    phase: 'running',
+    states: new Map([['p1', 'ok'], ['p2', 'run']]),
+    failures: new Map(),
+    staged: [{ id: 'p1', file: fileA1 }],
+    revs: new Map([['p1', 0], ['p2', 0]]),
+    presetFp: fpA,
+    savedCount: () => 0,
+  };
+  assert.deepEqual(q2.invalidateForPresetChange(batchRunning, fpB, true), ['p1']);
+  assert.equal(q2.photoExportState('p1', batchRunning, 0, fpA), 'idle');
+  assert.equal(q2.photoExportState('p2', batchRunning, 0, fpB), 'idle');
+
+  // Batch continues running without cancel and later completes into ready:
+  batchRunning.states.set('p2', 'ok');
+  batchRunning.staged.push({ id: 'p2', file: fileA2 });
+  batchRunning.phase = 'ready';
+  const entryA1 = { id: 'p1', stem: 'P1', file: fileA1, rev: 0, presetFp: fpA };
+  const entryA2 = { id: 'p2', stem: 'P2', file: fileA2, rev: 0, presetFp: fpA };
+  assert.deepEqual(q2.readyEntries([], [entryA1, entryA2], batchRunning, fpB), []);
+  assert.deepEqual(q2.readyEntries([], [entryA1, entryA2], batchRunning), []);
+  // Shallow-cloned ReadyEntry (as carryoverEntries builds) is still blocked by File identity
+  assert.equal(q2.current({ ...entryA1 }, batchRunning, fpB), false);
+  assert.equal(q2.current({ ...entryA2 }, batchRunning, fpB), false);
+  q2.preserveBatch(batchRunning, [entryA1, entryA2]);
+  assert.equal(q2.carryover.length, 0);
+
+  // Queueing Preset B behind a fresh running Preset A batch freezes both snapshots cleanly
+  const q3 = new ExportQueueState();
+  const mutablePresetA2 = presets.cloneExportPreset(presetA);
+  q3.beginBatch([photo], { size: mutablePresetA2.size, quality: mutablePresetA2.quality, hdr: false, preset: mutablePresetA2, presetFp: fpA });
+  const batchRunning2 = {
     phase: 'running',
     states: new Map([['p1', 'run']]),
     failures: new Map(),
@@ -607,38 +642,54 @@ test('ExportQueueState invalidates stale ready entries on preset change and pres
     presetFp: fpA,
     savedCount: () => 0,
   };
-  assert.deepEqual(q2.invalidateForPresetChange(batchRunning, fpB), []);
-  assert.equal(q2.photoExportState('p1', batchRunning, 0, fpA), 'busy');
-  assert.equal(q2.photoExportState('p1', batchRunning, 0, fpB), 'idle');
-
   const mutablePresetB = presets.cloneExportPreset(presetB);
-  const enq = q2.enqueueOrPrepareStart(
+  const enq = q3.enqueueOrPrepareStart(
     [photo],
     { size: mutablePresetB.size, quality: mutablePresetB.quality, hdr: false, preset: mutablePresetB, presetFp: fpB },
-    batchRunning,
+    batchRunning2,
     () => [],
   );
   assert.equal(enq, 'queued');
   // Mutating original objects after enqueue must not affect frozen snapshot
   mutablePresetB.name = 'MUTATED';
   mutablePresetB.size = 64;
-  assert.equal(q2.pendingQueue[0].options.preset?.name, presetB.name);
-  assert.equal(q2.pendingQueue[0].options.preset?.size, presetB.size);
-  assert.equal(q2.pendingQueue[0].options.presetFp, fpB);
+  assert.equal(q3.pendingQueue[0].options.preset?.name, presetB.name);
+  assert.equal(q3.pendingQueue[0].options.preset?.size, presetB.size);
+  assert.equal(q3.pendingQueue[0].options.presetFp, fpB);
 
-  // Carried failure retry retains Batch 1's Preset A snapshot even after Preset B is active
+  // Carried failure retry retains Batch 1's Preset A snapshot even after Preset B is active,
+  // and markBatchRetryExempt lets explicit retry deliver its file until a subsequent preset switch.
   const failedBatchA = {
-    ...batchRunning,
+    ...batchRunning2,
     phase: 'done',
     states: new Map([['p1', 'fail']]),
     failures: new Map([['p1', { id: 'p1', stem: 'P1', kind: 'error', reason: 'mock fail' }]]),
   };
-  mutablePresetA.name = 'MUTATED_A';
-  q2.preserveBatch(failedBatchA, []);
-  const retryJobs = q2.takeCarriedRetryJobs();
+  mutablePresetA2.name = 'MUTATED_A';
+  q3.preserveBatch(failedBatchA, []);
+  const retryJobs = q3.takeCarriedRetryJobs();
   assert.equal(retryJobs.length, 1);
   assert.equal(retryJobs[0].options.preset?.name, presetA.name);
   assert.equal(retryJobs[0].options.presetFp, fpA);
+
+  const retryFile = new File([new Uint8Array(16)], 'P1-retry.jpg', { type: 'image/jpeg' });
+  const retryBatch = {
+    phase: 'ready',
+    states: new Map([['p1', 'ok']]),
+    failures: new Map(),
+    staged: [{ id: 'p1', file: retryFile }],
+    revs: new Map([['p1', 0]]),
+    presetFp: fpA,
+    savedCount: () => 0,
+  };
+  const retryEntry = { id: 'p1', stem: 'P1', file: retryFile, rev: 0, presetFp: fpA };
+  q3.markBatchRetryExempt(retryBatch);
+  assert.deepEqual(q3.dropStale(retryBatch, () => photo, fpB), []);
+  assert.equal(q3.readyEntries([], [retryEntry], retryBatch, fpB).length, 1);
+  // A new user preset switch after the retry clears the exemption and invalidates it
+  const fpC = presets.presetFingerprint(null);
+  assert.deepEqual(q3.invalidateForPresetChange(retryBatch, fpC, true), ['p1']);
+  assert.deepEqual(q3.readyEntries([], [retryEntry], retryBatch, fpC), []);
 });
 
 test('estimatePeak evaluates preset-resolved item and scales numeric ExportSize properly', async () => {

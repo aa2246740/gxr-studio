@@ -101,8 +101,12 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
   private readonly superseded = new Map<string, number>();
   /** 因切换/修改/删除出片样式而作废的批次条目（按批次实例隔离，不误伤之后重新用同样式导出的新批次）。 */
   private droppedBatchPhotos = new WeakMap<ActiveBatchView, Set<string>>();
-  /** 因预设作废而不再提供的 ReadyEntry 对象引用。 */
-  private droppedEntries = new WeakSet<ReadyEntry>();
+  /** 因切换/修改/删除出片样式而整体作废的批次（含切换时仍在 running、之后才陆续 ok 的条目）。 */
+  private droppedPresetBatches = new WeakSet<ActiveBatchView>();
+  /** 切换样式后用户显式点「重试」的旧样式批次：在再次切换样式前不被 dropStale 误删。 */
+  private retryExemptBatches = new WeakSet<ActiveBatchView>();
+  /** 因预设作废而不再提供的 File 对象引用（按 File 身份跟踪，浅拷贝 ReadyEntry 同样能拦住）。 */
+  private droppedFiles = new WeakSet<File>();
   /** 做好以后又改过、成片作废了、还没重做的照片 id：下一次从就绪条交出以后一起重做（就绪条收起就忘掉）。 */
   private readonly owed = new Set<string>();
   private currentOptions: ExportOptions | null = null;
@@ -191,10 +195,15 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
    * 就绪条要交出的全部成片：同一张照片在新批次里又做好了，就只交新的（旧的留着备用，直到新的做好）；
    * 改过或切换出片样式后作废的旧成片不再给。
    */
-  readyEntries(carried: readonly ReadyEntry[], current: readonly ReadyEntry[], batch?: ActiveBatchView | null): ReadyEntry[] {
+  readyEntries(
+    carried: readonly ReadyEntry[],
+    current: readonly ReadyEntry[],
+    batch?: ActiveBatchView | null,
+    activePresetFp?: string,
+  ): ReadyEntry[] {
     const fresh = new Set(current.map((e) => e.id));
-    const currentFiltered = current.filter((e) => this.current(e, batch));
-    const carriedFiltered = carried.filter((e) => !fresh.has(e.id) && this.current(e));
+    const currentFiltered = current.filter((e) => this.current(e, batch, activePresetFp));
+    const carriedFiltered = carried.filter((e) => !fresh.has(e.id) && this.current(e, undefined, activePresetFp));
     return [...carriedFiltered, ...currentFiltered];
   }
 
@@ -225,7 +234,7 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
     this.carryover = this.carryover.filter((entry) => {
       if (!this.current(entry)) return false;
       if (nextPresetFp !== undefined && targetIds.has(basePhotoId(entry.id)) && !presetFresh(entry.presetFp, nextPresetFp)) {
-        this.droppedEntries.add(entry);
+        this.droppedFiles.add(entry.file);
         return false;
       }
       return true;
@@ -235,28 +244,47 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
     }
   }
 
+  /** 用户在切换样式后显式点击「重试」：放行该批次的本次重试，直到下一次再切换样式。 */
+  markBatchRetryExempt(batch: ActiveBatchView | null, retryEntryIds?: readonly string[]): void {
+    if (!batch) return;
+    this.retryExemptBatches.add(batch);
+    if (retryEntryIds && retryEntryIds.length) {
+      this.droppedPresetBatches.delete(batch);
+      const dropped = this.droppedBatchPhotos.get(batch);
+      if (dropped) {
+        for (const entryId of retryEntryIds) dropped.delete(basePhotoId(entryId));
+      }
+    }
+  }
+
   /**
-   * 切换/修改/删除激活的出片样式时立即失效所有已完成待存且指纹不匹配的旧产物（不加入 owed，等待用户主动点导出）。
-   * 正在 running 的批次携带自己的预设快照继续执行，不被中途截断。返回本次失效的照片 id 列表。
+   * 切换/修改/删除激活的出片样式时立即失效所有指纹不匹配的未共享产物（不加入 owed，等待用户主动点导出）。
+   * 正在 running 的批次继续跑完而不强行 cancel，但同时打上批次作废标记并失效已 ok 与后续 ok 条目，
+   * 防止跑完进入 ready 后经就绪条/preserveBatch/share 把旧样式文件交出去。
    */
-  invalidateForPresetChange(batch: ActiveBatchView | null, activePresetFp: string): string[] {
+  invalidateForPresetChange(batch: ActiveBatchView | null, activePresetFp: string, fromUserSwitch = false): string[] {
+    if (fromUserSwitch) this.retryExemptBatches = new WeakSet();
     const dropped = new Set<string>();
     this.carryover = this.carryover.filter((entry) => {
       if (!this.sharedIds.has(entry.id) && !presetFresh(entry.presetFp, activePresetFp)) {
         dropped.add(basePhotoId(entry.id));
-        this.droppedEntries.add(entry);
+        this.droppedFiles.add(entry.file);
         return false;
       }
       return true;
     });
-    if (batch && batch.phase !== 'closed' && batch.phase !== 'running' && !presetFresh(batch.presetFp, activePresetFp)) {
+    if (batch && batch.phase !== 'closed' && !this.retryExemptBatches.has(batch) && !presetFresh(batch.presetFp, activePresetFp)) {
+      this.droppedPresetBatches.add(batch);
+      for (const item of batch.staged) {
+        if (!this.sharedIds.has(item.id)) this.droppedFiles.add(item.file);
+      }
       for (const [entryId, state] of batch.states) {
-        if (state === 'ok' && !this.sharedIds.has(entryId)) {
+        if (this.sharedIds.has(entryId)) continue;
+        if (state === 'ok' || state === 'run' || state === 'wait') {
           const id = basePhotoId(entryId);
-          if (!this.isBatchPhotoDropped(batch, id)) {
-            this.markBatchPhotoDropped(batch, id);
-            dropped.add(id);
-          }
+          const already = this.droppedBatchPhotos.get(batch)?.has(id) ?? false;
+          this.markBatchPhotoDropped(batch, id);
+          if (state === 'ok' && !already) dropped.add(id);
         }
       }
     }
@@ -324,10 +352,13 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
   }
 
   /** 这份成片没有被改过以后的重新导出或样式切换顶掉。 */
-  current(entry: ReadyEntry, batch?: ActiveBatchView | null): boolean {
-    if (this.droppedEntries.has(entry)) return false;
+  current(entry: ReadyEntry, batch?: ActiveBatchView | null, activePresetFp?: string): boolean {
+    if (this.droppedFiles.has(entry.file)) return false;
     const pid = basePhotoId(entry.id);
     if (batch && this.isBatchPhotoDropped(batch, pid)) return false;
+    if (activePresetFp !== undefined && !(batch && this.retryExemptBatches.has(batch)) && !presetFresh(entry.presetFp, activePresetFp)) {
+      return false;
+    }
     return this.currentRev(pid, entry.rev);
   }
 
@@ -341,7 +372,7 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
   }
 
   private isBatchPhotoDropped(batch: ActiveBatchView, photoId: string): boolean {
-    return this.droppedBatchPhotos.get(batch)?.has(photoId) ?? false;
+    return this.droppedPresetBatches.has(batch) || (this.droppedBatchPhotos.get(batch)?.has(photoId) ?? false);
   }
 
   private currentRev(photoId: string, made: number | undefined): boolean {
@@ -526,7 +557,9 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
     this.sharedIds.clear();
     this.superseded.clear();
     this.droppedBatchPhotos = new WeakMap();
-    this.droppedEntries = new WeakSet();
+    this.droppedPresetBatches = new WeakSet();
+    this.retryExemptBatches = new WeakSet();
+    this.droppedFiles = new WeakSet();
     this.owed.clear();
     this.currentOptions = null;
     this.currentPhotos.clear();

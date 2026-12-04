@@ -172,6 +172,16 @@
   transform: none;
   max-width: calc(100% - 116px);
 }
+/* 上黑边浮窗直方图靠右上（宽约 156px）时，胶囊让位到左上角避免遮挡。 */
+.app:not([data-layout="phone-landscape"]) .screen.editor .stage:has(.hist-float[data-place="letterbox-top"]:not([hidden])) .ep-stage-pill {
+  left: 8px;
+  transform: none;
+  max-width: calc(100% - 180px);
+}
+/* 相机文件提示条居中显示在舞台上沿时，胶囊下移让位，不覆盖提示文字。 */
+.app .screen.editor .stage:has(.camfiles-hint) .ep-stage-pill {
+  top: 52px;
+}
 .app[data-drag="1"] .screen.editor .stage .ep-stage-pill {
   display: none;
 }

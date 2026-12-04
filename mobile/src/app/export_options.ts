@@ -333,12 +333,37 @@ export function mountExportSheet(
     });
   };
 
+  const matchSizeTier = (s: ExportSize): SizeTier | null => {
+    if (s === 'original') return 'original';
+    const edge = resolveLongEdge(s);
+    if (edge === SIZE_TIERS.large) return 'large';
+    if (edge === SIZE_TIERS.medium) return 'medium';
+    if (edge === SIZE_TIERS.small) return 'small';
+    return null;
+  };
+  const matchQualityTier = (q: ExportPreset['quality']): QualityTier | null => {
+    if (q === 'high' || q === 'medium' || q === 'low') return q;
+    const n = resolveQuality(q);
+    if (n === 92) return 'high';
+    if (n === 85) return 'medium';
+    if (n === 75) return 'low';
+    return null;
+  };
+
   const syncPresetControls = () => {
     const locked = activePreset !== null;
+    const shownSize = activePreset ? matchSizeTier(activePreset.size) : size;
+    const shownQuality = activePreset ? matchQualityTier(activePreset.quality) : quality;
     sizeRow.dataset.presetLocked = locked ? '1' : '0';
     qualityRow.dataset.presetLocked = locked ? '1' : '0';
-    for (const btn of sizeSeg.querySelectorAll<HTMLButtonElement>('button')) btn.disabled = locked;
-    for (const btn of qualitySeg.querySelectorAll<HTMLButtonElement>('button')) btn.disabled = locked;
+    for (const btn of sizeSeg.querySelectorAll<HTMLButtonElement>('button')) {
+      btn.disabled = locked;
+      btn.classList.toggle('on', shownSize !== null && btn.dataset.value === shownSize);
+    }
+    for (const btn of qualitySeg.querySelectorAll<HTMLButtonElement>('button')) {
+      btn.disabled = locked;
+      btn.classList.toggle('on', shownQuality !== null && btn.dataset.value === shownQuality);
+    }
     if (activePreset) {
       qualityOverride.textContent = `样式定：品质 ${resolveQuality(activePreset.quality)}`;
       qualityOverride.hidden = false;

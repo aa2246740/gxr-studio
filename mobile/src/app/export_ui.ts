@@ -176,17 +176,20 @@ export class ExportFlow {
 
   /** 切换、重命名或删除激活的出片样式时：立刻失效不匹配的旧就绪产物，更新主按钮与就绪条。 */
   private onPresetChange(): void {
-    const dropped = this.queue.invalidateForPresetChange(this.batch, presetFingerprint(getActiveExportPreset()));
+    const dropped = this.queue.invalidateForPresetChange(this.batch, presetFingerprint(getActiveExportPreset()), true);
     if (dropped.length && this.dock) this.paint();
     else this.syncSave();
   }
 
-  private dropStale(): Photo[] { return this.queue.dropStale(this.batch, (id) => this.app.photo(id)); }
+  private dropStale(): Photo[] {
+    return this.queue.dropStale(this.batch, (id) => this.app.photo(id), presetFingerprint(getActiveExportPreset()));
+  }
 
-  /** 交出之前再查一次：点的这几份里有做好以后又改过的，就不交了，改成重做（新的做好后和别的一起再给）。 */
+  /** 交出之前再查一次：点的这几份里有做好以后又改过或切了样式的，就不交了，改成重做或重画。 */
   private redoStale(picked: readonly ReadyEntry[]): boolean {
     this.dropStale();
-    if (picked.every((e) => this.queue.current(e, this.batch))) return false;
+    const fp = presetFingerprint(getActiveExportPreset());
+    if (picked.every((e) => this.queue.current(e, this.batch, fp))) return false;
     const owed = this.queue.takeOwed();
     if (owed.length) this.redo(owed); else this.paint(); // 已经在重做了：只重画
     return true;
@@ -285,7 +288,7 @@ export class ExportFlow {
   private allReadyEntries(batch: ExportBatch | null): ReadyEntry[] {
     const carried = this.carryoverEntries();
     const current = batch && batch.phase !== 'closed' ? this.batchEntries(batch) : [];
-    return this.queue.readyEntries(carried, current, batch);
+    return this.queue.readyEntries(carried, current, batch, presetFingerprint(getActiveExportPreset()));
   }
 
   /** 开始或排队一批导出：保留未共享的成片与失败记录，不丢结果。 */
@@ -646,6 +649,7 @@ export class ExportFlow {
     const carriedJobs = picked ?? this.queue.takeCarriedRetryJobs((p) => this.app.photo(p.id) ?? p);
     if (batch && batch.phase !== 'closed' && batch.failures.size > 0 && (!rows || rows.length > 0)) {
       for (const job of carriedJobs) this.queue.pendingQueue.push(job);
+      this.queue.markBatchRetryExempt(batch, rows ?? [...batch.failures.keys()]);
       batch.retry(rows);
       return;
     }
@@ -665,6 +669,7 @@ export class ExportFlow {
     }
     this.queue.beginBatch(first.photos, first.options, first.onlyIds);
     this.launch(first.photos, first.options, first.onlyIds);
+    this.queue.markBatchRetryExempt(this.batch);
     this.queue.pendingQueue.push(...carriedJobs);
   }
 

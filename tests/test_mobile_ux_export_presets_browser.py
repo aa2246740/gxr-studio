@@ -275,6 +275,8 @@ def test_mobile_ux_export_presets_end_to_end(tmp_path: Path) -> None:
         pill["present"] is True
         and "小红书 · 3:4 · 白边" in pill["text"]
         and pill["insideViewport"] is True
+        and pill["pillDuringCrop"] == 0
+        and pill["lockedTier"] == {"sizeOn": "medium", "qualOn": "high"}
         and pill["saveStillText"] == "存到相册"
         and pill["saveStillH"] >= 43.5
         and pill["splitToggleCount"] == 0,
