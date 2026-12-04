@@ -131,22 +131,24 @@ export class EditorHistoryController {
     nav.setHistory(editorHistory.canUndo(session, hp), editorHistory.canRedo(session, hp));
   }
 
-  record(): void {
-    if (this.restoring) return;
+  record(): boolean {
+    if (this.restoring) return false;
     const photo = this.ctx.photo();
-    if (!photo) return;
+    if (!photo) return false;
     const session = this.ctx.api().session();
-    editorHistory.record(session, photo as unknown as HistoryPhoto);
+    const recorded = editorHistory.record(session, photo as unknown as HistoryPhoto);
     this.syncNav();
+    return recorded;
   }
 
-  /** 原地外部套用（「同上一张」或 ⌘V）落定后：严格只记一条历史步并同步全部子视图与 GPU，不重建编辑器。 */
-  syncExternalApply(geometryChanged: boolean): void {
+  /** 原地外部套用（「同上一张」或 ⌘V）落定后：严格只记一条历史步并同步全部子视图与 GPU，不重建编辑器；返回是否实际新入栈。 */
+  syncExternalApply(geometryChanged: boolean): boolean {
     const photo = this.ctx.photo();
-    if (!photo) return;
+    if (!photo) return false;
     this.ctx.curves()?.cancelDrag();
-    this.record();
+    const recorded = this.record();
     this.syncOpenViews(photo, geometryChanged);
+    return recorded;
   }
 
   undo(): boolean {

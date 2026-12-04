@@ -22,7 +22,7 @@ export interface SameAsPrevUiHooks {
   api: AppApi;
   photo: Photo;
   isAlive(): boolean;
-  onAppliedInPlace(geometryChanged: boolean): void;
+  onAppliedInPlace(geometryChanged: boolean): boolean;
   onUndo(): boolean;
 }
 
@@ -186,9 +186,14 @@ export class SameAsPrevUi {
       showToast(shell, pasteMessage(shownOutcomes([res.outcome], diptychs)));
       return;
     }
-    this.hooks.onAppliedInPlace(res.geometryChanged);
+    const recorded = this.hooks.onAppliedInPlace(res.geometryChanged);
     const items = appliedItemsText(clip, res.outcome.applied);
-    this.showActionToast(`已粘贴来自 ${sourceName} 的${items}`, photo.rev);
+    if (recorded) {
+      this.showActionToast(`已粘贴来自 ${sourceName} 的${items}`, photo.rev);
+    } else {
+      this.closeActionToast();
+      showToast(shell, `当前照片已是相同的${items}`);
+    }
   }
 
   /** 右键「套用到这一组…」：若剪贴板为空则先静默复制当前照片的非裁剪调整，随后进入既有整组确认流。 */
@@ -247,9 +252,14 @@ export class SameAsPrevUi {
       this.sync();
       return;
     }
-    this.hooks.onAppliedInPlace(res.geometryChanged);
+    const recorded = this.hooks.onAppliedInPlace(res.geometryChanged);
     const items = appliedItemsText(plan.clip, res.outcome.applied);
-    this.showActionToast(`已沿用上一张的${items}`, photo.rev);
+    if (recorded) {
+      this.showActionToast(`已沿用上一张的${items}`, photo.rev);
+    } else {
+      this.closeActionToast();
+      showToast(this.hooks.shell, `当前照片已是相同的${items}`);
+    }
   }
 
   closeActionToast(): void {

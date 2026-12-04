@@ -328,6 +328,19 @@ async function runComputer(browser) {
     const p2AfterCmdZ = await readEdit(page, stem2);
     const toastAfterCmdZ = await readActionToast(page);
 
+    // P1 regression: pasting identical values onto an already-matching photo does NOT push a new history step and must NOT show an Undo action toast
+    await page.keyboard.press(`${MOD_KEY}+v`);
+    await frames(page, 4);
+    const beforeRepeatUndo = (await readEdit(page, stem2)).histCounts.undo;
+    await page.keyboard.press(`${MOD_KEY}+v`);
+    await frames(page, 4);
+    const afterRepeatPaste = await readEdit(page, stem2);
+    const repeatActionToast = await readActionToast(page);
+    const repeatPlainToast = await page.evaluate(() => document.querySelector('.ftoast')?.textContent?.trim() ?? '');
+    await page.keyboard.press(`${MOD_KEY}+z`);
+    await frames(page, 4);
+    const afterRepeatUndo = await readEdit(page, stem2);
+
     // Context menu tests on P1
     await switchViaFilmstrip(page, stem1);
     const stageRect = await page.locator('.editor .stage').boundingBox();
@@ -501,6 +514,12 @@ async function runComputer(browser) {
           rev: p2AfterCmdZ.rev,
           histCounts: p2AfterCmdZ.histCounts,
           toastGone: !toastAfterCmdZ.visible,
+        },
+        identicalPaste: {
+          noExtraHistoryStep: afterRepeatPaste.histCounts.undo === beforeRepeatUndo,
+          actionToastVisible: repeatActionToast.visible,
+          plainToast: repeatPlainToast,
+          cmdZRestoredClean: afterRepeatUndo.exposure === 0 && afterRepeatUndo.contrast === 0,
         },
       },
       contextMenu: {

@@ -57,6 +57,7 @@ export class StageContextMenu {
   private fallbackOutsideBound = false;
   private compareArmed = false;
   private rightDown = false;
+  private rightPointerId: number | null = null;
   private pendingCoords: { x: number; y: number } | null = null;
   private pendingTimer = 0;
   private destroyed = false;
@@ -122,6 +123,7 @@ export class StageContextMenu {
 
   private clearPendingOpen(): void {
     this.rightDown = false;
+    this.rightPointerId = null;
     this.pendingCoords = null;
     if (this.pendingTimer) {
       window.clearTimeout(this.pendingTimer);
@@ -133,14 +135,17 @@ export class StageContextMenu {
     if (this.destroyed || !isComputer()) return;
     if (ev.button === 2 || (ev.button === 0 && ev.ctrlKey && isMacPlatform())) {
       this.rightDown = true;
+      this.rightPointerId = ev.pointerId;
       this.pendingCoords = null;
     }
   };
 
-  private readonly onWindowPointerUp = (): void => {
+  private readonly onWindowPointerUp = (ev: PointerEvent): void => {
     if (!this.rightDown && !this.pendingCoords) return;
+    if (this.rightPointerId !== null && ev.pointerId !== this.rightPointerId && ev.button !== 2) return;
     const coords = this.pendingCoords;
     this.rightDown = false;
+    this.rightPointerId = null;
     this.pendingCoords = null;
     if (!coords || this.destroyed) return;
     // 延后到下一个宏任务打开：确保当前 pointerup 触发的 popover="auto" light-dismiss 默认动作已全部结束。

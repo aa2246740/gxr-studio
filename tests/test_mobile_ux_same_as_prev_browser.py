@@ -218,6 +218,14 @@ def test_mobile_ux_same_as_prev_shortcuts_and_context_menu(tmp_path: Path) -> No
         and sc["afterCmdZ"]["toastGone"] is True,
         f"computer Cmd+Z while action toast open: {sc['afterCmdZ']}",
     )
+    rep = sc["identicalPaste"]
+    check(
+        rep["noExtraHistoryStep"] is True
+        and rep["actionToastVisible"] is False
+        and "已是相同的" in rep["plainToast"]
+        and rep["cmdZRestoredClean"] is True,
+        f"identical repeat Cmd+V shows plain toast without misleading Undo button: {rep}",
+    )
 
     cm = pc["contextMenu"]
     check(
