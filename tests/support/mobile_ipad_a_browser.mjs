@@ -201,6 +201,8 @@ async function measurePhoto(page, aspect) {
       dockVis: vis(dock),
       rstripVis: vis(rstrip),
       filmVis: vis(film),
+      dockCompact: dock?.getAttribute('data-dock-compact') ?? null,
+      railVis: vis(document.querySelector('.editor .dock-rail')),
       collapsed: document.querySelector('.screen.editor')?.getAttribute('data-collapsed') ?? null,
     };
   }, aspect);
@@ -501,7 +503,8 @@ async function auditLayout(page, session, spec, lAspect, shotDir) {
   check(fillCrop.ok, `${spec.label}: crop box centred and filling the stage to the 20 px margin: ${JSON.stringify(fillCrop)}`);
   const mCrop = fillCrop.photo ?? (await measurePhoto(page, lAspect));
   if (spec.ipad) {
-    check(mCrop.rstripVis && mCrop.filmVis, `${spec.label}: bottom recipe strip missing in 裁剪`);
+    // UX #1：裁剪模式下底条收起为 36px 紧凑细栏，隐藏配方条和胶片条以免遮挡裁剪操作。
+    check(mCrop.dockCompact === '1' && mCrop.dockVis && mCrop.railVis && !mCrop.rstripVis && !mCrop.filmVis, `${spec.label}: dock must be compact 36px rail in 裁剪`);
   }
   await checkHit(page, '.crop-panel [data-preset="4:3"]', `${spec.label} crop_preset`, { click: true });
   await checkHit(page, '.crop-panel [data-act="crop-flip"]', `${spec.label} crop_flip`, { click: true });
@@ -520,15 +523,21 @@ async function auditLayout(page, session, spec, lAspect, shotDir) {
     check(firstKey === 'frame', `${spec.label}: iPad 更多 first item is ${firstKey}, want frame`);
     if (spec.label === '1366x1024') await snap(page, shotDir, 'ipad-13-landscape-more');
     hits.frame = await checkHit(page, '.more-panel [data-more="frame"]', `${spec.label} more_frame`, { click: true });
-    await trackShift('tools', 'frame');
+    await frame(page, 3);
+    const mFrame = await measurePhoto(page, lAspect);
+    check(mFrame?.dockCompact === '1' && mFrame?.railVis && !mFrame?.rstripVis && !mFrame?.filmVis, `${spec.label}: dock must be compact 36px rail in 边框`);
     if (spec.label === '1366x1024') {
       await page.waitForTimeout(800);
       await snap(page, shotDir, 'ipad-13-landscape-frame');
     }
     await checkHit(page, '.panel.frame [data-act="more-back"]', `${spec.label} frame_back`, { click: true });
+    await trackShift('tools', 'frame-back');
     hits.stamp = await checkHit(page, '.more-panel [data-more="stamp"]', `${spec.label} more_stamp`, { click: true });
-    await trackShift('tools', 'stamp');
+    await frame(page, 3);
+    const mStamp = await measurePhoto(page, lAspect);
+    check(mStamp?.dockCompact === '1' && mStamp?.railVis && !mStamp?.rstripVis && !mStamp?.filmVis, `${spec.label}: dock must be compact 36px rail in 时间戳`);
     await checkHit(page, '.stamp-band [data-act="more-back"]', `${spec.label} stamp_back`, { click: true });
+    await trackShift('tools', 'stamp-back');
     hits.calibration = await checkHit(page, '.more-panel [data-more="calib"]', `${spec.label} more_calib`, { click: true });
     await page.locator('.calib-sheet').waitFor({ state: 'visible', timeout: 5000 });
     await closeTopSheet(page);

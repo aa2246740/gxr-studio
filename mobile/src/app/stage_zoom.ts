@@ -86,6 +86,7 @@ export class StageZoom {
   private lastTapY = 0;
   private destroyed = false;
   private keyHeld = false;
+  private ignoredPointerId: number | null = null;
   private gestureScale0 = 1;
   /** 最近一次 Safari gesture 事件的时间：Safari 把同一次捏合同时发成 gesturechange 和带 ctrlKey 的 wheel，这段时间里 wheel 不再缩放。 */
   private lastGestureAt = -Infinity;
@@ -149,9 +150,14 @@ export class StageZoom {
     return true;
   }
 
-  /** `F` 键：收起或展开面板，和手机上单击照片是同一个动作。 */
+  /** `F` 键：收起或展开面板，和手机上单击照片 / 顶栏「全屏」键是同一个动作。 */
   toggleFullView(): void {
-    if (!this.destroyed && !this.hooks.isCropActive()) this.hooks.onTap();
+    if (!this.destroyed) this.hooks.onTap();
+  }
+
+  /** 点舞台关闭紧凑底条浮层时忽略这同一根指针，避免触屏 iPad 随后误触发全屏收起。 */
+  ignorePointer(pointerId: number): void {
+    this.ignoredPointerId = pointerId;
   }
 
   private fullView(): boolean {
@@ -247,21 +253,28 @@ export class StageZoom {
   };
 
   private readonly onKeyDown = (ev: KeyboardEvent): void => {
-    if (this.destroyed || ev.defaultPrevented || !this.stage.isConnected || this.hooks.isCropActive()) return;
+    if (this.destroyed || ev.defaultPrevented || !this.stage.isConnected) return;
     if (ev.ctrlKey || ev.metaKey || ev.altKey || textTarget(ev.target)) return;
     const key = ev.key;
+    if (key === 'f' || key === 'F') {
+      if (!isComputer() || ev.repeat) return;
+      if (document.querySelector('.scrim:not([hidden])')) return;
+      try {
+        if (document.querySelector(':popover-open')) return;
+      } catch {
+        /* ignore */
+      }
+      ev.preventDefault();
+      this.toggleFullView();
+      return;
+    }
+    if (this.hooks.isCropActive()) return;
     if (key === '\\' || ev.code === 'Backslash') {
       if (!isComputer()) return;
       ev.preventDefault();
       if (ev.repeat || this.keyHeld) return;
       this.keyHeld = true;
       if (!this.held) this.hooks.onHold(true);
-      return;
-    }
-    if (key === 'f' || key === 'F') {
-      if (!isComputer() || ev.repeat) return;
-      ev.preventDefault();
-      this.toggleFullView();
       return;
     }
     const c = this.stageCenter();
@@ -332,6 +345,10 @@ export class StageZoom {
   }
 
   private readonly onDown = (ev: PointerEvent): void => {
+    if (this.ignoredPointerId === ev.pointerId) {
+      this.ignoredPointerId = null;
+      return;
+    }
     if (this.destroyed || this.hooks.isCropActive()) return;
     if (ev.button !== 0 && ev.pointerType === 'mouse') return;
     if (this.pointers.size === 0 && ev.clientX < 24) return;

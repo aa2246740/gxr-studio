@@ -12,7 +12,8 @@
   .app .ipad-sub-back:hover,
   .app .ipad-sub-act:hover,
   .app .lrow:hover:not(:disabled),
-  .app .more-row:hover:not(:disabled) { background-color: rgba(255, 255, 255, 0.07); }
+  .app .more-row:hover:not(:disabled),
+  .app .dock-rail-step:hover:not(:disabled) { background-color: rgba(255, 255, 255, 0.07); }
 
   /* 有底色的按钮和胶囊：亮一点。 */
   .app .btn:hover:not(:disabled),
@@ -21,6 +22,8 @@
   .app .vseg-btn:hover:not(:disabled),
   .app .ipad-status-btn:hover:not(:disabled),
   .app .ipad-lut-row:hover:not(:disabled),
+  .app .full-view-btn:hover:not(:disabled),
+  .app .dock-rail-toggle:hover:not(:disabled),
   .app .hdr-toggle:hover:not(:disabled) { filter: brightness(1.18); }
 
   /* 配方卡、LUT 卡和胶片条：缩略图亮一点，名字变白。 */

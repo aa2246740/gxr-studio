@@ -8,10 +8,11 @@ import { showCalibSheet } from './calib_ui';
 import { CropStage, DEFAULT_GEOMETRY } from './crop_stage';
 import { openCurvesSheet } from './curves_sheet';
 import { mountCurves, previewCurve, type CurvesView } from './curves_view';
+import { shouldCompactDock } from './dock_state';
 import { el } from './dom';
 import { EditorBand, positionFloatHist } from './editor_band';
 import { EditorBar, type BandTool, type BarTool } from './editor_bar';
-import { createHistWidget, drawHistCanvas, editedFlagsOf, fitGpuCanvas, observeStageBox, syncEditorBarOrder, type HistWidget, type StageBoxCache } from './editor_hist';
+import { createHistWidget, editedFlagsOf, fitGpuCanvas, HistPoller, observeStageBox, syncEditorBarOrder, type HistWidget, type StageBoxCache } from './editor_hist';
 import { createEditorIpadBridge, type EditorIpadBridge } from './editor_ipad_bridge';
 import { EditorMedia, NO_GPU_DETAIL, NO_GPU_RAW_DETAIL, NO_GPU_TITLE, type MediaMode } from './editor_media';
 import { openExportOptions, startQuickExport, syncExportDock } from './export_ui';
@@ -37,8 +38,6 @@ import { showToast } from './toast';
 import './frame.css';
 import './ipad.css';
 
-const HIST_FAST_MISSES = 300, HIST_SLOW_MS = 250;
-
 export class EditorView {
   private token = 0;
   private openGen = 0;
@@ -46,14 +45,6 @@ export class EditorView {
   private mode: MediaMode = 'still';
   private dragging = false;
   private holding = false;
-  /** 直方图：正在数、数完还要再数一次、上次画的是哪个内容版本。静止时不再读显卡。 */
-  private histBusy = false;
-  private histAgain = false;
-  private histDrawn = -1;
-  /** 排在下一帧（或放慢后排在定时器上）的重试和连着拿不到的次数。 */
-  private histFrame = 0;
-  private histTimer = 0;
-  private histMisses = 0;
   private histOpen = false;
   private histWidget: HistWidget | null = null;
   private scrubPill: ScrubPill | null = null;
@@ -98,6 +89,15 @@ export class EditorView {
   private readonly api: AppApi;
   private readonly engine: Engine | null;
   private readonly media: EditorMedia;
+  private readonly histPoller = new HistPoller({
+    engine: () => this.engine,
+    token: () => this.token,
+    isStill: () => this.mode === 'still',
+    isOpen: () => this.histOpen,
+    isDragging: () => this.dragging,
+    widget: () => this.histWidget,
+    fitStageCanvas: () => this.fitStageCanvas(true),
+  });
   private readonly hdr = createHdrPreview({
     photo: () => this.photo,
     api: () => this.api,
@@ -192,7 +192,7 @@ export class EditorView {
     this.offPaste = null;
     this.navCtrl?.destroy();
     this.navCtrl = null;
-    this.dragging = this.holding = this.histOpen = this.histAgain = false;
+    this.dragging = this.holding = this.histOpen = false;
     this.stageZoom?.destroy();
     this.cropStage?.destroy();
     this.pvObserver?.disconnect();
@@ -211,7 +211,7 @@ export class EditorView {
     this.ipad = this.band = this.bar = this.screen = this.stage = this.pv = null;
     this.scrubPill = this.decor = this.luts = null;
     this.media.reset();
-    this.cancelHistRetry();
+    this.histPoller.stop();
     this.shell.dataset.drag = '0';
     this.shell.dataset.settled = '0';
     releaseFinishDrawResources();
@@ -295,7 +295,10 @@ export class EditorView {
     screen.dataset.photo = photo.stem;
     this.screen = screen;
     this.navCtrl?.destroy();
-    this.navCtrl = mountEditorNav(this.shell, this.api, photo, index, photos.length);
+    this.navCtrl = mountEditorNav(this.shell, this.api, photo, index, photos.length, {
+      onToggleFullView: () => this.toggleBandCollapsed(),
+      onRefresh: () => this.ipad?.syncDockRail(this.recipeSub),
+    });
     const nav = this.navCtrl.el;
 
     const stage = el('div', 'stage');
@@ -428,11 +431,12 @@ export class EditorView {
     this.stageLabel = band.labelEl();
     this.ipad?.destroy();
     this.ipad = createEditorIpadBridge({
-      shell: this.shell, api: this.api, photo, hasGpu: this.engine !== null, moreHooks: this.moreHooksOf(photo),
+      shell: this.shell, api: this.api, photo, index, total: photos.length, hasGpu: this.engine !== null, moreHooks: this.moreHooksOf(photo),
       onLayoutChange: (mode) => this.applyLayout(mode),
       onToggleHist: () => { this.toggleHist(); },
       onSubChange: (sub) => this.setRecipeSub(sub),
       onRecipeFilter: () => this.recipes?.openFilter(),
+      onStageDismissPeek: (pointerId) => this.stageZoom?.ignorePointer(pointerId),
     });
 
     const recipeSlot = el('div', 'band-slot');
@@ -460,6 +464,7 @@ export class EditorView {
     band.setTool(this.activeTool);
     bar.setActive(this.activeTool, band.isCollapsed());
     screen.dataset.collapsed = band.isCollapsed() ? '1' : '0';
+    this.navCtrl.setFullView(band.isCollapsed());
     this.updateEditedDots();
 
     screen.append(nav, stage, band.el(), bar.el());
@@ -494,7 +499,7 @@ export class EditorView {
     this.syncIpad(mode, this.recipeSub);
     this.adjust?.syncHistBtn();
     if (this.histOpen) this.requestHist();
-    else { this.histAgain = false; this.cancelHistRetry(); }
+    else this.histPoller.stop();
     if (initial) return; // 打开照片时版式已经在挂进 DOM 前定好，舞台照常由 mount 和 ResizeObserver 摆
     const body = this.band?.el().querySelector('.band-body');
     if (body) body.scrollTop = 0;
@@ -526,6 +531,8 @@ export class EditorView {
     if (!this.band?.isCollapsed()) return;
     this.band.setCollapsed(false);
     if (this.screen) this.screen.dataset.collapsed = '0';
+    this.navCtrl?.setFullView(false);
+    this.syncDockCompact();
     syncExportDock(this.shell);
     this.refitStage();
   }
@@ -534,6 +541,8 @@ export class EditorView {
     const prev = this.activeTool;
     if (expand) this.expandBand();
     this.activeTool = tool;
+    this.ipad?.dismissDockPeek();
+    const dockChanged = this.syncDockCompact();
     if (tool === 'crop') { this.stageZoom?.reset(); this.stageZoom?.cancel(); }
     if (tool === 'recipe' && this.recipeSub === 'recipe') this.recipes?.tabOpened();
     else if (tool === 'recipe' && this.recipeSub === 'lut') this.luts?.tabOpened();
@@ -545,6 +554,7 @@ export class EditorView {
     this.band?.setTool(tool);
     this.bar?.setActive(tool, Boolean(this.band?.isCollapsed()));
     if (prev === 'crop' || tool === 'crop') { void this.decor?.sync(); this.cropStage?.syncTabMode(); }
+    if (dockChanged) this.refitStage();
     this.syncFloatHistPos();
   }
 
@@ -565,11 +575,21 @@ export class EditorView {
   }
 
   private syncIpad(mode: LayoutMode, recipeSub: 'recipe' | 'lut'): void {
-    this.bar?.syncLayout(isIpadLayout(mode), recipeSub === 'lut');
+    const ipad = isIpadLayout(mode);
+    this.bar?.syncLayout(ipad, recipeSub === 'lut');
+    this.navCtrl?.setIpadLayout(ipad);
+    this.navCtrl?.setFullView(Boolean(this.band?.isCollapsed()));
     this.ipad?.apply({
       mode, histOpen: this.histOpen, recipeSub, lutActive: this.photo?.lut !== null, band: this.band?.el() ?? null,
       stage: this.stage, histWidget: this.histWidget, recipes: this.recipes, luts: this.luts,
     });
+    this.syncDockCompact();
+  }
+
+  private syncDockCompact(): boolean {
+    const ipad = isIpadLayout(this.layoutMode);
+    const compact = shouldCompactDock(this.layoutMode, this.activeTool, Boolean(this.band?.isCollapsed()));
+    return this.ipad?.setDockCompact(compact, ipad) ?? false;
   }
 
   private toggleBandCollapsed(): void {
@@ -577,18 +597,24 @@ export class EditorView {
     const collapsed = this.band.toggleCollapsed();
     if (this.screen) this.screen.dataset.collapsed = collapsed ? '1' : '0';
     this.bar?.setActive(this.activeTool, collapsed);
+    this.navCtrl?.setFullView(collapsed);
+    this.syncDockCompact();
     syncExportDock(this.shell);
     this.refitStage();
   }
 
   private refitStage(): void {
+    this.boxCache.pv = null;
+    this.boxCache.stage = null;
     this.fitStageCanvas();
     this.syncFloatHistPos();
+    if (this.activeTool === 'crop') this.cropStage?.onStageResize();
     const token = this.token;
     requestAnimationFrame(() => {
       if (token !== this.token) return;
       this.fitStageCanvas();
       this.engine?.redraw();
+      if (this.activeTool === 'crop') this.cropStage?.onStageResize();
       void this.decor?.sync();
       this.syncFloatHistPos();
     });
@@ -621,8 +647,7 @@ export class EditorView {
       this.syncFloatHistPos();
       this.requestHist();
     } else {
-      this.histAgain = false;
-      this.cancelHistRetry();
+      this.histPoller.stop();
     }
     return this.histOpen;
   }
@@ -663,6 +688,7 @@ export class EditorView {
     this.lutToken = token;
     this.lutLabel = label;
     this.renderStageLabel();
+    this.navCtrl?.refresh();
     this.push();
   }
 
@@ -728,58 +754,7 @@ export class EditorView {
   }
 
   private requestHist(retry = false, fit = !retry): void {
-    if (!this.engine || this.mode === 'still') return;
-    if (!retry) {
-      if (fit && !this.dragging) this.fitStageCanvas(true);
-      this.histMisses = 0;
-      this.cancelHistRetry();
-    }
-    if (!this.histOpen) {
-      this.histAgain = false;
-      this.cancelHistRetry();
-      return;
-    }
-    if (this.histBusy) {
-      this.histAgain = true;
-      return;
-    }
-    this.histBusy = true;
-    this.histAgain = false;
-    const token = this.token;
-    void this.countHist(token)
-      .catch(() => false)
-      .then((drawn) => {
-        this.histBusy = false;
-        if (token !== this.token || !this.histOpen) return;
-        this.histMisses = drawn ? 0 : this.histMisses + 1;
-        const engine = this.engine;
-        if (drawn && !this.histAgain && !(engine && engine.contentVersion !== this.histDrawn)) return;
-        this.cancelHistRetry();
-        const again = (): void => {
-          this.histFrame = 0;
-          this.histTimer = 0;
-          if (token === this.token && this.histOpen) this.requestHist(true);
-        };
-        if (this.histMisses < HIST_FAST_MISSES) this.histFrame = requestAnimationFrame(again);
-        else this.histTimer = window.setTimeout(again, HIST_SLOW_MS);
-      });
-  }
-
-  private cancelHistRetry(): void {
-    if (this.histFrame) cancelAnimationFrame(this.histFrame);
-    if (this.histTimer) window.clearTimeout(this.histTimer);
-    this.histFrame = 0;
-    this.histTimer = 0;
-  }
-
-  private async countHist(token: number): Promise<boolean> {
-    const engine = this.engine;
-    if (!engine || token !== this.token || !this.histOpen || engine.pending) return false;
-    const data = await engine.histogram();
-    if (!data || token !== this.token || !this.histOpen) return false;
-    this.histDrawn = data.version;
-    drawHistCanvas(this.histWidget, data.counts, data.samples, data.version);
-    return true;
+    this.histPoller.request(retry, fit);
   }
 
   private restLabelText(): string {
