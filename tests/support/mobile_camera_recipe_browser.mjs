@@ -283,8 +283,8 @@ async function runMain(page) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  await page.locator('.editor .toolbar [data-tool="more"]').click();
-  await page.locator('.more-sheet [data-more="curves"]').click();
+  await page.locator('.editor .toolbar [data-tool="adjust"]').click();
+  await page.locator('.editor .panel.adjust [data-act="open-curves"]').click();
   await page.waitForSelector('.curves-sheet svg.curve');
   const box = await page.locator('.curves-sheet svg.curve').boundingBox();
   if (!box) throw new Error('curve svg has no bounding box');

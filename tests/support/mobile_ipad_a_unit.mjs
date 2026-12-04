@@ -103,8 +103,9 @@ test('approved copy and inline More order (边框 first)', () => {
   const moreSrc = readFileSync(new URL('../../mobile/src/app/more_panel.ts', import.meta.url), 'utf8');
   const idxFrame = moreSrc.indexOf("key: 'frame'");
   const idxStamp = moreSrc.indexOf("key: 'stamp'");
-  const idxCurves = moreSrc.indexOf("key: 'curves'");
-  assert.ok(idxFrame > 0 && idxFrame < idxStamp && idxStamp < idxCurves, '边框 must be first in inline MorePanel');
+  const idxExport = moreSrc.indexOf("key: 'export'");
+  assert.ok(idxFrame > 0 && idxFrame < idxStamp && idxStamp < idxExport, '边框 must be first in inline MorePanel');
+  assert.ok(!moreSrc.includes("key: 'curves'") && !moreSrc.includes("key: 'calib'"), 'MorePanel keeps strictly the 3 finishing items');
 });
 
 test('gridColumns keeps phone at 3 and iPad thumbnails in 150-200 pt across widths', async () => {

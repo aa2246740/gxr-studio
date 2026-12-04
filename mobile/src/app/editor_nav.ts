@@ -12,6 +12,7 @@ import { loadExportHdr, saveExportHdr, watchExportHdr } from '../lib/prefs';
 import { adoptedSelectionOf, DEFAULT_CARD, namesOnly, recipeUnitOf, shelf, shelves, tagAmountLevels } from '../lib/recipes';
 import { NOTHING_COPIED, ONLY_SOURCE } from '../lib/paste_text';
 import { isComputer } from '../lib/save_mode';
+import { calibDetail, camFilesRowState, showCalibSheet } from './calib_ui';
 import { fullViewButtonState } from './dock_state';
 import { button, el, icon, ICON } from './dom';
 import { arrowsOwned, sheetOpen } from './keys';
@@ -260,6 +261,12 @@ export function openEditorMoreSheet(host: HTMLElement, api: AppApi, photo: Photo
       '照片信息',
       '文件名、拍摄时间与镜头',
       () => openPhotoInfoSheet(host, api, photo),
+    ],
+    [
+      'more-calib',
+      '校准与配方文件',
+      `${calibDetail(api)} · ${camFilesRowState(api)}`,
+      () => showCalibSheet(host, api),
     ],
   );
 

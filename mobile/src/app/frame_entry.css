@@ -1,0 +1,177 @@
+/* UX #3 相框入口重构（方案 A）：
+   1. 手机竖屏（390×844）在既有 44pt .band-frame-hd 内直出紧凑「比例」与适用「标志」，严格保持 128px 单带高度；
+   2. 手机横屏（844×390）与电脑 / iPad 在 .panel.frame 样式网格上方展示快捷操作行（宽屏额外提供「时间戳」直达）；
+   3. 轻量「成品比例」选择表与首次一次性说明。
+   本文件由 ipad.css 顶部 @import 引入，早于 ipad.css 正文与 shell.css，所有覆盖规则均提高选择器优先级。 */
+
+/* 手机竖屏：选中非无边框时把 44pt 带头留给边框名 + 快捷按钮，不挤占照片区、不换行、不溢出。 */
+.app .screen.editor .band[data-tool="frame"] .band-hd:has(.band-frame-hd[data-has-frame="1"]) .lbl:not(.nogpu) {
+  display: none;
+}
+.app .screen.editor .band[data-tool="frame"] .band-hd:has(.lbl.nogpu):has(.band-frame-hd[data-has-frame="1"]) .band-hd-right {
+  flex: 1 1 auto;
+  max-width: calc(100% - 148px);
+}
+.app .screen.editor .band[data-tool="frame"] .band-hd:has(.lbl.nogpu) .band-frame-hd[data-has-frame="1"] .frame-hd-name {
+  display: none;
+}
+.app .screen.editor .band[data-tool="frame"] .band-hd .band-frame-hd[data-has-frame="1"] {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.app .screen.editor .band[data-tool="frame"] .band-hd .band-frame-hd[data-has-frame="1"] .frame-hd-name {
+  margin-right: auto;
+  flex: 0 1 auto;
+}
+.app .screen.editor .band[data-tool="frame"] .band-hd .band-frame-hd .frame-opts-btn {
+  padding: 0 8px;
+}
+.app .screen.editor .band[data-tool="frame"] .band-hd .band-frame-hd .frame-qbtn {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 9px;
+  border: 6px solid transparent;
+  border-left-width: 0;
+  border-right-width: 0;
+  border-radius: 16px;
+  background-color: var(--surface-control);
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--line-subtle);
+  color: var(--text-1);
+  font: 500 12px/1 var(--font-ui);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.app .screen.editor .band[data-tool="frame"] .band-hd .band-frame-hd .frame-qbtn.on {
+  background-color: var(--accent-weak);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px rgba(106, 166, 255, 0.35);
+}
+
+/* 快捷操作行：默认隐藏（手机竖屏 0 像素占用），在手机横屏与电脑 / iPad 下展示于 .ipad-sub-hd 下方。 */
+.app .panel.frame .frame-quick-bar,
+.app .panel.frame .frame-quick-bar[hidden] {
+  display: none;
+}
+
+.app[data-layout^="ipad"] .screen.editor .panel.frame .frame-quick-bar:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--line-subtle);
+  flex: none;
+}
+.app[data-layout^="ipad"] .screen.editor .panel.frame .frame-quick-bar .frame-qbtn {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border: 4px solid transparent;
+  border-left-width: 0;
+  border-right-width: 0;
+  border-radius: 18px;
+  background-color: var(--surface-control);
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--line-subtle);
+  color: var(--text-1);
+  font: 500 13px/1 var(--font-ui);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.app[data-layout^="ipad"] .screen.editor .panel.frame .frame-quick-bar .frame-qbtn.on {
+  background-color: var(--accent-weak);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px rgba(106, 166, 255, 0.35);
+}
+.app[data-layout^="ipad"] .screen.editor .panel.frame .frame-quick-bar .frame-qbtn.frame-qstamp {
+  margin-left: auto;
+}
+.app[data-layout^="ipad"] .screen.editor .panel.frame .frame-quick-bar .frame-qbtn.frame-qstamp:first-child {
+  margin-left: 0;
+}
+
+/* 手机横屏（右栏 197px）：紧凑单行露出「比例」与适用「标志」，不裁切不溢出。 */
+.app[data-layout="phone-landscape"] .screen.editor .panel.frame .frame-quick-bar:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--line-subtle);
+  flex: none;
+}
+.app[data-layout="phone-landscape"] .screen.editor .panel.frame .frame-quick-bar .frame-qbtn {
+  flex: 0 1 auto;
+  min-width: 44px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 9px;
+  border: 6px solid transparent;
+  border-left-width: 0;
+  border-right-width: 0;
+  border-radius: 16px;
+  background-color: var(--surface-control);
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--line-subtle);
+  color: var(--text-1);
+  font: 500 12px/1 var(--font-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.app[data-layout="phone-landscape"] .screen.editor .panel.frame .frame-quick-bar .frame-qbtn.on {
+  background-color: var(--accent-weak);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px rgba(106, 166, 255, 0.35);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .app .screen.editor .frame-qbtn:hover:not(:disabled) {
+    filter: brightness(1.18);
+  }
+}
+
+/* 轻量成品比例选择器工作表 */
+.app .ms.frame-sheet.frame-ratio-sheet .frame-ratio-hint {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--accent-weak);
+  color: var(--accent-text);
+  font: 500 13px/18px var(--font-ui);
+}
+.app .ms.frame-sheet.frame-ratio-sheet .frame-ratio-list {
+  display: flex;
+  flex-direction: column;
+}
+.app .ms.frame-sheet.frame-ratio-sheet .frame-ratio-opt {
+  min-height: 48px;
+  padding: 0 4px;
+}
+.app .ms.frame-sheet.frame-ratio-sheet .frame-ratio-opt:first-child {
+  border-top: 0;
+}
+.app .ms.frame-sheet.frame-ratio-sheet .frame-ratio-opt.on b {
+  color: var(--accent-text);
+}
+.app .ms.frame-sheet.frame-ratio-sheet .frame-ratio-opt .gchk {
+  color: var(--accent-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}

@@ -400,8 +400,8 @@ const CASES = {
       await page.waitForSelector('[data-screen="editor"]');
       const tabs = {};
       for (const name of ['曲线']) {
-        await page.locator('.editor .toolbar [data-tool="more"]').click();
-        await page.locator('.more-sheet [data-more="curves"]').click();
+        await page.locator('.editor .toolbar [data-tool="adjust"]').click();
+        await page.locator('.editor .panel.adjust [data-act="open-curves"]').click();
         await page.waitForSelector('.curves-sheet .panel.curve-panel');
         tabs[name] = await page.evaluate(() => {
           const panel = document.querySelector('.curves-sheet .panel.curve-panel');
@@ -837,8 +837,8 @@ const CASES = {
         if (name === '裁剪') {
           await page.locator('.editor .toolbar [data-tool="crop"]').click();
         } else if (name === '曲线') {
-          await page.locator('.editor .toolbar [data-tool="more"]').click();
-          await page.locator('.more-sheet [data-more="curves"]').click();
+          await page.locator('.editor .toolbar [data-tool="adjust"]').click();
+          await page.locator('.editor .panel.adjust [data-act="open-curves"]').click();
         } else if (name === '边框') {
           await page.locator('.editor .toolbar [data-tool="more"]').click();
           await page.locator('.more-sheet [data-more="frame"]').click();

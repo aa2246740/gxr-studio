@@ -1,4 +1,4 @@
-// 03f「更多」按钮打开的底部面板（「更多选项」）：
+// 03f「边框细节」按钮打开的底部面板：
 // 成品比例、画幅（拍立得/胶片）、背景（灯台/黑色）、标志（当前标志 +「更换或添加 ›」打开标志面板）、型号文字「GXR」、
 // 标志颜色/大小（只给自定义标志）、题字（拒收中文）。
 
@@ -72,7 +72,7 @@ export function openFrameMoreSheet(
   };
 
   const hd = el('div', 'hd');
-  hd.append(el('h2', '', '更多选项'));
+  hd.append(el('h2', '', '边框细节'));
   const done = button('nb bold', '完成');
   hd.append(done);
 

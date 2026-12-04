@@ -55,8 +55,8 @@ async function editCurve(page, stem, kind) {
     await backToGrid(page);
     return readCurve(page, stem);
   }
-  await page.locator('.editor .toolbar [data-tool="more"]').click();
-  await page.locator('.more-sheet [data-more="curves"]').click();
+  await page.locator('.editor .toolbar [data-tool="adjust"]').click();
+  await page.locator('.editor .panel.adjust [data-act="open-curves"]').click();
   await page.waitForSelector('.curves-sheet .panel.curve-panel svg.curve');
   await page.locator('.curves-sheet svg.curve').scrollIntoViewIfNeeded();
   const channel = async (key) => {

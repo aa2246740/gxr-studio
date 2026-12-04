@@ -277,7 +277,10 @@ def test_mobile_desktop_no_gpu_locks_fine_tune_and_curves(tmp_path: Path) -> Non
         metal["adjust"]["sliderDisabled"] is False and metal["adjust"]["curvesDisabled"] is False,
         f"metal: adjust and curves live: {metal['adjust']}",
     )
-    check(metal["moreCurves"]["disabled"] is False, "metal: 更多 → 曲线 live")
+    check(
+        metal["moreCurvesCount"] == 0 and metal["moreEntries"] == ["frame", "stamp", "export"],
+        f"metal: 更多 keeps 3 finishing items without duplicate 曲线: {metal['moreEntries']}",
+    )
     for name in ("nogpu", "webkit", "webkitPhone"):
         res = groups[name]
         if res.get("skipped"):
@@ -294,8 +297,8 @@ def test_mobile_desktop_no_gpu_locks_fine_tune_and_curves(tmp_path: Path) -> Non
         check(adj["sliderDisabled"] is True and adj["sliderReason"] == NO_GPU_NOTE, f"{name}: adjust slider locked as before: {adj}")
         check(adj["curvesDisabled"] is True and adj["curvesReason"] == NO_GPU_NOTE, f"{name}: 曲线 entry locked with the note: {adj}")
         check(
-            res["moreCurves"]["disabled"] is True and NO_GPU_NOTE in res["moreCurves"]["text"],
-            f"{name}: 更多 → 曲线 locked: {res['moreCurves']}",
+            res["moreCurvesCount"] == 0 and res["moreEntries"] == ["frame", "stamp", "export"],
+            f"{name}: 更多 keeps 3 finishing items without duplicate 曲线: {res['moreEntries']}",
         )
     for name in ("nogpu", "webkit"):
         if not groups[name].get("skipped"):
