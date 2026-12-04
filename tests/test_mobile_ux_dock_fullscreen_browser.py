@@ -159,6 +159,7 @@ def test_mobile_ux_dock_collapse_peek_and_fullscreen(tmp_path: Path) -> None:
         check(fs["peekWithSheet"] and fs["sheetGone"] and fs["peekAfterSheetEsc"], f"filter sheet Esc preserves peek: {fs}")
     check(str(pc["peekLutLabel"]).startswith("LUT · "), f"LUT rail label synced: {pc['peekLutLabel']}")
     check(pc["outsideClickClosed"] is True, "outside click dismisses peek")
+    check(pc["outsideStageDragCropUnchanged"] is True, "outside stage drag (>4px) dismisses peek without panning or committing crop")
     check(pc["filmstripSwitched"] is True, "filmstrip click inside peek switches photo")
 
     # Rail stepper

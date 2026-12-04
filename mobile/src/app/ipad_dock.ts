@@ -279,7 +279,11 @@ export class IpadDock {
     if (hasOpenPopupOrSheet()) return;
     const onStage = target instanceof Element && Boolean(target.closest('.stage'));
     this.setPeek(false);
-    if (onStage) this.hooks.onStageDismissPeek?.(ev.pointerId);
+    if (onStage) {
+      // 在 document 捕获阶段阻断发往舞台的 pointerdown（window 捕获已由 keys.ts 记账），避免裁剪平移/手柄拖拽与舞台缩放误触发。
+      ev.stopPropagation();
+      this.hooks.onStageDismissPeek?.(ev.pointerId);
+    }
   };
 
   private onPeekToggleClick(): void {

@@ -356,10 +356,35 @@ async function runDesktop(browser) {
       await frames(page, 2);
     }
 
-    // Click outside on stage closes peek
-    await page.mouse.click(crop.stageRect.x + crop.stageRect.w * 0.5, crop.stageRect.y + 40);
+    // Dragging >4px on stage in crop while peek is open must only dismiss peek and must NOT pan/commit crop
+    await page.locator('.editor .crop-panel .chips button[data-preset="4:5"]').first().click();
+    await frames(page, 4);
+    await page.locator('[data-act="dock-peek-toggle"]').first().click();
     await frames(page, 3);
+    const cropStem = await page.locator('.screen.editor').getAttribute('data-photo');
+    const cropBefore = await page.evaluate((s) => {
+      const row = window.__gxrEdits?.().find((r) => r.stem === s);
+      return row ? { rev: row.rev, rect: row.crop?.rect ?? null } : null;
+    }, cropStem);
+    const cboxNow = await page.locator('.editor .crop-overlay .cbox').boundingBox();
+    const sx = cboxNow ? cboxNow.x + cboxNow.width * 0.5 : crop.stageRect.x + crop.stageRect.w * 0.5;
+    const sy = cboxNow ? cboxNow.y + cboxNow.height * 0.3 : crop.stageRect.y + 40;
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx + 24, sy + 14, { steps: 5 });
+    await page.mouse.up();
+    await frames(page, 4);
+    const cropAfter = await page.evaluate((s) => {
+      const row = window.__gxrEdits?.().find((r) => r.stem === s);
+      return row ? { rev: row.rev, rect: row.crop?.rect ?? null } : null;
+    }, cropStem);
     res.outsideClickClosed = (await readState(page)).dockPeek === '0';
+    res.outsideStageDragCropUnchanged = Boolean(
+      cropBefore &&
+      cropAfter &&
+      cropAfter.rev === cropBefore.rev &&
+      JSON.stringify(cropAfter.rect) === JSON.stringify(cropBefore.rect),
+    );
 
     // Filmstrip click inside peek switches photo
     await page.locator('[data-act="dock-peek-toggle"]').first().click();
