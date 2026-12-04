@@ -62,7 +62,7 @@ function tabs(page) {
       labels: btns.map((b) => b.querySelector('.tlab')?.textContent ?? ''),
       selected: btns.filter((b) => b.getAttribute('aria-selected') === 'true').map((b) => b.dataset.tool),
       band: document.querySelector('.editor .band')?.dataset.tool ?? '',
-      adjustKey: document.querySelector('.editor .panel.adjust .chip.on')?.dataset.key ?? null,
+      adjustKey: document.querySelector('.editor .panel.adjust .chip.on, .editor .panel.adjust .arow')?.dataset.key ?? null,
       lutPanel: Boolean(document.querySelector('.editor .panel.lut') && !document.querySelector('.editor .panel.lut').closest('[hidden]') && !document.querySelector('.editor .panel.lut').hidden),
     };
   });

@@ -461,22 +461,41 @@ async function auditLayout(page, session, spec, lAspect, shotDir) {
   const mAdj = await trackShift('tools', 'adjust');
   if (spec.ipad) {
     check(mAdj.rstripVis && mAdj.filmVis, `${spec.label}: bottom recipe strip missing in 调整`);
-    const adjOverflow = await page.evaluate(() => {
-      const chips = document.querySelector('.panel.adjust .adjust-row .chips');
-      const visible = chips
-        ? [...chips.querySelectorAll('.chip')].filter((c) => getComputedStyle(c).display !== 'none').length
-        : 0;
-      return { count: visible, scrollW: chips?.scrollWidth ?? 0, clientW: chips?.clientWidth ?? 0 };
-    });
-    check(adjOverflow.count === 11, `${spec.label}: expected 11 visible adjust chips (10 + 曲线), got ${adjOverflow.count}`);
-    check(adjOverflow.scrollW <= adjOverflow.clientW + 2, `${spec.label}: adjust chips scroll horizontally (${adjOverflow.scrollW} > ${adjOverflow.clientW})`);
+    if (spec.layout === 'ipad-landscape') {
+      const exp = await page.evaluate(() => {
+        const panel = document.querySelector('.panel.adjust');
+        const rows = [...document.querySelectorAll('.panel.adjust .arow input[type="range"]')].filter((n) => n.getClientRects().length > 0);
+        const groups = [...document.querySelectorAll('.panel.adjust .adj-grp-hd')].map((n) => n.textContent?.trim() ?? '');
+        return {
+          mode: panel?.dataset.mode ?? '',
+          count: rows.length,
+          groups,
+          scrollW: panel?.scrollWidth ?? 0,
+          clientW: panel?.clientWidth ?? 0,
+        };
+      });
+      check(exp.mode === 'expanded' && exp.count === 10, `${spec.label}: expected 10 expanded adjust sliders, got ${JSON.stringify(exp)}`);
+      check(exp.groups.join('/') === '光/色/效果', `${spec.label}: expected 光/色/效果 groups, got ${exp.groups.join('/')}`);
+      check(exp.scrollW <= exp.clientW + 2, `${spec.label}: expanded adjust overflows horizontally (${exp.scrollW} > ${exp.clientW})`);
+    } else {
+      const adjOverflow = await page.evaluate(() => {
+        const chips = document.querySelector('.panel.adjust .adjust-row .chips');
+        const visible = chips
+          ? [...chips.querySelectorAll('.chip')].filter((c) => getComputedStyle(c).display !== 'none').length
+          : 0;
+        return { count: visible, scrollW: chips?.scrollWidth ?? 0, clientW: chips?.clientWidth ?? 0 };
+      });
+      check(adjOverflow.count === 11, `${spec.label}: expected 11 visible adjust chips (10 + 曲线), got ${adjOverflow.count}`);
+      check(adjOverflow.scrollW <= adjOverflow.clientW + 2, `${spec.label}: adjust chips scroll horizontally (${adjOverflow.scrollW} > ${adjOverflow.clientW})`);
+    }
     if (spec.label === '1366x1024') await snap(page, shotDir, 'ipad-13-landscape-adjust');
   }
   if (spec.label === '1180x820') await snap(page, shotDir, 'ipad-11-landscape-adjust');
   else if (spec.label === '1024x1366') await snap(page, shotDir, 'ipad-13-portrait-adjust');
   else if (!spec.ipad) await snap(page, shotDir, `phone-${spec.label}-adjust`);
-  hits.adjust_10 = await checkHit(page, '.panel.adjust [data-key="exposure_ev"]', `${spec.label} adjust_exposure`, { click: true });
-  const sliderLoc = page.locator('.panel.adjust .big input[type="range"]').first();
+  const expSel = spec.layout === 'ipad-landscape' ? '.panel.adjust input[data-key="exposure_ev"]' : '.panel.adjust .chip[data-key="exposure_ev"]';
+  hits.adjust_10 = await checkHit(page, expSel, `${spec.label} adjust_exposure`, { click: spec.layout !== 'ipad-landscape' });
+  const sliderLoc = page.locator('.panel.adjust input[data-key="exposure_ev"], .panel.adjust .big input[type="range"]').first();
   const sBox = await sliderLoc.boundingBox();
   if (sBox) {
     await page.mouse.move(sBox.x + sBox.width * 0.5, sBox.y + sBox.height / 2);

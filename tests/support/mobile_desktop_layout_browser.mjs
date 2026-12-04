@@ -361,7 +361,7 @@ const HOVER_TARGETS = {
     ['stripSwitch', '.editor .ipad-recipe-strip .vseg-btn:not(.on)'],
     ['filmCell', '.editor .ipad-filmstrip .cell:not(.cur)'],
   ],
-  adjust: [['chip', '.editor .panel.adjust .adjust-row .chip:not(.on)']],
+  adjust: [['resetBtn', '.editor .panel.adjust [data-act="adjust-reset-all"]']],
   crop: [
     ['cornerTL', '.editor .crop-overlay .ch.corner.tl'],
     ['cornerTR', '.editor .crop-overlay .ch.corner.tr'],
@@ -479,9 +479,17 @@ async function lockGroup(browser, url, engine, kind, vp) {
     await tool(page, 'adjust');
     out.adjust = await page.evaluate(() => {
       const reason = (n) => (n?.getAttribute('aria-describedby') ? (document.getElementById(n.getAttribute('aria-describedby'))?.textContent ?? '') : '');
-      const input = document.querySelector('.editor .panel.adjust .big input[type="range"]');
+      const inputs = [...document.querySelectorAll('.editor .panel.adjust input[type="range"]')];
+      const reasons = [...new Set(inputs.map(reason))];
       const curves = document.querySelector('.editor .panel.adjust [data-act="open-curves"]');
-      return { sliderDisabled: Boolean(input?.disabled), sliderReason: reason(input), curvesDisabled: Boolean(curves?.disabled), curvesReason: reason(curves) };
+      return {
+        sliderCount: inputs.length,
+        slidersDisabled: inputs.filter((n) => n.disabled).length,
+        sliderDisabled: inputs.length > 0 && inputs.every((n) => n.disabled),
+        sliderReason: reasons.length === 1 ? reasons[0] : reasons.join('|'),
+        curvesDisabled: Boolean(curves?.disabled),
+        curvesReason: reason(curves),
+      };
     });
     await tool(page, 'more');
     await page.locator('[data-more="curves"]:visible').first().waitFor({ timeout: 10_000 });
@@ -501,29 +509,54 @@ async function namesGroup(browser, url, kind, vp) {
     await start(page, url);
     await open(page, 'metal');
     await tool(page, 'adjust');
-    const chips = page.locator('.editor .panel.adjust .adjust-row .chip[data-key]');
-    const n = await chips.count();
-    for (let i = 0; i < n; i += 1) {
-      await chips.nth(i).click();
-      await settle(page, 100);
-      const slider = page.locator('.editor .panel.adjust .big input[type="range"]');
-      await slider.focus();
-      await page.keyboard.press('ArrowRight');
-      await settle(page, 100);
-      const row = await page.evaluate(() => {
-        const vis = (q) => [...document.querySelectorAll(q)].find((x) => x.getClientRects().length > 0)?.textContent?.trim() ?? null;
-        const input = document.querySelector('.editor .panel.adjust .big input[type="range"]');
-        return {
-          key: input?.dataset.key ?? '',
-          label: vis('.editor .adj-l1 b, .editor .band-adjust-hd .adj-lab'),
-          value: vis('.editor .adj-l1 .val, .editor .band-adjust-hd .val'),
-          ariaLabel: input?.getAttribute('aria-label') ?? null,
-          valueText: input?.getAttribute('aria-valuetext') ?? null,
-        };
-      });
-      row.roleCount = await page.getByRole('slider', { name: row.label ?? '', exact: true }).count();
-      rows.push(row);
-      await page.keyboard.press('ArrowLeft');
+    const expanded = await page.evaluate(() => document.querySelector('.editor .panel.adjust')?.dataset.mode === 'expanded');
+    if (expanded) {
+      const sliders = page.locator('.editor .panel.adjust .arow input[type="range"]');
+      const n = await sliders.count();
+      for (let i = 0; i < n; i += 1) {
+        const slider = sliders.nth(i);
+        await slider.focus();
+        await page.keyboard.press('ArrowRight');
+        await settle(page, 100);
+        const row = await slider.evaluate((input) => {
+          const box = input.closest('.arow');
+          return {
+            key: input.dataset.key ?? '',
+            label: box?.querySelector('.lab')?.textContent?.trim() ?? null,
+            value: box?.querySelector('.val')?.textContent?.trim() ?? null,
+            ariaLabel: input.getAttribute('aria-label') ?? null,
+            valueText: input.getAttribute('aria-valuetext') ?? null,
+          };
+        });
+        row.roleCount = await page.getByRole('slider', { name: row.label ?? '', exact: true }).count();
+        rows.push(row);
+        await page.keyboard.press('ArrowLeft');
+      }
+    } else {
+      const chips = page.locator('.editor .panel.adjust .adjust-row .chip[data-key]');
+      const n = await chips.count();
+      for (let i = 0; i < n; i += 1) {
+        await chips.nth(i).click();
+        await settle(page, 100);
+        const slider = page.locator('.editor .panel.adjust .big input[type="range"]');
+        await slider.focus();
+        await page.keyboard.press('ArrowRight');
+        await settle(page, 100);
+        const row = await page.evaluate(() => {
+          const vis = (q) => [...document.querySelectorAll(q)].find((x) => x.getClientRects().length > 0)?.textContent?.trim() ?? null;
+          const input = document.querySelector('.editor .panel.adjust .big input[type="range"]');
+          return {
+            key: input?.dataset.key ?? '',
+            label: vis('.editor .adj-l1 b, .editor .band-adjust-hd .adj-lab'),
+            value: vis('.editor .adj-l1 .val, .editor .band-adjust-hd .val'),
+            ariaLabel: input?.getAttribute('aria-label') ?? null,
+            valueText: input?.getAttribute('aria-valuetext') ?? null,
+          };
+        });
+        row.roleCount = await page.getByRole('slider', { name: row.label ?? '', exact: true }).count();
+        rows.push(row);
+        await page.keyboard.press('ArrowLeft');
+      }
     }
   } finally {
     await ctx.close();
@@ -720,22 +753,28 @@ async function panelGroup(browser, url, engine, kind, sizes) {
   return { rows, errors };
 }
 
-/** P3-18：屏幕显示不了 HDR 的那句提示，不压在边框下沿的说明文字上。 */
+/** 舞台不再叠常驻 HDR 提示，改用顶栏小黄点 + 一次性卡片，绝不压边框下沿说明文字。 */
 function readNote(page) {
   return page.evaluate(() => {
-    const note = document.querySelector('.editor .stage .tag.hdr-screen-note');
     const pv = document.querySelector('.editor .stage .pv');
-    if (!note || note.getClientRects().length === 0 || getComputedStyle(note).display === 'none' || !pv) return null;
-    const n = note.getBoundingClientRect();
-    const p = pv.getBoundingClientRect();
-    const band = p.top + p.height * 0.75;
+    const stageNote = document.querySelector('.editor .stage .tag.hdr-screen-note, .editor .stage [data-hdr-screen-note]');
+    const dot = document.querySelector('.editor .nav [data-act="hdr-toggle"] [data-hdr-sdr-dot]');
+    const card = document.querySelector('[data-hdr-sdr-card]');
+    let cardOpen = false;
+    try {
+      cardOpen = Boolean(card?.matches(':popover-open'));
+    } catch {
+      cardOpen = Boolean(card && !card.hidden);
+    }
+    const p = pv?.getBoundingClientRect();
+    const c = cardOpen ? card?.getBoundingClientRect() : null;
+    const band = p ? p.top + p.height * 0.75 : 0;
     return {
-      decor: pv.dataset.decor ?? null,
-      noteTop: Math.round(n.top),
-      noteBottom: Math.round(n.bottom),
-      pvTop: Math.round(p.top),
-      pvBottom: Math.round(p.bottom),
-      overBottomBand: n.bottom > band && n.top < p.bottom,
+      decor: pv?.dataset.decor ?? null,
+      stageNote: Boolean(stageNote),
+      dot: Boolean(dot && dot.getBoundingClientRect().width > 0),
+      cardOpen,
+      overBottomBand: Boolean(c && p && c.bottom > band && c.top < p.bottom),
     };
   });
 }
@@ -746,7 +785,7 @@ async function noteGroup(browser, url, kind, vp) {
   try {
     await start(page, url);
     await open(page, 'metal');
-    await page.waitForSelector('.editor .stage .tag.hdr-screen-note', { state: 'visible', timeout: 30_000 });
+    await page.waitForSelector('.editor .nav [data-hdr-sdr-dot]', { state: 'visible', timeout: 30_000 });
     out.plain = await readNote(page);
     await tool(page, 'more');
     const ipad = await page.evaluate(() => document.querySelector('.app')?.dataset.layout?.startsWith('ipad') ?? false);

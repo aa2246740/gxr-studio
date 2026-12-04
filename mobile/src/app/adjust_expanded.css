@@ -1,0 +1,215 @@
+/* 电脑与 iPad 横屏（ipad-landscape）展开态 10 滑块「调整」面板（光 / 色 / 效果 + 底部操作条）。
+   只在 .panel.adjust[data-mode="expanded"] 生效；手机竖屏、手机横屏与 iPad 竖屏仍走紧凑 1 滑块 DOM。 */
+
+.app[data-layout="ipad-landscape"] .panel.adjust[data-mode="expanded"] {
+  padding: 8px 14px 12px;
+  gap: 8px;
+}
+.app .panel.adjust[data-mode="expanded"] .adj-exp {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.app .panel.adjust[data-mode="expanded"] .adj-grp {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.app .panel.adjust[data-mode="expanded"] .adj-grp-hd {
+  margin: 0 0 2px;
+  font: 600 11px/16px var(--font-ui);
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+.app .panel.adjust[data-mode="expanded"] .adj-grp-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+/* 触屏 iPad 横屏默认保持 44px 舒适触控行高。 */
+.app .panel.adjust[data-mode="expanded"] .arow {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  height: 44px;
+}
+.app .panel.adjust[data-mode="expanded"] .arow .lab {
+  font: 500 13px/18px var(--font-ui);
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app .panel.adjust[data-mode="expanded"] .arow .slider {
+  height: 44px;
+}
+.app .panel.adjust[data-mode="expanded"] .arow input[type="range"] {
+  height: 44px;
+}
+/* WebKit 与 Firefox 伪元素必须分块声明，避免不支持方丢弃整条规则。 */
+.app .panel.adjust[data-mode="expanded"] .arow input[type="range"]::-moz-range-track {
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--gray-600) var(--a, 0%),
+    var(--accent-text) var(--a, 0%),
+    var(--accent-text) var(--b, 50%),
+    var(--gray-600) var(--b, 50%)
+  );
+}
+.app .panel.adjust[data-mode="expanded"] .arow input[type="range"]::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--gray-100);
+  box-shadow: var(--shadow-handle);
+}
+.app .panel.adjust[data-mode="expanded"] .arow input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.app .panel.adjust[data-mode="expanded"] .arow .val {
+  font: 500 13px/18px var(--font-num);
+  color: var(--text-2);
+  text-align: right;
+  white-space: nowrap;
+}
+.app .panel.adjust[data-mode="expanded"] .arow .val.changed {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+/* 底部紧凑操作条：曲线 › 与 全部重置。 */
+.app .panel.adjust[data-mode="expanded"] .adj-acts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line-subtle);
+}
+.app .panel.adjust[data-mode="expanded"] .adj-acts .curves-btn {
+  position: relative;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font: 500 13px/1 var(--font-ui);
+  color: var(--accent-text);
+}
+.app .panel.adjust[data-mode="expanded"] .adj-acts .curves-btn.edited::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-text);
+}
+.app .panel.adjust[data-mode="expanded"] .adj-acts .reset-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font: 500 13px/1 var(--font-ui);
+  color: var(--accent-text);
+}
+
+/* 无 WebGPU 停用态：10 根滑块和曲线入口统一样式。 */
+.app .panel.adjust[data-mode="expanded"][data-disabled="1"] .arow .slider {
+  height: 28px;
+}
+.app .panel.adjust[data-mode="expanded"][data-disabled="1"] .arow input[type="range"]:disabled {
+  height: 28px;
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.app .panel.adjust[data-mode="expanded"][data-disabled="1"] .arow input[type="range"]:disabled::-moz-range-track {
+  background: var(--gray-700);
+}
+.app .panel.adjust[data-mode="expanded"][data-disabled="1"] .arow input[type="range"]:disabled::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  background: var(--gray-400);
+  box-shadow: none;
+}
+.app .panel.adjust[data-mode="expanded"][data-disabled="1"] .arow .val {
+  color: var(--text-3);
+}
+.app .panel.adjust[data-mode="expanded"][data-disabled="1"] .curves-btn:disabled {
+  opacity: 0.42;
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+
+/* 电脑精确指针：行高收紧到 30px，1407×882 下 10 根滑块几乎无需滚动即可看全。 */
+@media (hover: hover) and (pointer: fine) {
+  .app[data-layout="ipad-landscape"] .panel.adjust[data-mode="expanded"] {
+    padding: 8px 14px 10px;
+    gap: 6px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .adj-exp {
+    gap: 6px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .arow {
+    min-height: 30px;
+    height: 30px;
+    grid-template-columns: 64px minmax(0, 1fr) 38px;
+    gap: 8px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .arow .lab {
+    font-size: 12.5px;
+    line-height: 16px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .arow .val {
+    font-size: 12.5px;
+    line-height: 16px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .arow .slider,
+  .app .panel.adjust[data-mode="expanded"] .arow input[type="range"] {
+    height: 30px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .arow input[type="range"]::-webkit-slider-thumb {
+    width: 16px;
+    height: 16px;
+    margin-top: -6px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .arow input[type="range"]::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .adj-acts .curves-btn,
+  .app .panel.adjust[data-mode="expanded"] .adj-acts .reset-btn {
+    min-height: 32px;
+    height: 32px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .adj-acts .reset-btn:hover:not(:disabled) {
+    background-color: rgba(255, 255, 255, 0.07);
+  }
+}
+
+/* 宽 >= 1440 的电脑窗口（右侧面板 512 / 456）：和配方参数一样分两列，10 根滑块 + 操作条在 1440×900 无需滚动全部可见。 */
+@media (hover: hover) and (pointer: fine) and (min-width: 1440px) {
+  .app .panel.adjust[data-mode="expanded"] .adj-grp-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 14px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .arow {
+    min-height: 32px;
+    height: 32px;
+    grid-template-columns: 62px minmax(0, 1fr) 36px;
+    gap: 6px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .arow .slider,
+  .app .panel.adjust[data-mode="expanded"] .arow input[type="range"] {
+    height: 32px;
+  }
+}

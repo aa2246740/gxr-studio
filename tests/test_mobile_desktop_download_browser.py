@@ -110,19 +110,37 @@ def test_mobile_desktop_hdr_follows_the_screen(tmp_path: Path) -> None:
     sdr = hdr["sdrScreen"]
     check(sdr["exportHdr"] == "true", "RAW photo opens with HDR export on")
     check(sdr["preview"] is False, "SDR screen: no HDR preview")
-    check(sdr["note"] == NOTE and sdr["noteVisible"] is True, "SDR screen: the can't-show-HDR line is visible on the stage")
+    check(sdr["stageNote"] is None, f"SDR screen: no persistent stage overlay: {sdr}")
+    check(sdr["dot"] is True and NOTE in (sdr["title"] or ""), f"SDR screen: amber dot and title on HDR pill: {sdr}")
+    check(
+        sdr["cardOpen"] is True and sdr["cardInView"] is True and sdr["cardText"] == f"{NOTE}。",
+        f"SDR screen: one-time popover card auto-shows: {sdr}",
+    )
+    dismissed = hdr["afterDismiss"]
+    check(dismissed["cardOpen"] is False and dismissed["dot"] is True, f"after 知道了: card closes, amber dot stays: {dismissed}")
     layouts = [row["layout"] for row in hdr["crop"]]
     check(layouts == ["ipad-landscape", "phone-portrait", "phone-landscape"], f"crop check covers iPad, phone and landscape: {layouts}")
     for row in hdr["crop"]:
-        check(row["before"] is True and row["after"] is True, f"{row['layout']}: line shows outside crop mode")
-        check(row["cropping"] is False, f"{row['layout']}: line hidden in crop mode, off the bottom handle")
+        check(
+            row["before"]["stageNote"] is False and row["cropping"]["stageNote"] is False and row["after"]["stageNote"] is False,
+            f"{row['layout']}: stage stays free of HDR overlay in normal and crop mode: {row}",
+        )
+        check(row["before"]["dot"] is True and row["after"]["dot"] is True, f"{row['layout']}: amber dot stays on HDR pill: {row}")
     on = hdr["hdrScreen"]
     check(on["preview"] is True, "moved to the HDR screen: the preview turns on without a reload")
-    check(on["note"] is None, "HDR screen: the line is hidden while the preview shows")
+    check(on["dot"] is False and on["cardOpen"] is False and on["stageNote"] is None, f"HDR screen: amber dot and card hidden: {on}")
     back = hdr["backToSdr"]
-    check(back["preview"] is False and back["note"] == NOTE, "moved back: preview off, line back")
+    check(
+        back["preview"] is False and back["dot"] is True and back["cardOpen"] is False,
+        f"moved back: preview off, dot back, card not auto-reopened: {back}",
+    )
     off = hdr["hdrOff"]
-    check(off["exportHdr"] == "false" and off["note"] is None, "HDR export off: no line")
+    check(off["exportHdr"] == "false" and off["dot"] is False and off["cardOpen"] is False, f"HDR export off: no dot or card: {off}")
+    back_on = hdr["hdrBackOn"]
+    check(
+        back_on["exportHdr"] == "true" and back_on["dot"] is True and back_on["cardOpen"] is True and back_on["cardText"] == f"{NOTE}。",
+        f"HDR toggled back ON: dot returns and popover card re-opens on demand: {back_on}",
+    )
     check(hdr["sameDocument"] is True, "no reload happened")
 
 

@@ -111,14 +111,12 @@ test('HDR note blames the browser when there is no GPU preview, the screen other
       clock: { set: () => 1, clear: () => undefined },
     });
     const host = { nodes: [], querySelector() { return this.nodes[0] ?? null; }, append(node) { this.nodes = [node]; } };
-    const real = globalThis.document;
-    globalThis.document = { createElement() { return { dataset: {}, className: '', textContent: '', remove() { host.nodes = []; } }; } };
     try {
       ctl.sync();
       ctl.paintScreenNote(host);
-      return host.nodes[0]?.textContent ?? null;
+      assert.equal(host.nodes.length, 0, 'paintScreenNote does not append stage overlay');
+      return ctl.screenNoteText();
     } finally {
-      globalThis.document = real;
       ctl.close();
     }
   };

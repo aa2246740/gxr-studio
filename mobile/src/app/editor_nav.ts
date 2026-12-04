@@ -17,6 +17,7 @@ import { arrowsOwned, sheetOpen } from './keys';
 import { formatView } from './grid_filter';
 import { DIPTYCH_BADGE, DIPTYCH_NOTE } from './layout';
 import { openExportOptions } from './export_ui';
+import { closeHdrNote, syncHdrNoteIndicator } from './hdr_note';
 import { nameOf, onCameraRecipe, photoMs, photoName, type AppApi, type Photo } from './model';
 import { openOffImageSheet } from './off_image_sheet';
 import { closePasteSheets, groupBody, groupsNow, openConfirm, openCopySheet, overlay } from './paste_ui';
@@ -276,6 +277,7 @@ export function openEditorMoreSheet(host: HTMLElement, api: AppApi, photo: Photo
 export interface EditorNavHandle {
   el: HTMLElement;
   refresh(): void;
+  syncHdrNote(message?: string | null, opts?: { autoShow?: boolean; forceShow?: boolean }): void;
   setHolding(on: boolean): void;
   setIpadLayout(ipad: boolean): void;
   setFullView(collapsed: boolean): void;
@@ -289,8 +291,9 @@ export function mountEditorNav(
   photo: Photo,
   index: number,
   total: number,
-  hooks?: { onToggleFullView?: () => void; onRefresh?: () => void },
+  hooks?: { onToggleFullView?: () => void; onRefresh?: () => void; sdrNote?: () => string | null },
 ): EditorNavHandle {
+  const sdrNote = hooks?.sdrNote;
   const nav = el('header', 'nav');
   nav.dataset.photoId = photo.id; // 导出条按它找这张（同名的两张 stem 一样）
   const back = button('nb nav-back', '');
@@ -342,6 +345,10 @@ export function mountEditorNav(
   hdrBtn.dataset.act = 'hdr-toggle';
   hdrBtn.setAttribute('role', 'switch');
   hdrBtn.setAttribute('aria-label', 'HDR');
+  const syncHdrNote = (message?: string | null, opts: { autoShow?: boolean; forceShow?: boolean } = {}) => {
+    const resolved = canHdr ? (message === undefined ? (sdrNote?.() ?? null) : message) : null;
+    syncHdrNoteIndicator(hdrBtn, resolved, opts);
+  };
   const syncHdr = () => {
     if (!canHdr) {
       hdrBtn.disabled = true;
@@ -349,6 +356,7 @@ export function mountEditorNav(
       hdrBtn.setAttribute('aria-checked', 'false');
       hdrBtn.dataset.reason = HDR_NO_RAW;
       hdrBtn.title = HDR_NO_RAW;
+      syncHdrNoteIndicator(hdrBtn, null);
       return;
     }
     const on = loadExportHdr();
@@ -356,12 +364,17 @@ export function mountEditorNav(
     hdrBtn.classList.toggle('on', on);
     hdrBtn.setAttribute('aria-checked', on ? 'true' : 'false');
     delete hdrBtn.dataset.reason;
-    hdrBtn.removeAttribute('title');
+    syncHdrNoteIndicator(hdrBtn, sdrNote?.() ?? null);
   };
   syncHdr();
   hdrBtn.addEventListener('click', () => {
     if (!canHdr) return;
-    saveExportHdr(!loadExportHdr());
+    const next = !loadExportHdr();
+    saveExportHdr(next);
+    if (next) {
+      const msg = sdrNote?.() ?? null;
+      if (msg) syncHdrNoteIndicator(hdrBtn, msg, { forceShow: true });
+    }
   });
   hdrWrap.addEventListener('click', () => {
     if (!canHdr) showToast(shell, HDR_NO_RAW);
@@ -409,10 +422,12 @@ export function mountEditorNav(
   return {
     el: nav,
     refresh,
+    syncHdrNote,
     setHolding,
     setIpadLayout,
     setFullView,
     destroy: () => {
+      closeHdrNote(false);
       window.removeEventListener('keydown', onArrow);
       offHdr();
       offBook();

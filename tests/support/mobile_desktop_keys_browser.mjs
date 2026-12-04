@@ -173,6 +173,24 @@ async function dismissAsk(page, step, wait = 2_500) {
   step.askEsc.push({ closed: (await count(page, '.ask-sheet')) === 0, screen: await screen(page) });
 }
 
+/** 首次在 SDR 屏幕打开带 RAW 的照片时会自动弹一次 HDR 说明卡：一次 Esc 只关它并记为已读，不退出编辑器。 */
+async function dismissHdrNote(page, step) {
+  const open = await page.evaluate(() => {
+    const card = document.querySelector('[data-hdr-sdr-card]');
+    if (!card) return false;
+    try { return card.matches(':popover-open'); } catch { return !card.hidden; }
+  });
+  if (!open) return;
+  await esc(page);
+  const closed = await page.evaluate(() => {
+    const card = document.querySelector('[data-hdr-sdr-card]');
+    if (!card) return true;
+    try { return !card.matches(':popover-open'); } catch { return Boolean(card.hidden); }
+  });
+  step.hdrNoteEsc ??= [];
+  step.hdrNoteEsc.push({ closed, screen: await screen(page) });
+}
+
 const pos = (page) => page.evaluate(() => document.querySelector('.editor .nav .t small')?.textContent?.trim() ?? '');
 
 async function backByButton(page) {
@@ -283,6 +301,7 @@ async function computerGrid(browser) {
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('.app')?.dataset.screen === 'editor', null, { timeout: 120_000 }).catch(() => {});
   step.enterOpens = await screen(page);
+  await dismissHdrNote(page, step);
   await esc(page);
   await page.waitForFunction(() => document.querySelector('.app')?.dataset.screen === 'grid', null, { timeout: 30_000 }).catch(() => {});
   step.escFromEditor = await screen(page);

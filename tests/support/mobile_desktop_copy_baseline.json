@@ -2,8 +2,8 @@
  "ipad": {
   "adjust": {
    "attrs": [],
-   "dom": "点两下圆点回到 0",
-   "text": "点两下圆点回到 0\n全部重置"
+   "dom": null,
+   "text": "全部重置"
   },
   "askDat": {
    "attrs": [],
@@ -102,7 +102,7 @@
  "phone": {
   "adjust": {
    "attrs": [],
-   "dom": "点两下圆点回到 0",
+   "dom": null,
    "text": ""
   },
   "askDat": {

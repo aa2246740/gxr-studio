@@ -151,7 +151,7 @@ export class EditorView {
       startLuts: (key) => this.luts?.start(key),
       onMediaReady: () => {
         this.fitStageCanvas(true);
-        this.decor?.onMediaReady(); this.ipad?.syncNoGpu(); // 说明条和舞台同时定下说什么
+        this.decor?.onMediaReady(); this.ipad?.syncNoGpu(); if (!this.engine) this.hdr.sync(); // 说明条和舞台同时定下说什么
       },
       syncFloatHistPos: () => this.syncFloatHistPos(),
     });
@@ -298,6 +298,7 @@ export class EditorView {
     this.navCtrl = mountEditorNav(this.shell, this.api, photo, index, photos.length, {
       onToggleFullView: () => this.toggleBandCollapsed(),
       onRefresh: () => this.ipad?.syncDockRail(this.recipeSub),
+      sdrNote: () => this.hdr.screenNoteText(),
     });
     const nav = this.navCtrl.el;
 
@@ -496,7 +497,7 @@ export class EditorView {
       if (!nowIpad && this.activeTool === 'more') this.selectBandTool('recipe', false);
     }
     this.syncIpad(mode, this.recipeSub);
-    this.adjust?.syncHistBtn();
+    this.adjust?.setExpandedMode(mode === 'ipad-landscape'); this.adjust?.syncHistBtn();
     if (this.histOpen) this.requestHist();
     else this.histPoller.stop();
     if (initial) return; // 打开照片时版式已经在挂进 DOM 前定好，舞台照常由 mount 和 ResizeObserver 摆
@@ -669,7 +670,7 @@ export class EditorView {
   private updateEditedDots(): void {
     if (this.photo && this.bar) this.bar.setEdited(editedFlagsOf(this.photo));
     if (this.photo) this.ipad?.refreshMore(this.photo);
-    this.navCtrl?.refresh();
+    this.navCtrl?.refresh(); this.adjust?.syncCurvesDot();
   }
 
   /** 配方那边定下了舞台该用哪张烘焙表。 */
@@ -724,7 +725,7 @@ export class EditorView {
     const text = this.holding ? '原图' : rawOnly ? NO_PREVIEW_TEXT : noGpu ? this.caption : this.lutLabel ? `LUT · ${this.lutLabel}${this.caption ? ` · ${this.caption}` : ''}` : this.caption;
     if (text) this.stageLabel.append(el('span', 'tag neutral', text));
     if (noGpu) this.stageLabel.append(el('span', 'nogpu-note', rawOnly ? NO_GPU_RAW_DETAIL : NO_GPU_DETAIL));
-    this.hdr.paintLabel(this.stageLabel, this.stage);
+    this.hdr.paintLabel(this.stageLabel, this.stage); this.navCtrl?.syncHdrNote(this.hdr.screenNoteText(), { autoShow: true });
   }
 
   private enterDrag(layout = true): void {
