@@ -177,7 +177,7 @@ export class EditorView {
     this.dragging = this.holding = this.histOpen = false;
     this.stageZoom?.destroy(); this.cropStage?.destroy(); this.pvObserver?.disconnect(); this.sharp?.close();
     this.recipes?.destroy(); this.adjust?.destroy(); this.curves?.destroy(); this.frames?.destroy();
-    this.ipad?.destroy(); this.scrubPill?.destroy(); this.decor?.destroy(); this.luts?.destroy();
+    this.ipad?.destroy(); this.scrubPill?.destroy(); this.decor?.destroy(); this.luts?.destroy(); this.bar?.destroy();
     this.stageZoom = this.cropStage = this.pvObserver = this.sharp = null;
     this.boxCache.pv = this.boxCache.stage = null;
     this.recipes = this.adjust = this.curves = this.frames = this.stampBand = null;
@@ -454,9 +454,14 @@ export class EditorView {
     band.register('stamp', this.stampBand.panelEl(), el('b', 'stamp-hd-title', '时间戳'));
     band.register('more', this.ipad.morePanelEl(), el('b', 'more-hd-title', '更多'));
 
+    this.bar?.destroy();
     const bar = new EditorBar({
+      shell: this.shell,
+      stage,
+      photo: () => this.photo,
       onTool: (tool) => this.onBarTool(tool),
       onExport: () => { if (!startQuickExport(this.shell, [photo.id])) this.api.exportPhotos([photo.id]); },
+      onOpenOptions: () => { if (!openExportOptions(this.shell, [photo.id])) this.api.exportPhotos([photo.id]); },
     });
     this.bar = bar;
     const cropBtn = bar.toolButton('crop');

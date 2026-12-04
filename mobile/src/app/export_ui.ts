@@ -3,11 +3,9 @@
 // 系统共享面板关闭后自动收起就绪条，不再留一层「好」。
 
 import { ExportCore, calibPack, type RunResult } from '../core/export_api';
-import { usedLogoId } from '../lib/export_request';
-import { fontsNeeded } from '../lib/fonts';
+import { cloneExportPreset, getActiveExportPreset, presetFingerprint, watchExportPreset } from '../lib/export_presets';
 import { hdrAvailable } from '../lib/hdr_text';
 import { loadExportHalfframe, loadExportHdr, loadExportQuality, loadExportSize } from '../lib/prefs';
-import { cameraRecipeErrorOf } from '../lib/recipes';
 import type { Book } from './book';
 import { el } from './dom';
 import { ExportBatch, ScreenWake, PAGE_BUDGET_BYTES, STAGE_CAP_BYTES, STAGE_CAP_HDR_BYTES, type BatchHost, type BatchItem } from './export_batch';
@@ -20,7 +18,9 @@ import { dev } from './export_dev';
 import { basePhotoId, ExportQueueState, type ExportOptions, type QueuedJob } from './export_queue';
 import {
   ExportAnnouncer,
+  batchEntriesOf,
   mountExportDock,
+  orderedPhotosById,
   paintExportMemory,
   watchEdits,
   paintReadyBar,
@@ -32,9 +32,9 @@ import {
 import {
   applyAdoptedAndLogos,
   applyHalfframeFirstNeighbors,
-  buildBatchItems,
   buildExportThumbs,
   cardsFor,
+  prepareExportLaunch,
   requestPhoto,
   resolveHalfframeFirstNeighbors,
 } from './export_request_prep';
@@ -42,7 +42,8 @@ import { ExportDetailsSheet } from './export_sheet';
 import { cachedFontPack, ensureFontPack } from './font_loader';
 import { logoStore } from './logo_store';
 import type { LutBook } from './lut_book';
-import { copyFileName, ensureCameraRecipes, needsCameraRecipe, photoName, type Photo } from './model';
+import { copyFileName, ensureCameraRecipes, needsCameraRecipe, type Photo } from './model';
+import { showToast } from './toast';
 import './export.css';
 
 export { cardsFor, requestPhoto };
@@ -116,6 +117,7 @@ export class ExportFlow {
     this.detailsSheet = new ExportDetailsSheet(shell);
     this.announcer = new ExportAnnouncer(shell);
     watchEdits(shell, () => this.onEdit());
+    watchExportPreset(() => this.onPresetChange());
     const hooks = dev();
     if (hooks) {
       hooks.flow = this;
@@ -137,23 +139,33 @@ export class ExportFlow {
     return this.openSheet(ids, { title: '导出选项', onStart });
   }
 
-  /** 编辑器单点主按钮：按记住的选项开始导出；导出/排队中的不重复发起。已做好且没再改：和点就绪条一样同步交出；改过：重做，旧的作废。 */
+  /** 编辑器单点主按钮：按记住的选项和激活的出片样式开始导出；已做好且未改未换样式直接交出；改过或换样式则重做。 */
   startQuick(ids: string[], onStart?: () => void): boolean {
     const asked = this.orderedPhotos(ids), pill = this.pill;
     if (!asked.length) return false;
     this.closeSheet();
-    if (pill && asked.every((p) => pill.photos.has(p.id) && this.queue.photoExportState(p.id, this.batch, p.rev) === 'ready')) { pill.run(); return true; } // 前面不能 await
+    const fp = presetFingerprint(getActiveExportPreset());
+    if (pill && asked.every((p) => pill.photos.has(p.id) && this.queue.photoExportState(p.id, this.batch, p.rev, fp) === 'ready')) { pill.run(); return true; } // 前面不能 await
     this.whenCalib(() => this.quick(ids, onStart));
     return true;
   }
 
-  /** 按记住的选项导出这几张，跳过导出/排队中和做好以后没再改的。等校准时可能又改过：按现在的照片和 rev 判断。 */
+  /** 按记住的选项与激活样式导出这几张，跳过导出/排队中和未改未换样式的就绪照片。 */
   private quick(ids: readonly string[], onStart?: () => void): void {
-    const photos = this.queue.filterQuickPhotos(this.orderedPhotos([...ids]), this.batch);
+    const preset = cloneExportPreset(getActiveExportPreset());
+    const presetFp = presetFingerprint(preset);
+    const photos = this.queue.filterQuickPhotos(this.orderedPhotos([...ids]), this.batch, presetFp);
     if (!photos.length) return this.paint();
     onStart?.();
     const halfframe = photos.some((p) => Boolean(p.diptych)) ? loadExportHalfframe() : 'diptych';
-    this.start(photos, { size: loadExportSize(), quality: loadExportQuality(), hdr: hdrAvailable(photos) && loadExportHdr(), halfframe });
+    this.start(photos, {
+      size: preset ? preset.size : loadExportSize(),
+      quality: preset ? preset.quality : loadExportQuality(),
+      hdr: hdrAvailable(photos) && loadExportHdr(),
+      halfframe,
+      preset,
+      presetFp,
+    });
   }
 
   /** 重做做好以后又改过的那几张（排在正在跑的后面）。 */
@@ -162,12 +174,19 @@ export class ExportFlow {
   /** 用户松手、点按或按键以后：改过的照片的旧成片作废、就绪条重画；主按钮的「已做好」跟着现在的 rev。 */
   private onEdit(): void { if (this.dropStale().length && this.dock) this.paint(); else this.syncSave(); }
 
+  /** 切换、重命名或删除激活的出片样式时：立刻失效不匹配的旧就绪产物，更新主按钮与就绪条。 */
+  private onPresetChange(): void {
+    const dropped = this.queue.invalidateForPresetChange(this.batch, presetFingerprint(getActiveExportPreset()));
+    if (dropped.length && this.dock) this.paint();
+    else this.syncSave();
+  }
+
   private dropStale(): Photo[] { return this.queue.dropStale(this.batch, (id) => this.app.photo(id)); }
 
   /** 交出之前再查一次：点的这几份里有做好以后又改过的，就不交了，改成重做（新的做好后和别的一起再给）。 */
   private redoStale(picked: readonly ReadyEntry[]): boolean {
     this.dropStale();
-    if (picked.every((e) => this.queue.current(e))) return false;
+    if (picked.every((e) => this.queue.current(e, this.batch))) return false;
     const owed = this.queue.takeOwed();
     if (owed.length) this.redo(owed); else this.paint(); // 已经在重做了：只重画
     return true;
@@ -182,12 +201,16 @@ export class ExportFlow {
     this.queue.clear();
     this.detailsOpen = false;
     this.announcer.forget();
-    this.chunks = [];
-    this.chunk = 0;
-    this.chunkEntryCount = 0;
+    this.resetChunks();
     this.batch?.cancel();
     this.batch = null;
     this.removeDock();
+  }
+
+  private resetChunks(): void {
+    this.chunks = [];
+    this.chunk = 0;
+    this.chunkEntryCount = 0;
   }
 
   /** 供编辑器/启动器在切屏、换图或展开/收起单带后重挂导出条。 */
@@ -196,7 +219,8 @@ export class ExportFlow {
     this.syncSave();
   }
   private syncSave(): void { // 编辑器顶栏记着这张的 id（同名的两张 stem 一样）；没有再按 stem 找
-    syncExportSaveButton(this.shell, this.dock, (s) => { const id = this.shell.querySelector<HTMLElement>('.screen.editor .nav')?.dataset.photoId ?? this.app.photos().find((p) => p.stem === s)?.id ?? ''; return this.queue.photoExportState(id, this.batch, this.app.photo(id)?.rev); }); }
+    const fp = presetFingerprint(getActiveExportPreset());
+    syncExportSaveButton(this.shell, this.dock, (s) => { const id = this.shell.querySelector<HTMLElement>('.screen.editor .nav')?.dataset.photoId ?? this.app.photos().find((p) => p.stem === s)?.id ?? ''; return this.queue.photoExportState(id, this.batch, this.app.photo(id)?.rev, fp); }); }
 
   /** 现在还没撤销的对象 URL 有几个（开发服务器的测试读）。 */
   liveUrls(): number {
@@ -204,10 +228,7 @@ export class ExportFlow {
   }
 
   private orderedPhotos(ids: string[]): Photo[] {
-    const want = new Set(ids);
-    const ordered = this.app.photos().filter((p) => want.has(p.id));
-    if (ordered.length) return ordered;
-    return ids.map((id) => this.app.photo(id)).filter((p): p is Photo => !!p);
+    return orderedPhotosById(ids, this.app.photos(), (id) => this.app.photo(id));
   }
 
   private openSheet(ids: string[], opts: { title?: string; onStart?: () => void }): boolean {
@@ -258,32 +279,20 @@ export class ExportFlow {
   }
 
   private batchEntries(batch: ExportBatch): ReadyEntry[] {
-    return batch.staged.map((s) => {
-      const item = batch.item(s.id);
-      const rev = batch.revs.get(basePhotoId(s.id));
-      return {
-        id: s.id,
-        stem: photoName({ stem: item?.stem ?? s.id, copy: this.app.photo(basePhotoId(s.id))?.copy }),
-        file: s.file,
-        position: this.positionOf(s.id),
-        hdrRequested: Boolean(item?.req.hdr),
-        result: batch.results.get(s.id),
-        ...(item?.cameraRecipeNote ? { cameraRecipeNote: item.cameraRecipeNote } : {}),
-        ...(rev === undefined ? {} : { rev }),
-      };
-    });
+    return batchEntriesOf(batch, (id) => this.app.photo(id), (id) => this.positionOf(id));
   }
 
   private allReadyEntries(batch: ExportBatch | null): ReadyEntry[] {
     const carried = this.carryoverEntries();
     const current = batch && batch.phase !== 'closed' ? this.batchEntries(batch) : [];
-    return this.queue.readyEntries(carried, current);
+    return this.queue.readyEntries(carried, current, batch);
   }
 
   /** 开始或排队一批导出：保留未共享的成片与失败记录，不丢结果。 */
   private start(photos: Photo[], options: ExportOptions): void {
-    // 任何入口（主按钮、网格「导出 N 张」、导出选项）：这几张改过以后的旧成片作废，不再欠重做。
-    this.queue.supersede(photos);
+    const fp = options.presetFp ?? presetFingerprint(options.preset ?? null);
+    // 任何入口（主按钮、网格「导出 N 张」、导出选项）：这几张改过或切了样式以后的旧成片作废，不再欠重做。
+    this.queue.supersede(photos, this.batch, fp);
     this.queue.forgetOwed(photos.map((p) => p.id));
     this.revokeUrls();
     this.view = 'progress';
@@ -303,28 +312,12 @@ export class ExportFlow {
 
   private launch(photos: Photo[], options: ExportOptions, onlyIds?: readonly string[]): void {
     this.revokeUrls();
-    const hooks = dev();
-    const binding = hooks?.binding;
+    const binding = dev()?.binding;
     const book = this.app.book();
     const dat = book.dat;
-    const lutBook = this.app.lutBook?.();
-    const snapshots = photos.map((photo) => ({
-      id: photo.id,
-      stem: photo.stem,
-      version: photo.version,
-      diptych: Boolean(photo.diptych),
-      dng: photo.dng,
-      jpg: photo.jpg,
-      explicitChoice: photo.choice !== null,
-      recipeOff: Boolean(photo.recipeOff),
-      reqPhoto: requestPhoto(photo, lutBook, book),
-      cards: cardsFor(book, photo),
-      note: cameraRecipeErrorOf(photo, dat)?.message,
-    }));
-    const items = buildBatchItems(snapshots, options, __GXR_BUILD__, binding, onlyIds);
-    const cubeIds = [...new Set(snapshots.map((s) => s.reqPhoto.lut).filter((id): id is string => Boolean(id)))];
-    const fontKeys = [...new Set(snapshots.flatMap((s) => fontsNeeded(s.reqPhoto.border, s.reqPhoto.stamp)))];
-    const logoIds = [...new Set(snapshots.map((s) => usedLogoId(s.reqPhoto.border)).filter((id): id is string => id !== null))];
+    const prep = prepareExportLaunch(photos, options, book, this.app.lutBook?.(), __GXR_BUILD__, binding, onlyIds);
+    const { snapshots, items, resolvedOptions, presetFp, cubeIds, fontKeys, logoIds, warnings } = prep;
+    if (warnings.length) showToast(this.shell, warnings[0], 4200);
     const pack = calibPack(book.pack?.files ?? null);
     const datCopy = dat ? dat.read.bytes.slice(0) : null;
     const host: BatchHost = {
@@ -342,17 +335,16 @@ export class ExportFlow {
       memoryPeak: () => this.core.marks.total,
       peakEstimate: (item) => {
         const hold = import.meta.env.DEV ? dev()?.holdAfter : undefined;
-        return hold !== undefined && batch.staged.length >= hold ? Promise.resolve(PAGE_BUDGET_BYTES) : estimatePeak(this.core, item, options.size, fonts);
+        return hold !== undefined && batch.staged.length >= hold ? Promise.resolve(PAGE_BUDGET_BYTES) : estimatePeak(this.core, item, resolvedOptions.size, fonts);
       },
       baseStagedBytes: () => this.queue.carryoverBytes(),
     };
     let fonts: BatchFonts = { fontIndex: '', fontPack: null };
     this.view = 'progress';
-    this.chunk = 0;
-    this.chunks = [];
-    this.chunkEntryCount = 0;
-    const batch = new ExportBatch(items, host, options.hdr ? STAGE_CAP_HDR_BYTES : STAGE_CAP_BYTES);
+    this.resetChunks();
+    const batch = new ExportBatch(items, host, resolvedOptions.hdr ? STAGE_CAP_HDR_BYTES : STAGE_CAP_BYTES);
     batch.revs = new Map(photos.map((p) => [p.id, p.rev])); // 和上面的请求同一刻取：成片就是这个 rev 的样子
+    batch.presetFp = presetFp;
     this.batch = batch;
     const begin = (luts: Parameters<ExportCore['begin']>[0]['luts'], f: BatchFonts): void => {
       const packedLogos = logoStore.packLogos(logoIds);
@@ -369,6 +361,7 @@ export class ExportFlow {
       });
       batch.start();
     };
+    const lutBook = this.app.lutBook?.();
     const syncFonts = cachedFontPack(fontKeys);
     const logosReady = !logoIds.length || logoStore.loaded();
     const needAdopt = photos.some((p) => needsCameraRecipe(p, dat, { checkMissingDat: true }));
@@ -388,9 +381,10 @@ export class ExportFlow {
     void Promise.all([lutTask, fontTask, logoTask, adoptTask, neighborTask]).then(([luts, fonts0, , , neighbors]) => {
       if (this.batch !== batch || batch.phase !== 'running') return;
       if (needAdopt || logoIds.length) {
-        applyAdoptedAndLogos(photos, snapshots, items, dat, needAdopt, logoIds.length > 0, options, __GXR_BUILD__, binding);
+        const lateWarnings = applyAdoptedAndLogos(photos, snapshots, items, dat, needAdopt, logoIds.length > 0, resolvedOptions, __GXR_BUILD__, binding);
+        if (lateWarnings.length) showToast(this.shell, lateWarnings[0], 4200);
       }
-      if (neighbors.size) applyHalfframeFirstNeighbors(snapshots, items, neighbors, options, __GXR_BUILD__, binding);
+      if (neighbors.size) applyHalfframeFirstNeighbors(snapshots, items, neighbors, resolvedOptions, __GXR_BUILD__, binding);
       begin(luts, fonts0);
     });
   }
@@ -514,9 +508,7 @@ export class ExportFlow {
     };
 
     if (batch && batch.phase === 'running') {
-      this.chunks = [];
-      this.chunk = 0;
-      this.chunkEntryCount = 0;
+      this.resetChunks();
       const { done, total, current } = batch.progress();
       const carried = this.carryoverEntries();
       const carryChunks = handOffChunks(carried.map((e) => e.file.size), dev()?.chunkFiles);
@@ -650,9 +642,7 @@ export class ExportFlow {
   /** `rows` / `picked`：重新选了照片以后自动重试，只做这几行和这几个前一批留下的任务；没给就是手点「重试」，全部重做。 */
   private retry(batch: ExportBatch | null, rows?: readonly string[], picked?: QueuedJob<Photo>[]): void {
     this.detailsOpen = false;
-    this.chunks = [];
-    this.chunk = 0;
-    this.chunkEntryCount = 0;
+    this.resetChunks();
     const carriedJobs = picked ?? this.queue.takeCarriedRetryJobs((p) => this.app.photo(p.id) ?? p);
     if (batch && batch.phase !== 'closed' && batch.failures.size > 0 && (!rows || rows.length > 0)) {
       for (const job of carriedJobs) this.queue.pendingQueue.push(job);
@@ -715,9 +705,7 @@ export class ExportFlow {
       this.view = 'progress';
       this.detailsOpen = false;
       this.queue.consumeCarryover(ids);
-      this.chunks = [];
-      this.chunk = 0;
-      this.chunkEntryCount = 0;
+      this.resetChunks();
       this.paint();
       this.redo(owed);
     };
@@ -771,9 +759,7 @@ export class ExportFlow {
     this.revokeUrls();
     this.view = 'progress';
     this.detailsOpen = false;
-    this.chunks = [];
-    this.chunk = 0;
-    this.chunkEntryCount = 0;
+    this.resetChunks();
     this.queue.finishShare();
     if (batch && batch.phase !== 'closed') {
       batch.release();
@@ -785,9 +771,7 @@ export class ExportFlow {
     this.revokeUrls();
     this.view = 'progress';
     this.detailsOpen = false;
-    this.chunks = [];
-    this.chunk = 0;
-    this.chunkEntryCount = 0;
+    this.resetChunks();
     this.queue.dismiss();
     if (batch && batch.phase !== 'closed') {
       this.batch = null;

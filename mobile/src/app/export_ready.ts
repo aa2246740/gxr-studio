@@ -4,7 +4,9 @@ import { hdrResultText, type HdrRow } from '../lib/hdr_text';
 import { isComputer, readyWord, saveAria } from '../lib/save_mode';
 import { isDragTapGuarded } from './drag_guard';
 import { button, el } from './dom';
-import type { Failure, Phase } from './export_batch';
+import type { ExportBatch, Failure, Phase } from './export_batch';
+import { basePhotoId } from './export_queue';
+import { photoName, type Photo } from './model';
 
 export const NO_SHARE = '这个浏览器打不开系统的共享面板。';
 /** 电脑上一次下载几个文件时，链接留着兜底（浏览器可能拦下后面几个）。 */
@@ -46,6 +48,8 @@ export interface ReadyEntry {
   cameraRecipeNote?: string;
   /** 开始导出时这张照片的编辑版本 `rev`（没有就当作不知道）。 */
   rev?: number;
+  /** 开始导出时锁定的出片样式指纹（没有就当作不比对）。 */
+  presetFp?: string;
 }
 
 /**
@@ -466,4 +470,41 @@ export class ExportAnnouncer {
     this.lastKey = '';
     if (this.region) this.region.textContent = '';
   }
+}
+
+/** 从 ExportBatch 组装就绪条目列表（保留 rev 与出片样式指纹）。 */
+export function batchEntriesOf(
+  batch: ExportBatch,
+  photoById: (id: string) => Photo | undefined,
+  positionOf: (id: string) => number | null,
+): ReadyEntry[] {
+  return batch.staged.map((s) => {
+    const item = batch.item(s.id);
+    const baseId = basePhotoId(s.id);
+    const rev = batch.revs.get(baseId);
+    const presetFp = item?.presetFp ?? batch.presetFp;
+    return {
+      id: s.id,
+      stem: photoName({ stem: item?.stem ?? s.id, copy: photoById(baseId)?.copy }),
+      file: s.file,
+      position: positionOf(s.id),
+      hdrRequested: Boolean(item?.req.hdr),
+      result: batch.results.get(s.id),
+      ...(item?.cameraRecipeNote ? { cameraRecipeNote: item.cameraRecipeNote } : {}),
+      ...(rev === undefined ? {} : { rev }),
+      ...(presetFp === undefined ? {} : { presetFp }),
+    };
+  });
+}
+
+/** 按网格顺序整理给定 id 对应的照片。 */
+export function orderedPhotosById(
+  ids: readonly string[],
+  all: readonly Photo[],
+  photoById: (id: string) => Photo | undefined,
+): Photo[] {
+  const want = new Set(ids);
+  const ordered = all.filter((p) => want.has(p.id));
+  if (ordered.length) return ordered;
+  return ids.map((id) => photoById(id)).filter((p): p is Photo => !!p);
 }

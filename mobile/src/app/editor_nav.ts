@@ -3,6 +3,7 @@
 
 import { unitOfLens } from '../lib/calib';
 import { copyrightFromJpeg, mergeCopyright, mergeMeta } from '../lib/exif';
+import { getActiveExportPreset } from '../lib/export_presets';
 import { formatClock, formatDay } from '../lib/group';
 import { findFirstHalfNeighbor } from '../lib/halfframe';
 import { formatShootingRecipeTag, parseRecipeTag } from '../lib/recipe_tags';
@@ -238,11 +239,12 @@ export function openEditorMoreSheet(host: HTMLElement, api: AppApi, photo: Photo
       ],
     );
   }
+  const activePreset = getActiveExportPreset();
   entries.push(
     [
       'more-export-options',
       '导出选项',
-      '尺寸、品质与 HDR 说明',
+      activePreset ? `样式：${activePreset.name} · 尺寸、品质与 HDR` : '尺寸、品质与 HDR 说明',
       () => {
         openExportOptions(host, [photo.id]);
       },

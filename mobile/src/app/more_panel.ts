@@ -1,5 +1,6 @@
 // iPad 面板内联「更多」列表：不弹工作表，边框排第一项，其余与手机「更多」完全一致。
 
+import { getActiveExportPreset } from '../lib/export_presets';
 import { curveJson } from '../lib/export_request';
 import { FRAME_NAMES, stampSummary } from '../lib/frame_spec';
 import { ADJUST_NO_GPU_REASON } from './adjust_view';
@@ -33,12 +34,13 @@ export class MorePanel {
     const frameName = FRAME_NAMES[photo.border.style] || '无';
     const stampText = photo.stamp.enabled ? stampSummary(photo.stamp, photo.border) : '关'; // 没开时间戳时第二行写「关」
     const curveText = curveJson(photo.curve) ? '已调' : '';
+    const presetText = getActiveExportPreset()?.name ?? '';
 
     const rows: Array<{ key: string; title: string; sub: string; run: () => void }> = [
       { key: 'frame', title: '边框', sub: frameName, run: this.hooks.onFrame },
       { key: 'stamp', title: '时间戳', sub: stampText, run: this.hooks.onStamp },
       { key: 'curves', title: '曲线', sub: curveText, run: this.hooks.onCurves },
-      { key: 'export', title: '导出选项', sub: '', run: this.hooks.onExport },
+      { key: 'export', title: '导出选项', sub: presetText ? `样式：${presetText}` : '', run: this.hooks.onExport },
       { key: 'calib', title: '校准与配方文件', sub: '', run: this.hooks.onCalib },
     ];
 

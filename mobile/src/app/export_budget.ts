@@ -3,7 +3,7 @@
 // 文件读不了时不估：抛 FileUnreadable，批次照 Worker 里读不了一样按 read 结算这张。别的原因估不出来就抛错，按整页预算算。
 
 import type { ExportCore } from '../core/export_api';
-import type { SizeTier } from '../lib/export_request';
+import { SIZE_TIERS, resolveLongEdge, type ExportSize, type SizeTier } from '../lib/export_request';
 import { FileUnreadable, stagePeakEstimate, type BatchItem } from './export_batch';
 
 export interface BatchFonts {
@@ -31,8 +31,27 @@ async function readable(file: File | null): Promise<boolean> {
   }
 }
 
-/** `item` 照 `tier` 导出时同一阶段的峰值上界。文件读不了抛 `FileUnreadable`；尺寸算不出来抛错（批次按整页预算算）。 */
-export async function estimatePeak(core: ExportCore, item: BatchItem, tier: SizeTier, fonts: BatchFonts): Promise<number> {
+function canvasAreaForSize(sized: Sized, size: ExportSize): number {
+  const orig = sized.sizes?.original;
+  const full = area(orig);
+  if (typeof size === 'string') return area(sized.sizes?.[size]) || full;
+  const edge = resolveLongEdge(size);
+  if (edge === undefined) return full;
+  for (const tier of ['large', 'medium', 'small'] as const) {
+    if (SIZE_TIERS[tier] === edge) {
+      const hit = area(sized.sizes?.[tier]);
+      if (hit > 0) return hit;
+    }
+  }
+  if (!orig || !(orig[0] > 0) || !(orig[1] > 0)) return full;
+  const longSide = Math.max(orig[0], orig[1]);
+  if (longSide <= edge) return full;
+  const scale = edge / longSide;
+  return Math.max(1, Math.round(orig[0] * scale)) * Math.max(1, Math.round(orig[1] * scale));
+}
+
+/** `item` 照 `size` 导出时同一阶段的峰值上界。文件读不了抛 `FileUnreadable`；尺寸算不出来抛错（批次按整页预算算）。 */
+export async function estimatePeak(core: ExportCore, item: BatchItem, size: ExportSize, fonts: BatchFonts): Promise<number> {
   const job = {
     dng: item.dng,
     jpg: item.jpg,
@@ -53,7 +72,7 @@ export async function estimatePeak(core: ExportCore, item: BatchItem, tier: Size
   if (!reply.ok || !reply.json) throw new Error('sizes');
   const sized = JSON.parse(reply.json) as Sized;
   const full = area(sized.sizes?.original);
-  const canvas = area(sized.sizes?.[tier]) || full;
+  const canvas = canvasAreaForSize(sized, size);
   const photo = area(sized.photo) * (full > 0 ? canvas / full : 1);
   if (!(canvas > 0) || !(photo > 0)) throw new Error('sizes');
   return stagePeakEstimate({

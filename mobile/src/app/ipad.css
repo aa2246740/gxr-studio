@@ -8,6 +8,7 @@
 @import './dock_compact.css';
 @import './undo_compare.css';
 @import './same_as_prev.css';
+@import './export_presets.css';
 
 /* 响应式版式（iPad 方案 A + 手机横屏）：只在 .app[data-layout=...] 下生效，手机竖屏 0 影响。
    尺寸照 round-6/ipad-design-r2/mockups/alt-a-desktop.html（主屏幕打开：iPad 顶上 24 状态栏、底下 20 横条；
