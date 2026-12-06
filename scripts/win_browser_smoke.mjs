@@ -82,23 +82,39 @@ function resolveBrowsers(mode) {
 }
 
 function startStaticServer(distDir) {
-  const root = path.resolve(distDir);
+  const root = fs.realpathSync(path.resolve(distDir));
+  const prefix = root.endsWith(path.sep) ? root : root + path.sep;
   const server = http.createServer((req, res) => {
-    const clean = decodeURIComponent((req.url || '/').split('?')[0]);
+    let clean;
+    try {
+      clean = decodeURIComponent((req.url || '/').split('?')[0]);
+    } catch {
+      res.statusCode = 400;
+      res.end('bad request');
+      return;
+    }
     const rel = clean === '/' ? 'index.html' : clean.replace(/^\/+/, '');
-    const full = path.resolve(root, rel);
-    if (!full.startsWith(root + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
+    const candidate = path.resolve(root, rel);
+    let real;
+    try {
+      real = fs.realpathSync(candidate);
+    } catch {
       res.statusCode = 404;
       res.end('not found');
       return;
     }
-    res.setHeader('Content-Type', MIME[path.extname(full).toLowerCase()] || 'application/octet-stream');
+    if (!real.startsWith(prefix) || !fs.statSync(real).isFile()) {
+      res.statusCode = 404;
+      res.end('not found');
+      return;
+    }
+    res.setHeader('Content-Type', MIME[path.extname(real).toLowerCase()] || 'application/octet-stream');
     res.setHeader('Cache-Control', 'no-store');
     if (req.method === 'HEAD') {
       res.end();
       return;
     }
-    res.end(fs.readFileSync(full));
+    res.end(fs.readFileSync(real));
   });
   return new Promise((resolve, reject) => {
     const listen = () =>
@@ -346,7 +362,7 @@ async function runOne(chromium, target, baseUrl, width, height, full) {
     const splitToggle = page.locator('button[aria-haspopup="menu"], [data-act="export-preset-menu"]').first();
     await splitToggle.click();
     await page.getByText('小红书 · 3:4 · 白边').click();
-    await page.getByRole('button', { name: '导出', exact: true }).click();
+    await page.locator('button.save-btn[data-act="export"]').click();
     const dlBtn = page.locator('button', { hasText: /下载/ }).first();
     await dlBtn.waitFor({ state: 'visible', timeout: 60000 });
     const [dl1] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), dlBtn.click()]);
@@ -362,7 +378,7 @@ async function runOne(chromium, target, baseUrl, width, height, full) {
       await splitToggle.click();
       await page.getByText('朋友圈 · 原比例 · 无边框').click();
       await page.waitForTimeout(150);
-      await page.getByRole('button', { name: '导出', exact: true }).click();
+      await page.locator('button.save-btn[data-act="export"]').click();
       await dlBtn.waitFor({ state: 'visible', timeout: 60000 });
       const [dl2] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), dlBtn.click()]);
       const dl2Path = path.join(tmpDir, 'moments.jpg');

@@ -172,14 +172,28 @@ class _SafariClient:
     def go(self, url: str) -> None:
         self._call("POST", f"/session/{self.sid}/url", {"url": url}, timeout=60.0)
 
-    def js(self, script: str, args: list[object] | None = None, *, is_async: bool = False, timeout: float = 170.0) -> object:
+    def js(
+        self,
+        script: str,
+        args: list[object] | None = None,
+        *,
+        is_async: bool = False,
+        timeout: float = 170.0,
+        redact_message: bool = False,
+    ) -> object:
         kind = "async" if is_async else "sync"
-        return self._call("POST", f"/session/{self.sid}/execute/{kind}", {"script": script, "args": args or []}, timeout=timeout)
+        return self._call(
+            "POST",
+            f"/session/{self.sid}/execute/{kind}",
+            {"script": script, "args": args or []},
+            timeout=timeout,
+            redact_message=redact_message,
+        )
 
     def upload(self, selector: str, paths: list[Path]) -> str:
-        """world-readable 文件优先走原生 element/value，否则自动回退 base64 DataTransfer。"""
+        """world-readable 文件优先走原生 element/value，否则自动回退 base64 DataTransfer（错误全脱敏）。"""
         if _world_readable(paths):
-            el = self._call("POST", f"/session/{self.sid}/element", {"using": "css selector", "value": selector})
+            el = self._call("POST", f"/session/{self.sid}/element", {"using": "css selector", "value": selector}, redact_message=True)
             assert isinstance(el, dict)
             eid = str(next(iter(el.values())))
             try:
@@ -193,17 +207,21 @@ class _SafariClient:
                 return f"native ({len(paths)} files)"
             except RuntimeError:
                 pass
-        self.js("window.__gxrUp = {}; return true;")
+        self.js("window.__gxrUp = {}; return true;", redact_message=True)
+        meta: list[list[object]] = []
         for idx, path in enumerate(paths):
-            with path.open("rb") as handle:
-                while buf := handle.read(CHUNK_BYTES):
-                    self.js(
-                        "(window.__gxrUp[arguments[0]] ||= []).push(arguments[1]); return true;",
-                        [idx, base64.b64encode(buf).decode("ascii")],
-                    )
-        meta = [
-            [path.name, mimetypes.guess_type(path.name)[0] or "application/octet-stream", int(path.stat().st_mtime * 1000)] for path in paths
-        ]
+            try:
+                mtime_ms = int(path.stat().st_mtime * 1000)
+                with path.open("rb") as handle:
+                    while buf := handle.read(CHUNK_BYTES):
+                        self.js(
+                            "(window.__gxrUp[arguments[0]] ||= []).push(arguments[1]); return true;",
+                            [idx, base64.b64encode(buf).decode("ascii")],
+                            redact_message=True,
+                        )
+            except OSError:
+                raise RuntimeError("读取样本失败（已省略路径）") from None
+            meta.append([path.name, mimetypes.guess_type(path.name)[0] or "application/octet-stream", mtime_ms])
         self.js(
             """
             const [sel, meta] = arguments;
@@ -220,6 +238,7 @@ class _SafariClient:
             return dt.files.length;
             """,
             [selector, meta],
+            redact_message=True,
         )
         return f"datatransfer ({len(paths)} files)"
 
@@ -264,8 +283,11 @@ def _stop_proc(proc: subprocess.Popen[str] | None) -> None:
 
 
 def _load_list_file(spec: str) -> list[Path]:
-    target = Path(spec[1:] if spec.startswith("@") else spec).expanduser().resolve()
-    paths = [Path(line.strip()).expanduser().resolve() for line in target.read_text(encoding="utf-8").splitlines() if line.strip()]
+    try:
+        target = Path(spec[1:] if spec.startswith("@") else spec).expanduser().resolve()
+        paths = [Path(line.strip()).expanduser().resolve() for line in target.read_text(encoding="utf-8").splitlines() if line.strip()]
+    except OSError:
+        raise RuntimeError("无法读取样本清单（已省略路径）") from None
     if not paths or not all(p.is_file() for p in paths):
         raise RuntimeError("样本清单为空或包含不存在的文件（已省略路径）")
     return paths
@@ -355,8 +377,11 @@ def _run_smoke(client: _SafariClient, url: str, files: list[Path], *, check_expo
             };
             (async () => {
               try {
-                const btns = Array.from(document.querySelectorAll('button'));
-                const expBtn = btns.find((b) => b.offsetParent !== null && (b.textContent || '').trim() === '导出');
+                const expBtn =
+                  document.querySelector('button.save-btn[data-act="export"]') ||
+                  Array.from(document.querySelectorAll('button')).find(
+                    (b) => b.offsetParent !== null && (b.textContent || '').trim() === '导出'
+                  );
                 if (!expBtn) return done({ ok: false, reason: 'no export button' });
                 expBtn.click();
                 const deadline = Date.now() + 120000;

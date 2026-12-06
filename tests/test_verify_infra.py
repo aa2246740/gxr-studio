@@ -13,6 +13,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import run_tests_plan  # noqa: E402
+import safari_smoke  # noqa: E402
 import smoke  # noqa: E402
 import verify_live  # noqa: E402
 
@@ -131,3 +132,31 @@ def test_verify_live_handles_network_error_without_traceback() -> None:
     summary, errs, _warns = verify_live.inspect_site("https://down.test", broken)
     assert summary["status"] == 0
     assert errs and "timed out" in errs[0]
+
+
+def test_safari_smoke_upload_redacts_missing_or_unreadable_path(tmp_path: Path) -> None:
+    secret_photo = tmp_path / "R9999999_SECRET_NAME.JPG"
+    client = safari_smoke._SafariClient("http://127.0.0.1:1", 1440, 900)
+    client.sid = "fake"
+    calls: list[bool] = []
+
+    def fake_call(
+        _method: str,
+        _path: str,
+        _body: dict[str, object] | None = None,
+        timeout: float = 180.0,
+        *,
+        redact_message: bool = False,
+    ) -> object:
+        calls.append(redact_message)
+        return True
+
+    client._call = fake_call  # type: ignore[method-assign]
+    try:
+        client.upload("input.filepick", [secret_photo])
+    except RuntimeError as exc:
+        assert "SECRET_NAME" not in str(exc)
+        assert str(tmp_path) not in str(exc)
+    else:
+        raise AssertionError("expected RuntimeError for missing sample")
+    assert calls and all(calls)
