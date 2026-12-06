@@ -30,7 +30,7 @@ from pathlib import Path
 _SCRIPTS = Path(__file__).resolve().parent
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
-from run_tests_plan import STOP_ENV, browser_lanes, browser_plan, final_status, halted, lane_plan, shard_plan, stop_on_failure  # noqa: E402
+from run_tests_plan import STOP_ENV, browser_lanes, browser_plan, final_status, halted, lane_plan, lock_cmd, shard_plan, stop_on_failure  # noqa: E402
 from run_tests_quiet import BUDGET_ENV, exclusive_plugin, load_gate, make_gate, run_exclusive  # noqa: E402
 from run_tests_report import combine_coverage, merge_junit  # noqa: E402
 
@@ -40,7 +40,7 @@ LOCK_PATH = "/tmp/gxr-heavy.lock"
 MAX_SHARDS = 6
 FALLBACK_CAP = 4
 _GRACE_S = 1.0
-_ALLOWED = ("python", "pytest", "node", "sleep", "lockf", "chrome", "chromium", "headless")
+_ALLOWED = ("python", "pytest", "node", "sleep", "lockf", "flock", "chrome", "chromium", "headless")
 _TAKES_VALUE = {
     "-k",
     "--keyword",
@@ -685,7 +685,7 @@ def _exclusive(work: Path, ids: list[str], env: dict[str, str], junit: list[Path
     def launch(prefix: str, node_ids: list[str], budget: float, extra: tuple[str, ...]) -> int:
         return _launch_ids(prefix, work, node_ids, {**env, BUDGET_ENV: str(budget)}, junit, cov, lock, extra)
 
-    print(f"exclusive 阶段：lockf -t 3600 -k {LOCK_PATH}，{len(ids)} 个用例。", flush=True)
+    print(f"exclusive 阶段：{shlex.join(lock)}，{len(ids)} 个用例。", flush=True)
     return run_exclusive(make_gate(_gate_module, stopped=lambda: _shutdown is not None), work, ids, launch, _nap, _stopped)
 
 
@@ -721,11 +721,10 @@ def _run(parsed: Addopts) -> int:
         return stopped
     lock: list[str] | None = None
     if exclusive:
-        found = shutil.which("lockf")
-        if found is None:
-            print("找不到 lockf，exclusive 测试不能在没有锁的情况下跑。", flush=True)
+        lock = lock_cmd(sys.platform, shutil.which, LOCK_PATH)
+        if lock is None:
+            print("找不到 lockf（Linux 亦无 flock），exclusive 测试不能在没有锁的情况下跑。", flush=True)
             return 127
-        lock = [found, "-t", "3600", "-k", LOCK_PATH]
     work = Path(tempfile.mkdtemp(prefix="gxr-run-tests-"))
     print(f"分片临时目录 {work}", flush=True)
     junit_parts: list[Path] = []

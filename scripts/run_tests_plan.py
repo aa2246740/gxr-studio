@@ -21,7 +21,7 @@ import os
 import statistics
 import xml.etree.ElementTree as ET
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 TIMES_ENV = "GXR_TEST_TIMES_JUNIT"
@@ -238,6 +238,15 @@ def halted(stop: bool, codes: list[int], stage: str) -> bool:
         print(f"{STOP_ENV}=1：前面已经有失败，不再开始{stage}。", flush=True)
         return True
     return False
+
+
+def lock_cmd(platform: str, which: Callable[[str], str | None], lock_path: str) -> list[str] | None:
+    """选择 exclusive 阶段的文件锁命令：macOS/BSD 只用 lockf；Linux 缺 lockf 时回退 flock。"""
+    if lockf := which("lockf"):
+        return [lockf, "-t", "3600", "-k", lock_path]
+    if platform.startswith("linux") and (flock := which("flock")):
+        return [flock, "-w", "3600", lock_path]
+    return None
 
 
 def final_status(codes: list[int], stop: bool) -> int:
