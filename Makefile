@@ -1,5 +1,6 @@
 .PHONY: setup dev check lint type security test test-serial dast profile openapi notes web \
-	core core-test core-wasm mobile-dev mobile-build mobile-check
+	core core-test core-wasm mobile-dev mobile-build mobile-check \
+	smoke safari-smoke verify-live linux-check
 
 # core/rust-toolchain.toml 里的版本。PATH 上 Homebrew 的 cargo 没有 wasm32 标准库，所以先放 rustup 的目录。
 CORE_TOOLCHAIN := $(shell awk -F'"' '/^channel/ {print $$2; exit}' core/rust-toolchain.toml)
@@ -86,7 +87,7 @@ core-test:
 # profile.wasm 继承 release，并且 panic=abort。产物给 wasm-bindgen 打成网页能 import 的包。
 core-wasm:
 	$(call with_rust,cargo build --manifest-path core/Cargo.toml --profile wasm --target wasm32-unknown-unknown -p gxr-wasm)
-	$(call with_rust,wasm-bindgen --target web --out-dir mobile/src/wasm-pkg core/target/wasm32-unknown-unknown/wasm/gxr_wasm.wasm)
+	$(call with_rust,wasm-bindgen --target web --out-dir mobile/src/wasm-pkg "$${CARGO_TARGET_DIR:-core/target}/wasm32-unknown-unknown/wasm/gxr_wasm.wasm")
 
 mobile-dev: core-wasm
 	pnpm -C mobile exec vite --host 127.0.0.1 --port 5199 --strictPort
@@ -114,3 +115,17 @@ mobile-check: mobile-build
 			exit 1; \
 		fi; \
 	done
+	@test -f mobile/dist/favicon.ico || { echo "missing mobile/dist/favicon.ico"; exit 1; }
+	@uv run --frozen python -c 'import json, pathlib, re; d=pathlib.Path("mobile/dist"); v=json.loads((d/"version.json").read_text(encoding="utf-8")); m=re.search(r"^version\s*=\s*\"([^\"]+)\"", pathlib.Path("pyproject.toml").read_text(encoding="utf-8"), re.M); assert m and v["version"]==m.group(1), v; assert v.get("entry") and (d/v["entry"]).is_file(), v; assert v.get("css") and (d/v["css"]).is_file(), v; assert all((d/p).is_file() for p in v["chunks"].values()), v'
+
+smoke:
+	uv run --frozen python scripts/smoke.py
+
+safari-smoke:
+	uv run --frozen python scripts/safari_smoke.py
+
+verify-live:
+	uv run --frozen python scripts/verify_live.py
+
+linux-check:
+	uv run --frozen python scripts/linux_check.py

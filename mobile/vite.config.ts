@@ -260,11 +260,22 @@ const LAZY_ENTRIES: Record<string, string> = {
   editor: normModuleId(path.resolve(root, 'src', 'app', 'editor_chunk.ts')),
 };
 
+/** 从上层 pyproject.toml 读取应用版本号，避免多处手工维护。 */
+function appVersion(): string {
+  try {
+    const text = fs.readFileSync(path.resolve(root, '..', 'pyproject.toml'), 'utf8');
+    const match = /^version\s*=\s*"([^"]+)"/m.exec(text);
+    return match ? match[1] : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 /**
  * 生产构建：把两个懒加载分包的文件名写进主包（boot_lazy.ts 的占位串），加载失败后换查询串重新请求要用。
- * 同时检查分包只有 JS、只静态依赖主包：这样重新请求一个文件就能整份拿到，不会卡在某个记住了失败的共享依赖上。
+ * 同时检查分包只有 JS、只静态依赖主包，并输出只读 dist/version.json 供线上核对版本与短提交号（无时间戳与路径）。
  */
-function lazyChunkNames(): Plugin {
+function lazyChunkNames(build: string): Plugin {
   return {
     name: 'gxr-lazy-chunk-names',
     apply: 'build',
@@ -275,6 +286,7 @@ function lazyChunkNames(): Plugin {
       const entry = chunks.find((item) => item.moduleIds.some((id) => normModuleId(id) === mainFile));
       if (!entry) throw new Error('gxr-lazy-chunk-names: main chunk not found');
       const files: Record<string, string> = {};
+      const manifestChunks: Record<string, string> = {};
       for (const [key, file] of Object.entries(LAZY_ENTRIES)) {
         const chunk = chunks.find((item) => Boolean(item.facadeModuleId) && normModuleId(item.facadeModuleId!) === file);
         if (!chunk || !chunk.isDynamicEntry) throw new Error(`gxr-lazy-chunk-names: ${key} is not a lazy chunk`);
@@ -283,6 +295,7 @@ function lazyChunkNames(): Plugin {
         const css = (chunk as { viteMetadata?: { importedCss?: Set<string> } }).viteMetadata?.importedCss;
         if (css?.size) throw new Error(`gxr-lazy-chunk-names: ${key} chunk carries CSS ${[...css].join(', ')}`);
         files[key] = path.posix.relative(path.posix.dirname(entry.fileName), chunk.fileName);
+        manifestChunks[key] = chunk.fileName;
       }
       const lazy = chunks.filter((item) => item.isDynamicEntry && !item.isEntry);
       const allowedLazy = Object.values(LAZY_ENTRIES);
@@ -290,34 +303,50 @@ function lazyChunkNames(): Plugin {
       if (unexpected.length) throw new Error(`gxr-lazy-chunk-names: unexpected lazy chunks ${unexpected.map((item) => item.fileName).join(', ')}`);
       if (!entry.code.includes('__GXR_LAZY_CHUNKS__')) throw new Error('gxr-lazy-chunk-names: placeholder missing from the main chunk');
       entry.code = entry.code.replace(/(['"`])__GXR_LAZY_CHUNKS__\1/g, JSON.stringify(JSON.stringify(files)));
+      const entryCss = [...((entry as { viteMetadata?: { importedCss?: Set<string> } }).viteMetadata?.importedCss ?? [])].sort();
+      const versionInfo = {
+        version: appVersion(),
+        build,
+        entry: entry.fileName,
+        css: entryCss[0] ?? null,
+        chunks: manifestChunks,
+      };
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: `${JSON.stringify(versionInfo, null, 2)}\n`,
+      });
     },
   };
 }
 
-export default defineConfig(({ command }) => ({
-  root,
-  define: { __GXR_BUILD__: JSON.stringify(buildId(command)) },
-  server: {
-    host: '127.0.0.1',
-    port: 5199,
-    strictPort: true,
-    fs: { allow: [root, path.resolve(root, '../frontend'), path.resolve(root, '../src/gxr_studio/assets/fonts')] },
-  },
-  build: {
-    outDir: 'dist',
-    emptyOutDir: true,
-    sourcemap: false,
-    rolldownOptions: {
-      input: {
-        main: path.resolve(root, 'index.html'),
-        dev: path.resolve(root, 'dev.html'),
-      },
-      output: {
-        // 首屏静态依赖的模块、以及网格和编辑器两个分包都用到的模块，全部放进主包。
-        // 两个分包因此只依赖主包（lazyChunkNames 在构建时核对）：失败后重新请求一个文件就能整份拿到。
-        codeSplitting: { groups: [{ name: 'main', minShareCount: 2 }] },
+export default defineConfig(({ command }) => {
+  const build = buildId(command);
+  return {
+    root,
+    define: { __GXR_BUILD__: JSON.stringify(build) },
+    server: {
+      host: '127.0.0.1',
+      port: 5199,
+      strictPort: true,
+      fs: { allow: [root, path.resolve(root, '../frontend'), path.resolve(root, '../src/gxr_studio/assets/fonts')] },
+    },
+    build: {
+      outDir: 'dist',
+      emptyOutDir: true,
+      sourcemap: false,
+      rolldownOptions: {
+        input: {
+          main: path.resolve(root, 'index.html'),
+          dev: path.resolve(root, 'dev.html'),
+        },
+        output: {
+          // 首屏静态依赖的模块、以及网格和编辑器两个分包都用到的模块，全部放进主包。
+          // 两个分包因此只依赖主包（lazyChunkNames 在构建时核对）：失败后重新请求一个文件就能整份拿到。
+          codeSplitting: { groups: [{ name: 'main', minShareCount: 2 }] },
+        },
       },
     },
-  },
-  plugins: [prodStaticBoot(), lazyChunkNames(), devSamples(), defaultCalibSwitch()],
-}));
+    plugins: [prodStaticBoot(), lazyChunkNames(build), devSamples(), defaultCalibSwitch()],
+  };
+});

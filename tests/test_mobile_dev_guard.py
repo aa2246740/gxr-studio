@@ -249,3 +249,28 @@ def test_mobile_check_rejects_leaked_ricoh_content_in_ordinary_file() -> None:
         timeout=60,
     )
     assert after.returncode == 0, after.stdout + after.stderr
+
+
+def test_mobile_dist_version_favicon_and_no_dev_trace() -> None:
+    """生产 mobile/dist 包含合法 version.json 与 favicon.ico，且不泄露 __devTrace/dev_trace。"""
+    dist = REPO / "mobile" / "dist"
+    _need((dist / "index.html").is_file(), "mobile/dist is missing; run make mobile-build first")
+
+    fav = dist / "favicon.ico"
+    assert fav.is_file() and fav.stat().st_size > 22, "mobile/dist/favicon.ico missing or empty"
+    assert fav.read_bytes()[:4] == b"\x00\x00\x01\x00", "favicon.ico header invalid"
+
+    ver_path = dist / "version.json"
+    assert ver_path.is_file(), "mobile/dist/version.json missing"
+    ver = json.loads(ver_path.read_text(encoding="utf-8"))
+    assert isinstance(ver.get("version"), str) and ver["version"] != "unknown"
+    assert isinstance(ver.get("build"), str) and ver["build"]
+    assert (dist / ver["entry"]).is_file(), ver
+    assert ver.get("css") and (dist / ver["css"]).is_file(), ver
+    assert set(ver["chunks"].keys()) == {"grid", "editor"}
+    for chunk_rel in ver["chunks"].values():
+        assert (dist / chunk_rel).is_file(), chunk_rel
+
+    for asset in (dist / "assets").glob("*.js"):
+        body = asset.read_text(encoding="utf-8", errors="ignore")
+        assert "__devTrace" not in body and "installDevTrace" not in body, f"dev_trace leaked into {asset.name}"

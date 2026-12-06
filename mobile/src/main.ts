@@ -13,6 +13,10 @@ const wantsDev = document.documentElement.dataset.page === 'dev' || params.get('
 
 async function main(): Promise<void> {
   if (!(root instanceof HTMLElement)) return;
+  if (import.meta.env.DEV) {
+    const { installDevTrace } = await import('./app/dev_trace');
+    installDevTrace();
+  }
   if (import.meta.env.DEV && wantsDev) {
     const { boot } = await import('./ui/devshell');
     await boot(root, pageErrors);
