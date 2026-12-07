@@ -57,11 +57,13 @@ export class GridView {
   private readonly mode: GridMode = { active: () => this.selecting && !!this.scroller?.isConnected, leave: () => this.toggleSelect(false), selectAll: () => this.selectAll() };
   private readonly host: HTMLElement;
   private readonly api: AppApi;
+  private readonly onWindow?: () => void;
 
-  constructor(host: HTMLElement, api: AppApi) {
-    this.host = host;
-    this.api = api;
+  constructor(host: HTMLElement, api: AppApi, onWindow?: () => void) {
+    this.host = host; this.api = api; this.onWindow = onWindow;
   }
+
+  visibleIds(): string[] { return [...this.cellNodes.keys()]; }
 
   destroy(): void {
     if (this.scroller?.isConnected) savedTop = this.scroller.scrollTop;
@@ -375,6 +377,7 @@ export class GridView {
     }
     rovingTabs(this.cellNodes, this.tabStop);
     this.scroller.classList.toggle('sel', this.selecting);
+    this.onWindow?.();
   }
 
   private renderRow(row: VRow, nextNodes: Map<string, HTMLButtonElement>): HTMLElement {
@@ -414,7 +417,7 @@ export class GridView {
   }
 
   private fill(cell: HTMLButtonElement, photo: Photo): void {
-    fillCell(cell, photo, this.selected.has(photo.id), this.indexById.get(photo.id));
+    fillCell(cell, photo, this.selected.has(photo.id), this.indexById.get(photo.id), this.api.book().generationId());
     labelCopy(cell, photo); // 同名另外留下的那张标「(2)」
   }
 

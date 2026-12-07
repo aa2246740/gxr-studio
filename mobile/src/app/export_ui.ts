@@ -699,7 +699,7 @@ export class ExportFlow {
   }
 
   private thumbs(batch: ExportBatch): HTMLElement {
-    return buildExportThumbs(batch, (id) => this.app.photo(id));
+    return buildExportThumbs(batch, (id) => this.app.photo(id), this.app.book().generationId());
   }
 
   private chunkEntries(entries: readonly ReadyEntry[]): ReadyEntry[] {

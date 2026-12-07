@@ -9,6 +9,7 @@ import { zeroGeometry } from '../lib/crop';
 import { captureTimeFromJpeg, captureTimeFromTiff } from '../lib/exif';
 import { DEFAULT_FRAME, DEFAULT_STAMP } from '../lib/frame_spec';
 import { classify } from '../lib/group';
+import { forgetEditedThumb } from './edited_thumbs';
 import { rememberedFolder } from './file_folder';
 import { clearCameraRecipe, photoName, releaseLooks, zeroKnobs, type Photo } from './model';
 
@@ -239,6 +240,7 @@ export function takeFiles(photo: Photo, item: Arrival): void {
   clearCameraRecipe(photo);
   photo.neutral?.bitmap.close();
   photo.neutral = null;
+  forgetEditedThumb(photo.id);
   releaseLooks(photo);
   photo.lastModified = Math.max(photo.lastModified, item.lastModified);
   if (photo.status !== 'pending') {

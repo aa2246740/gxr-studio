@@ -8,6 +8,7 @@ import { photoWithAdopted, shelf, shelves } from '../lib/recipes';
 import { NOT_SET, PASTE_GROUPS, chosenGroups, rememberGroups, type GroupId } from '../lib/paste_text';
 import { curveSummary, groupsPresent } from '../lib/paste';
 import { button, el, icon } from './dom';
+import { displayBitmapOf } from './edited_thumbs';
 import { formatView } from './grid_filter';
 import { ensureCameraRecipe, nameOf, needsCameraRecipe, photoMs, photoName, type AppApi, type Knobs, type Photo } from './model';
 import { groupsAnd, groupsText, pasteState, rangeOf } from './paste_state';
@@ -93,11 +94,12 @@ function thumbs(api: AppApi, ids: readonly string[], source: string | null, smal
     const photo = api.photo(id);
     const box = el('div', id === source ? 't src' : 't');
     box.dataset.id = id;
-    if (photo?.bitmap) {
+    const bmp = photo ? displayBitmapOf(photo, api.book().generationId()) : null;
+    if (bmp) {
       const canvas = document.createElement('canvas');
-      canvas.width = photo.bitmap.width;
-      canvas.height = photo.bitmap.height;
-      canvas.getContext('2d')?.drawImage(photo.bitmap, 0, 0);
+      canvas.width = bmp.width;
+      canvas.height = bmp.height;
+      canvas.getContext('2d')?.drawImage(bmp, 0, 0);
       box.append(canvas);
     }
     row.append(box);

@@ -3,6 +3,7 @@
 import { groupsPresent } from '../lib/paste';
 import { isComputer, saveWord } from '../lib/save_mode';
 import { button, el, icon } from './dom';
+import { displayThumbOf } from './edited_thumbs';
 import { badgeKind } from './grid_filter';
 import { DIPTYCH_BADGE, DIPTYCH_NOTE, FORMAT_BADGE, cellAriaLabel } from './layout';
 import { isPhotoExported, unread, type AppApi, type Photo } from './model';
@@ -81,15 +82,44 @@ export function needsClearConfirm(photos: readonly Photo[]): boolean {
   return isComputer() || photos.some((p) => groupsPresent(p).length > 0);
 }
 
-export function fillCell(cell: HTMLButtonElement, photo: Photo, selected: boolean, index: number | undefined): void {
+const FRAME_BADGE_ICON = 'M4 5h16v14H4zM7 8h10v7H7z';
+
+/** 边框/时间戳角标：固定 3:2 铺满格子不画外框（避免裁切），用轻量角标标明已加装饰。 */
+export function paintDecorBadge(cell: HTMLElement, photo: Photo): void {
+  const hasFrame = photo.border.style !== 'none';
+  const hasStamp = photo.stamp.enabled;
+  const active = hasFrame || hasStamp;
+  let mark = cell.querySelector<HTMLElement>('.frm');
+  if (active) {
+    if (!mark) {
+      mark = el('span', 'frm');
+      mark.setAttribute('aria-hidden', 'true');
+      mark.append(icon(FRAME_BADGE_ICON));
+      cell.append(mark);
+    }
+    mark.title = hasFrame && hasStamp ? '已加边框和时间戳' : hasFrame ? '已加边框' : '已加时间戳';
+  } else {
+    mark?.remove();
+  }
+}
+
+export function fillCell(
+  cell: HTMLButtonElement,
+  photo: Photo,
+  selected: boolean,
+  index: number | undefined,
+  bookGen = 0,
+): void {
+  const { bitmap: bmp, edited: usingEditedThumb } = displayThumbOf(photo, bookGen);
   cell.classList.toggle('skel', photo.status === 'pending');
   cell.classList.toggle('err', photo.status === 'bad');
   cell.classList.toggle('gone', unread(photo));
   cell.classList.toggle('on', selected);
+  cell.dataset.editedThumb = usingEditedThumb ? '1' : '0';
   const raw = cell.querySelector('.raw');
   const bl = cell.querySelector('.bl');
   if (raw) {
-    raw.textContent = photo.status === 'bad' ? '读不了' : unread(photo) ? '卡' : !photo.bitmap && photo.status === 'ready' && !photo.jpg ? '只有 RAW' : '';
+    raw.textContent = photo.status === 'bad' ? '读不了' : unread(photo) ? '卡' : !bmp && photo.status === 'ready' && !photo.jpg ? '只有 RAW' : '';
   }
   if (bl) {
     bl.replaceChildren();
@@ -110,6 +140,7 @@ export function fillCell(cell: HTMLButtonElement, photo: Photo, selected: boolea
     pencil.append(icon(PASTE_ICON.pencil));
     cell.append(pencil);
   } else if (!edited) mark?.remove();
+  paintDecorBadge(cell, photo);
   paintExportedBadge(cell, photo);
   cell.setAttribute(
     'aria-label',
@@ -126,7 +157,6 @@ export function fillCell(cell: HTMLButtonElement, photo: Photo, selected: boolea
       selected,
     ),
   );
-  const bmp = photo.bitmap;
   if (!bmp || bmp.width <= 0 || bmp.height <= 0) return;
   let canvas = cell.querySelector('canvas');
   if (!canvas) {

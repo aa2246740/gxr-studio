@@ -3,6 +3,7 @@
 
 import { groupByGap, type TimeGroup } from '../lib/group';
 import { button, el } from './dom';
+import { displayThumbOf } from './edited_thumbs';
 import { paintExportedBadge, paintFormatBadge } from './grid_cell';
 import { formatView } from './grid_filter';
 import { photoMs, type AppApi, type Photo } from './model';
@@ -92,6 +93,33 @@ export class FilmstripView {
     }
   }
 
+  /** 原地更新单张胶片条格子的成片缩略图，不重建整条。 */
+  syncThumb(id: string): void {
+    if (!this.built) return;
+    const entry = this.cells.get(id);
+    const photo = entry ? this.api.photo(id) : undefined;
+    if (!entry || !photo) return;
+    const { bitmap: bmp, edited } = displayThumbOf(photo, this.api.book().generationId());
+    entry.btn.dataset.editedThumb = edited ? '1' : '0';
+    if (!bmp || bmp.width <= 0 || bmp.height <= 0) return;
+    let cv = entry.canvas;
+    if (!cv) {
+      cv = document.createElement('canvas');
+      entry.btn.querySelector('.raw')?.remove();
+      entry.btn.prepend(cv);
+      entry.canvas = cv;
+    }
+    cv.width = bmp.width;
+    cv.height = bmp.height;
+    const ctx = cv.getContext('2d');
+    if (!ctx) {
+      cv.width = 0;
+      cv.height = 0;
+      return;
+    }
+    ctx.drawImage(bmp, 0, 0);
+  }
+
   destroy(): void {
     this.built = false;
     this.clear();
@@ -167,7 +195,8 @@ export class FilmstripView {
   }
 
   private drawThumb(btn: HTMLElement, photo: Photo): HTMLCanvasElement | null {
-    const bmp = photo.bitmap;
+    const { bitmap: bmp, edited } = displayThumbOf(photo, this.api.book().generationId());
+    btn.dataset.editedThumb = edited ? '1' : '0';
     if (!bmp || bmp.width <= 0 || bmp.height <= 0) {
       btn.append(el('span', 'raw', photo.dng ? 'RAW' : 'JPG'));
       return null;

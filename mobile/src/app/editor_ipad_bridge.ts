@@ -219,6 +219,7 @@ export interface EditorIpadBridge {
   /** 舞台定下显示什么之后（相机 JPG 或「预览不了」）再对一次说明条的话。 */
   syncNoGpu(): void;
   syncExported(ids?: readonly string[]): void;
+  syncThumb(id: string): void;
   apply(opts: {
     mode: LayoutMode;
     histOpen: boolean;
@@ -293,6 +294,7 @@ export function createEditorIpadBridge(opts: {
       if (noGpuNotice) syncNoGpuNotice(noGpuNotice, isRawOnlyPreview(opts.photo));
     },
     syncExported: (ids) => dock.syncExported(ids),
+    syncThumb: (id) => dock.syncThumb(id),
     apply: (s) => {
       const ipad = isIpadLayout(s.mode);
       const screen = s.stage?.parentElement ?? null;

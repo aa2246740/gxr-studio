@@ -1,0 +1,88 @@
+// 成片缩略图内存缓存与统一取图入口（轻量模块，不拉入 WebGPU / 导出代码，保持首屏 main.js 精简）。
+// 绝不替换原始 photo.bitmap（它还要作为无配方 JPG 源、裁剪底图与装饰底图）。
+
+import { BitmapByteLru, hasVisualEdits, visualEditSignature } from '../lib/edited_thumb_key';
+import { isComputer } from '../lib/save_mode';
+import type { Photo } from './model';
+
+interface CachedThumb {
+  version: number;
+  sig: string;
+  bitmap: ImageBitmap;
+}
+
+const MOBILE_LIMIT_BYTES = 48 * 1024 * 1024;
+const DESKTOP_LIMIT_BYTES = 96 * 1024 * 1024;
+
+function thumbBytes(bmp: ImageBitmap): number {
+  return Math.max(1, bmp.width) * Math.max(1, bmp.height) * 4;
+}
+
+const cache = new BitmapByteLru<string, CachedThumb>(
+  isComputer() ? DESKTOP_LIMIT_BYTES : MOBILE_LIMIT_BYTES,
+  (entry) => {
+    try {
+      entry.bitmap.close();
+    } catch {
+      /* 已关闭则忽略 */
+    }
+  },
+);
+
+const listeners = new Set<(photoId: string) => void>();
+
+export function onEditedThumbChange(fn: (photoId: string) => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function emit(photoId: string): void {
+  for (const fn of [...listeners]) fn(photoId);
+}
+
+export function pinEditedThumb(photoId: string | null): void {
+  cache.setPinned(photoId);
+}
+
+export function storeEditedThumb(photoId: string, version: number, sig: string, bitmap: ImageBitmap): void {
+  if (bitmap.width <= 0 || bitmap.height <= 0) {
+    bitmap.close();
+    return;
+  }
+  cache.put(photoId, { version, sig, bitmap }, thumbBytes(bitmap));
+  emit(photoId);
+}
+
+export function hasMatchingEditedThumb(photo: Photo, bookGen: number): boolean {
+  const entry = cache.peek(photo.id);
+  if (!entry || entry.version !== photo.version || entry.bitmap.width <= 0) return false;
+  return entry.sig === visualEditSignature(photo, bookGen);
+}
+
+export function forgetEditedThumb(photoId: string, notify = false): void {
+  if (cache.delete(photoId) && notify) emit(photoId);
+}
+
+export function clearEditedThumbs(): void {
+  cache.clear();
+}
+
+/** 网格、胶片条、套用确认小图与导出缩略图共用的取图入口。 */
+export function displayThumbOf(
+  photo: Photo,
+  bookGen: number,
+): { bitmap: ImageBitmap | null; edited: boolean } {
+  const visual = hasVisualEdits(photo);
+  const rawFallback = !photo.bitmap && photo.dng !== null;
+  if (visual || rawFallback) {
+    const entry = cache.get(photo.id);
+    if (entry && entry.version === photo.version && entry.bitmap.width > 0 && entry.sig === visualEditSignature(photo, bookGen)) {
+      return { bitmap: entry.bitmap, edited: visual };
+    }
+  }
+  return { bitmap: photo.bitmap, edited: false };
+}
+
+export function displayBitmapOf(photo: Photo, bookGen: number): ImageBitmap | null {
+  return displayThumbOf(photo, bookGen).bitmap;
+}

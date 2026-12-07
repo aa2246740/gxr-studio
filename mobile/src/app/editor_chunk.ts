@@ -3,4 +3,5 @@
 // 显卡引擎在主包里（boot_lazy.ts），开始页空闲时就建，点开第一张照片不用等它。
 
 export { EditorView } from './editor';
+export { cancelGridThumbPass, scheduleGridThumbPass } from './edited_thumb_render';
 export { ExportFlow, syncExportDock } from './export_ui';

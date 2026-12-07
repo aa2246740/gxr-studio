@@ -16,6 +16,7 @@ import { isDisplaySpace } from '../lib/lut';
 import { adoptedSelectionOf, cameraRecipeErrorOf, photoWithAdopted, recipeUnitOf, shelf, shelves, type Card } from '../lib/recipes';
 import type { Book } from './book';
 import { el } from './dom';
+import { displayBitmapOf } from './edited_thumbs';
 import { batchPhotoId, type BatchItem, type ExportBatch } from './export_batch';
 import type { ExportOptions } from './export_queue';
 import { EXPORT_ICON, exportIco } from './export_ready';
@@ -367,7 +368,11 @@ export function applyAdoptedAndLogos(
   return [...warnings];
 }
 
-export function buildExportThumbs(batch: ExportBatch, photoById: (id: string) => Photo | undefined): HTMLElement {
+export function buildExportThumbs(
+  batch: ExportBatch,
+  photoById: (id: string) => Photo | undefined,
+  bookGen = 0,
+): HTMLElement {
   const row = el('div', 'pthumbs');
   const { done } = batch.progress();
   const start = Math.max(0, Math.min(done - 2, batch.items.length - 6));
@@ -375,7 +380,8 @@ export function buildExportThumbs(batch: ExportBatch, photoById: (id: string) =>
     const state = batch.states.get(item.id) ?? 'wait';
     const t = el('div', `t ${state}`);
     t.dataset.id = item.id;
-    const bitmap = photoById(batchPhotoId(item))?.bitmap;
+    const target = photoById(batchPhotoId(item));
+    const bitmap = target ? displayBitmapOf(target, bookGen) : null;
     if (bitmap) {
       const canvas = document.createElement('canvas');
       canvas.width = bitmap.width;

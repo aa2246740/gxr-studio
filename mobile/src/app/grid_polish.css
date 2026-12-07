@@ -25,6 +25,39 @@
   right: 30px;
 }
 
+.cell .frm {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.66);
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.92);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.cell .frm .ico {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+
+.cell:has(.edt) .frm {
+  right: 30px;
+}
+
+.cell:has(.edt):has(.frm) .exp {
+  right: 55px;
+}
+
+.cell:not(:has(.edt)):has(.frm) .exp {
+  right: 30px;
+}
+
 .ipad-filmstrip .cell .exp {
   width: 16px;
   height: 16px;

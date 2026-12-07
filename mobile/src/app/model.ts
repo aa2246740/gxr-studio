@@ -17,6 +17,7 @@ import {
   type Choice,
 } from '../lib/recipes';
 import type { Book } from './book';
+import { forgetEditedThumb } from './edited_thumbs';
 import { lookCache } from './looks';
 import type { LutBook } from './lut_book';
 import type { LutGpu } from './lut_gpu';
@@ -177,6 +178,7 @@ export function releaseBitmaps(photo: Photo): void {
   photo.bitmap = null;
   photo.neutral?.bitmap.close();
   photo.neutral = null;
+  forgetEditedThumb(photo.id);
   releaseLooks(photo);
 }
 

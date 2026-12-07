@@ -1,0 +1,128 @@
+// 成片缩略图视觉签名与带字节上限 LRU 缓存的 Node 单元测试。
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  BitmapByteLru,
+  hasVisualEdits,
+  visualEditSignature,
+} from '../../mobile/src/lib/edited_thumb_key.ts';
+
+function basePhoto(overrides = {}) {
+  return {
+    id: 'p1',
+    version: 1,
+    choice: null,
+    recipeOff: false,
+    levels: new Map(),
+    lut: null,
+    knobs: {
+      exposure_ev: 0,
+      contrast: 0,
+      highlight: 0,
+      shadow: 0,
+      black_point: 0,
+      warm: 0,
+      tint: 0,
+      saturation: 0,
+      vibrance: 0,
+      vignette: 0,
+    },
+    curve: null,
+    geometry: { straighten: 0 },
+    crop: null,
+    ...overrides,
+  };
+}
+
+test('hasVisualEdits 准确区分无编辑与调色/配方/LUT/曲线/几何/裁剪', () => {
+  assert.equal(hasVisualEdits(basePhoto()), false);
+  assert.equal(hasVisualEdits(basePhoto({ curve: { master: [[0, 0], [1, 1]] } })), false);
+  assert.equal(hasVisualEdits(basePhoto({ crop: { preset: 'original', rect: [0, 0, 1, 1], angle_deg: 0 } })), false);
+
+  assert.equal(hasVisualEdits(basePhoto({ choice: { unit: 'a12-50', id: 'positive' } })), true);
+  assert.equal(hasVisualEdits(basePhoto({ recipeOff: true })), true);
+  assert.equal(hasVisualEdits(basePhoto({ lut: 'cube_1' })), true);
+  assert.equal(hasVisualEdits(basePhoto({ knobs: { ...basePhoto().knobs, exposure_ev: 0.3 } })), true);
+  assert.equal(hasVisualEdits(basePhoto({ curve: { master: [[0, 0], [0.5, 0.7], [1, 1]] } })), true);
+  assert.equal(hasVisualEdits(basePhoto({ geometry: { straighten: 1.5 } })), true);
+  assert.equal(hasVisualEdits(basePhoto({ crop: { preset: '1:1', rect: [0.1, 0, 0.8, 1], angle_deg: 0 } })), true);
+});
+
+test('visualEditSignature 忽略非当前配方档位与恒等曲线，随 bookGen 和有效参数变化', () => {
+  const p1 = basePhoto({
+    choice: { unit: 'a12-50', id: 'positive' },
+    levels: new Map([
+      ['positive', { b: 2, a: 1 }],
+      ['bw', { contrast: 5 }],
+    ]),
+  });
+  const p2 = basePhoto({
+    choice: { unit: 'a12-50', id: 'positive' },
+    levels: new Map([
+      ['positive', { a: 1, b: 2 }],
+      ['bw', { contrast: 99 }],
+    ]),
+    curve: { master: [[0, 0], [1, 1]] },
+  });
+  assert.equal(visualEditSignature(p1, 1), visualEditSignature(p2, 1));
+  assert.notEqual(visualEditSignature(p1, 1), visualEditSignature(p1, 2));
+
+  const p3 = basePhoto({
+    choice: { unit: 'a12-50', id: 'positive' },
+    levels: new Map([['positive', { a: 2, b: 2 }]]),
+  });
+  assert.notEqual(visualEditSignature(p1, 1), visualEditSignature(p3, 1));
+
+  // 撤销回默认值后签名完全一致
+  assert.equal(
+    visualEditSignature(basePhoto({ knobs: { ...basePhoto().knobs, warm: 0 } }), 3),
+    visualEditSignature(basePhoto(), 3),
+  );
+});
+
+test('BitmapByteLru 按字节上限淘汰最久未用项，跳过 pinned 并正确触发 onEvict', () => {
+  const evicted = [];
+  const lru = new BitmapByteLru(100, (v) => evicted.push(v));
+
+  lru.put('a', 'A1', 40);
+  lru.put('b', 'B1', 40);
+  assert.equal(lru.bytes(), 80);
+
+  // 刷新 a 为最近使用，放 c 时应淘汰 b
+  assert.equal(lru.get('a'), 'A1');
+  lru.put('c', 'C1', 40);
+  assert.deepEqual(evicted, ['B1']);
+  assert.equal(lru.bytes(), 80);
+
+  // 钉住 a，放入 d 后应淘汰 c 而不是 a
+  lru.setPinned('a');
+  lru.put('d', 'D1', 50);
+  assert.deepEqual(evicted, ['B1', 'C1']);
+  assert.equal(lru.peek('a'), 'A1');
+  assert.equal(lru.bytes(), 90);
+
+  // 覆盖同一键释放旧值
+  lru.put('a', 'A2', 45);
+  assert.deepEqual(evicted, ['B1', 'C1', 'A1']);
+  assert.equal(lru.bytes(), 95);
+
+  // 取消钉住且超限时自动裁剪
+  lru.setPinned('big');
+  lru.put('big', 'BIG', 150);
+  assert.equal(lru.peek('big'), 'BIG');
+  lru.setPinned(null);
+  assert.equal(lru.size(), 0);
+  assert.equal(lru.bytes(), 0);
+  assert.ok(evicted.includes('BIG'));
+
+  // delete 与 clear 正常释放
+  lru.put('x', 'X', 20);
+  lru.put('y', 'Y', 20);
+  assert.equal(lru.delete('x'), true);
+  assert.equal(lru.delete('missing'), false);
+  lru.clear();
+  assert.equal(lru.bytes(), 0);
+  assert.ok(evicted.includes('X') && evicted.includes('Y'));
+});
