@@ -59,6 +59,9 @@ export class GridContextMenu {
   private pressId: string | null = null;
   private pressPointerId: number | null = null;
   private pressStart = { x: 0, y: 0 };
+  /** iPad 触屏长按到点时暂存，等本次手势 pointerup 后的下一个宏任务再 showPopover，避免被 light-dismiss 立即关闭。 */
+  private pendingTouchPopover: { id: string; pointerId: number; x: number; y: number } | null = null;
+  private touchOpenTimer = 0;
   private suppressClickId: string | null = null;
   private suppressTimer = 0;
   private blockNextTouchCtxUntil = 0;
@@ -79,6 +82,8 @@ export class GridContextMenu {
     s.addEventListener('contextmenu', this.onContextMenu);
     s.addEventListener('scroll', this.onScroll, { passive: true });
     s.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('pointerup', this.onTouchWindowUp, true);
+    window.addEventListener('pointercancel', this.onTouchWindowCancel, true);
     window.addEventListener('blur', this.onBlur);
   }
 
@@ -97,6 +102,7 @@ export class GridContextMenu {
     if (this.destroyed) return;
     this.destroyed = true;
     this.cancelLongPress();
+    this.clearPendingTouchPopover();
     this.clearSuppress();
     this.defer.destroy();
     const s = this.hooks.scroller;
@@ -107,6 +113,8 @@ export class GridContextMenu {
     s.removeEventListener('contextmenu', this.onContextMenu);
     s.removeEventListener('scroll', this.onScroll);
     s.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('pointerup', this.onTouchWindowUp, true);
+    window.removeEventListener('pointercancel', this.onTouchWindowCancel, true);
     window.removeEventListener('blur', this.onBlur);
     this.menu.close(false);
   }
@@ -160,11 +168,11 @@ export class GridContextMenu {
     else runQuickPaste(this.hooks.host, this.hooks.api, opts);
   }
 
-  /** 网格快捷键 Cmd/Ctrl+Z：当底栏存在刚套用的批次时直接撤销。 */
+  /** 网格快捷键 Cmd/Ctrl+Z：忙碌时吃掉按键防止插入正在执行的批次；否则在底栏为 applied 时直接撤销。 */
   undoShortcut(): boolean {
+    if (pasteState.busy) return true;
     if (pasteState.bar?.kind !== 'applied') return false;
-    pasteState.revert(this.hooks.api);
-    this.hooks.afterChange();
+    if (pasteState.revert(this.hooks.api) !== null) this.hooks.afterChange();
     return true;
   }
 
@@ -197,21 +205,29 @@ export class GridContextMenu {
 
   private readonly onScroll = (): void => {
     this.cancelLongPress();
+    this.clearPendingTouchPopover();
     if (this.menu.isOpen()) this.menu.close(false);
   };
 
   private readonly onBlur = (): void => {
     this.cancelLongPress();
+    this.clearPendingTouchPopover();
   };
 
   private readonly onPointerDown = (ev: PointerEvent): void => {
     if (this.destroyed) return;
     this.lastPointerType = ev.pointerType || null;
+    if (ev.pointerType === 'touch' && !ev.isPrimary) {
+      this.cancelLongPress();
+      this.clearPendingTouchPopover();
+      return;
+    }
     const hit = this.cellIdOf(ev.target);
     if (!hit) return;
     if (ev.pointerType === 'touch') {
-      if (sheetOpen() || !ev.isPrimary) {
+      if (sheetOpen()) {
         this.cancelLongPress();
+        this.clearPendingTouchPopover();
         return;
       }
       this.startLongPress(hit.id, ev.pointerId, ev.clientX, ev.clientY);
@@ -236,22 +252,55 @@ export class GridContextMenu {
 
   private startLongPress(id: string, pointerId: number, x: number, y: number): void {
     this.cancelLongPress();
+    this.clearPendingTouchPopover();
     this.pressId = id;
     this.pressPointerId = pointerId;
     this.pressStart = { x, y };
     this.pressTimer = window.setTimeout(() => {
       const targetId = this.pressId;
+      const pid = this.pressPointerId;
       this.cancelLongPress();
-      if (!targetId || this.destroyed || sheetOpen()) return;
+      if (!targetId || pid === null || this.destroyed || sheetOpen()) return;
       this.armSuppress(targetId);
       this.blockNextTouchCtxUntil = Date.now() + 800;
       const layout = this.hooks.shell.dataset.layout ?? '';
       if (layout.startsWith('ipad')) {
-        this.openPopover(targetId, x, y, true);
+        // popover="auto" 若在手指松开前 showPopover，随后的 pointerup 会触发 light-dismiss 立即关闭；延迟到松手后打开。
+        this.pendingTouchPopover = { id: targetId, pointerId: pid, x, y };
       } else {
         this.openPhoneSheet(targetId);
       }
     }, LONG_PRESS_MS);
+  }
+
+  private readonly onTouchWindowUp = (ev: PointerEvent): void => {
+    const pending = this.pendingTouchPopover;
+    if (!pending || ev.pointerId !== pending.pointerId) return;
+    this.pendingTouchPopover = null;
+    if (this.destroyed) return;
+    // 长按超过 450ms 后才松手时续期防误触与系统菜单抑制，确保松手补发的 click 仍被吞掉。
+    this.armSuppress(pending.id);
+    this.blockNextTouchCtxUntil = Date.now() + 800;
+    if (this.touchOpenTimer) window.clearTimeout(this.touchOpenTimer);
+    this.touchOpenTimer = window.setTimeout(() => {
+      this.touchOpenTimer = 0;
+      if (this.destroyed || sheetOpen()) return;
+      this.openPopover(pending.id, pending.x, pending.y, true);
+    }, 0);
+  };
+
+  private readonly onTouchWindowCancel = (ev: PointerEvent): void => {
+    if (this.pendingTouchPopover && ev.pointerId === this.pendingTouchPopover.pointerId) {
+      this.clearPendingTouchPopover();
+    }
+  };
+
+  private clearPendingTouchPopover(): void {
+    this.pendingTouchPopover = null;
+    if (this.touchOpenTimer) {
+      window.clearTimeout(this.touchOpenTimer);
+      this.touchOpenTimer = 0;
+    }
   }
 
   private cancelLongPress(): void {

@@ -344,8 +344,9 @@ export class PasteState {
     }
   }
 
-  /** 「撤销」：这一批每张还原成套用之前；套用之后又改过的不动，并说明。 */
+  /** 「撤销」：这一批每张还原成套用之前；套用之后又改过的不动，并说明。正在套用下一批时拒绝插入撤销。 */
   revert(api: AppApi): string | null {
+    if (this.busy) return null;
     const bar = this.bar;
     if (bar?.kind !== 'applied') return null;
     const entries = this.undo.take(bar.batchId);

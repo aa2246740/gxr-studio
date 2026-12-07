@@ -331,8 +331,7 @@ export function pasteBar(api: AppApi, onChange: () => void): HTMLElement | null 
     undo.prepend(icon(PASTE_ICON.undo));
     undo.dataset.act = 'undo';
     undo.addEventListener('click', () => {
-      pasteState.revert(api);
-      onChange();
+      if (pasteState.revert(api) !== null) onChange();
     });
     dock.append(ok, text, undo);
     return dock;

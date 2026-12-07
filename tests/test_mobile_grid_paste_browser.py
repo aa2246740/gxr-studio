@@ -69,6 +69,7 @@ def test_mobile_grid_context_menu_and_selective_paste(tmp_path: Path) -> None:
     assert f["p1AfterSelective"]["barState"] == "applied", why
     assert f["p1LumDelta"] > 40, why
 
+    assert f["undoBlockedWhileBusy"] == {"exp": 1.4, "barState": "applied", "revertRet": None}, why
     assert f["p1AfterUndo"] == {"exp": 0, "border": "none"}, why
     assert f["multiPasteLabel"] == "粘贴到选中的 2 张", why
     assert f["multiConfirmOpened"] is False, why
@@ -79,4 +80,5 @@ def test_mobile_grid_context_menu_and_selective_paste(tmp_path: Path) -> None:
     assert f["ipadLayout"].startswith("ipad"), why
     assert f["ipadMouseMenuOpened"] is True, why
     assert f["ipadKeyToast"] == "这张照片还没有调整", why
+    assert f["ipadLongPress"] == {"beforeUp": False, "openAfterUp": True, "screen": "grid"}, why
     assert f["phoneLongPress"] == {"sheetOpen": True, "screen": "grid"}, why

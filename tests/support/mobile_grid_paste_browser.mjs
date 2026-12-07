@@ -156,6 +156,16 @@ try {
   const pastedLum1 = await avgLum(page, 1);
   out.facts.p1LumDelta = pastedLum1 - baseLum1;
 
+  // 正在执行下一批（pasteState.busy === true）时，Cmd/Ctrl+Z 与底栏撤销均不可插入上一批撤销
+  await page.evaluate(() => { window.__gxrPaste.busy = true; });
+  await page.keyboard.press(`${MOD}+z`);
+  out.facts.undoBlockedWhileBusy = await page.evaluate(() => ({
+    exp: window.__gxrEdits()[1].knobs.exposure_ev,
+    barState: document.querySelector('.pastebar')?.dataset.state ?? null,
+    revertRet: window.__gxrPaste.revert({}),
+  }));
+  await page.evaluate(() => { window.__gxrPaste.busy = false; });
+
   // 网格 Cmd/Ctrl+Z 直接撤销
   await page.keyboard.press(`${MOD}+z`);
   await page.waitForFunction(() => window.__gxrEdits?.()[1]?.knobs?.exposure_ev === 0, null, { timeout: 10_000 });
@@ -224,6 +234,35 @@ try {
   await ipadPage.keyboard.press(`${MOD}+c`);
   await ipadPage.waitForSelector('.ftoast', { timeout: 5_000 });
   out.facts.ipadKeyToast = await ipadPage.evaluate(() => document.querySelector('.ftoast')?.textContent?.trim() ?? '');
+
+  // iPad 手指长按：450ms 时尚未提前 showPopover，松手（pointerup）后的宏任务打开且不被 light-dismiss 关掉，并吞掉 click
+  await ipadPage.evaluate(() => {
+    const cell = document.querySelector('.gscroll .cell');
+    const r = cell.getBoundingClientRect();
+    cell.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, cancelable: true, pointerId: 21, pointerType: 'touch', isPrimary: true,
+      clientX: r.left + r.width / 2, clientY: r.top + r.height / 2,
+    }));
+  });
+  await ipadPage.waitForTimeout(520);
+  const ipadOpenBeforeUp = (await ipadPage.locator('[data-grid-menu="1"]').count()) > 0;
+  await ipadPage.evaluate(() => {
+    const cell = document.querySelector('.gscroll .cell');
+    cell.dispatchEvent(new PointerEvent('pointerup', {
+      bubbles: true, cancelable: true, pointerId: 21, pointerType: 'touch', isPrimary: true,
+    }));
+    cell.click();
+  });
+  await ipadPage.waitForSelector('[data-grid-menu="1"]', { timeout: 3_000 });
+  await ipadPage.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  out.facts.ipadLongPress = await ipadPage.evaluate((beforeUp) => {
+    const m = document.querySelector('[data-grid-menu="1"]');
+    return {
+      beforeUp,
+      openAfterUp: Boolean(m && (m.matches(':popover-open') || m.dataset.open === '1')),
+      screen: document.querySelector('.app')?.dataset.screen ?? '',
+    };
+  }, ipadOpenBeforeUp);
   await ipadCtx.close();
 
   // 3. 手机触屏长按 450ms 打开底部动作表且不误入编辑器
