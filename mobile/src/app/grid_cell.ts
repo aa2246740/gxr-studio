@@ -6,7 +6,7 @@ import { button, el, icon } from './dom';
 import { displayThumbOf } from './edited_thumbs';
 import { badgeKind } from './grid_filter';
 import { DIPTYCH_BADGE, DIPTYCH_NOTE, FORMAT_BADGE, cellAriaLabel } from './layout';
-import { isPhotoExported, unread, type AppApi, type Photo } from './model';
+import { isPhotoExported, photoName, unread, type AppApi, type Photo } from './model';
 import { PASTE_ICON } from './paste_ui';
 
 const bitmapIds = new WeakMap<ImageBitmap, number>();
@@ -86,8 +86,8 @@ const FRAME_BADGE_ICON = 'M4 5h16v14H4zM7 8h10v7H7z';
 
 /** 边框/时间戳角标：固定 3:2 铺满格子不画外框（避免裁切），用轻量角标标明已加装饰。 */
 export function paintDecorBadge(cell: HTMLElement, photo: Photo): void {
-  const hasFrame = photo.border.style !== 'none';
-  const hasStamp = photo.stamp.enabled;
+  const hasFrame = Boolean(photo.border && photo.border.style !== 'none');
+  const hasStamp = Boolean(photo.stamp?.enabled);
   const active = hasFrame || hasStamp;
   let mark = cell.querySelector<HTMLElement>('.frm');
   if (active) {
@@ -103,6 +103,17 @@ export function paintDecorBadge(cell: HTMLElement, photo: Photo): void {
   }
 }
 
+/** 左上角「来源」标记：剪贴板有效时标出复制来源照片，多选模式下由 CSS 自动隐藏。 */
+export function paintSourceBadge(cell: HTMLElement, isSource: boolean): void {
+  const mark = cell.querySelector('.src-bdg');
+  if (isSource && !mark) {
+    const badge = el('span', 'bdg src-bdg', '来源');
+    badge.setAttribute('aria-hidden', 'true');
+    badge.title = '已复制此照片的调整';
+    cell.append(badge);
+  } else if (!isSource) mark?.remove();
+}
+
 export function fillCell(
   cell: HTMLButtonElement,
   photo: Photo,
@@ -110,12 +121,15 @@ export function fillCell(
   index: number | undefined,
   bookGen = 0,
   lutToken?: string | null,
+  isSource = false,
+  flashed = false,
 ): void {
   const { bitmap: bmp, edited: usingEditedThumb } = displayThumbOf(photo, bookGen, lutToken);
   cell.classList.toggle('skel', photo.status === 'pending');
   cell.classList.toggle('err', photo.status === 'bad');
   cell.classList.toggle('gone', unread(photo));
   cell.classList.toggle('on', selected);
+  cell.classList.toggle('pasted-flash', flashed);
   cell.dataset.editedThumb = usingEditedThumb ? '1' : '0';
   const raw = cell.querySelector('.raw');
   const bl = cell.querySelector('.bl');
@@ -132,6 +146,7 @@ export function fillCell(
     }
   }
   paintFormatBadge(cell, photo);
+  paintSourceBadge(cell, isSource);
   // 04e：带着编辑（配方/LUT、调整/曲线、拉直、裁剪、边框、时间戳任一组）的照片右下角有铅笔，按现在的编辑状态挂上或拿掉。
   const edited = groupsPresent(photo).length > 0;
   const mark = cell.querySelector('.edt');
@@ -185,6 +200,54 @@ export function cardText(sheet: HTMLElement, ready: number, missing: number): vo
   const second = sheet.querySelector('p.missing');
   if (first) first.textContent = `已经读进来的 ${ready} 张照片不受影响，可以接着换配方、${saveWord()}。`;
   if (second) second.textContent = `还有 ${missing} 张没读完。把卡插回去，再点「重新选照片」，选同样的照片；做过的设置会保留。`;
+}
+
+/** 单张照片读不了提示表（从 grid.ts 移出，保持单文件行数上限）。 */
+export function unreadableSheet(api: AppApi, photo: Photo, close: () => void): HTMLElement {
+  const sheet = el('div', 'ms');
+  sheet.dataset.state = 'unreadable';
+  const row = el('div', 'hd');
+  row.append(el('h2', 'bad', `${photoName(photo)} 读不了`));
+  sheet.append(
+    el('div', 'grab'),
+    row,
+    el('p', 'lead', '文件可能没拷完整，或者已经损坏。别的照片不受影响。'),
+    el('p', 'lead', '可以在相机里看看这张还能不能打开；能打开的话，重新选一次这张。'),
+  );
+  const acts = el('div', 'acts');
+  const drop = button('btn lg', '从这次去掉');
+  drop.addEventListener('click', () => {
+    close();
+    api.remove(photo.id);
+  });
+  const again = button('btn primary lg', '重新选这张');
+  again.addEventListener('click', () => {
+    close();
+    api.addPhotos();
+  });
+  acts.append(drop, again);
+  sheet.append(acts);
+  return sheet;
+}
+
+/** 拔卡提示弹窗（从 grid.ts 移出，保持单文件行数上限）。 */
+export function cardRemovedDialog(api: AppApi, ready: number, missing: number, close: () => void): HTMLElement {
+  const sheet = el('div', 'dlg');
+  sheet.dataset.state = 'card-removed';
+  sheet.append(el('h2', '', '存储卡被拔出了'), el('p', 'ready', ''), el('p', 'missing', ''));
+  cardText(sheet, ready, missing);
+  const acts = el('div', 'acts');
+  acts.classList.add('col');
+  const again = button('btn primary lg', '重新选照片');
+  again.addEventListener('click', () => {
+    close();
+    api.addPhotos();
+  });
+  const keep = button('btn lg ghost', '先用读进来的');
+  keep.addEventListener('click', () => close());
+  acts.append(again, keep);
+  sheet.append(acts);
+  return sheet;
 }
 
 /** 清空确认框：电脑端始终询问，手机/iPad 仅在存在已编辑照片时询问（与 needsClearConfirm 一致）。Esc 和遮罩都是取消。 */

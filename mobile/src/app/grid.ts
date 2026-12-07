@@ -5,15 +5,17 @@ import { FOLDER_PICK_LABEL, folderPickNote, pickFolder } from './file_drop';
 import { NOTHING_COPIED, ONLY_SOURCE } from '../lib/paste_text';
 import { button, el, icon } from './dom';
 import { isComputer } from '../lib/save_mode';
-import { cardText, confirmClear, fillCell, needsClearConfirm, rovingTabs, zeroCellMap } from './grid_cell';
+import { cardRemovedDialog, cardText, confirmClear, fillCell, needsClearConfirm, rovingTabs, unreadableSheet, zeroCellMap } from './grid_cell';
+import { GridContextMenu } from './grid_context_menu';
 import { formatBar, formatView, paintFormatBar, setFormatFilter, type FormatFilter } from './grid_filter';
 import { arrowTarget, gridOrder, rangeBetween, rowBox } from './grid_nav';
 import { modKey, setGridMode, type GridMode } from './keys';
 import { classifyLayout, gridColumns, isIpadLayout, viewportDims } from './layout';
-import { nameOf, openable, photoMs, photoName, unread, type AppApi, type Photo } from './model';
+import { nameOf, openable, photoMs, unread, type AppApi, type Photo } from './model';
 import { labelCopy } from './new_photo';
 import { groupsText, pasteState, rangeOf } from './paste_state';
 import { groupBody, openConfirm, pasteBar, pickBody, PASTE_ICON } from './paste_ui';
+import { clearPastedFlash, isPastedFlashed } from './selective_paste_ui';
 
 const GAPS: GapMinutes[] = [1, 3, 5, 10];
 /** 去编辑器前网格滚到哪儿了；从编辑器回来时（boot.back → show(focus)）接着用。 */
@@ -54,7 +56,17 @@ export class GridView {
   /** Shift 点选一段的起点：选择模式里上一次点的那张。 */
   private anchor: string | null = null;
   private tabStop: string | null = null; // 电脑上 Tab 进网格时落在哪一张（上次有焦点的那张，rovingTabs）
-  private readonly mode: GridMode = { active: () => this.selecting && !!this.scroller?.isConnected, leave: () => this.toggleSelect(false), selectAll: () => this.selectAll() };
+  private ctxMenu: GridContextMenu | null = null;
+  private readonly mode: GridMode = {
+    active: () => this.selecting && !!this.scroller?.isConnected,
+    enter: () => { if (!this.selecting) this.toggleSelect(true); },
+    leave: () => this.toggleSelect(false),
+    selectAll: () => this.selectAll(),
+    copy: () => this.ctxMenu?.copyShortcut(),
+    paste: () => this.ctxMenu?.pasteShortcut(false),
+    pasteSelective: () => this.ctxMenu?.pasteShortcut(true),
+    undo: () => this.ctxMenu?.undoShortcut() ?? false,
+  };
   private readonly host: HTMLElement;
   private readonly api: AppApi;
   private readonly onWindow?: () => void;
@@ -68,6 +80,9 @@ export class GridView {
   destroy(): void {
     if (this.scroller?.isConnected) savedTop = this.scroller.scrollTop;
     setGridMode(null, this.mode);
+    this.ctxMenu?.destroy();
+    this.ctxMenu = null;
+    clearPastedFlash();
     this.ro?.disconnect();
     this.ro = null;
     if (this.onResize) { window.removeEventListener('resize', this.onResize); this.onResize = null; }
@@ -157,15 +172,17 @@ export class GridView {
   showUnreadable(id: string): void {
     const photo = this.api.photo(id);
     if (!photo) return;
-    this.openSheet(this.unreadable(photo));
+    this.openSheet(unreadableSheet(this.api, photo, () => this.closeSheet()));
   }
 
   showCard(ready: number, missing: number): void {
-    this.openSheet(this.card(ready, missing));
+    this.openSheet(cardRemovedDialog(this.api, ready, missing, () => this.closeSheet()));
     this.relayout();
   }
 
   private mount(): void {
+    this.ctxMenu?.destroy();
+    this.ctxMenu = null;
     this.cellNodes.clear();
     this.laidOutMs.clear();
     this.sig = '';
@@ -219,7 +236,38 @@ export class GridView {
     this.fmtBar = formatBar((filter) => this.pickFormat(filter));
     screen.append(nav, this.datLine, this.fmtBar, this.scroller, this.bar);
     this.host.append(screen);
+    this.mountContextMenu();
     this.watchSize();
+  }
+
+  private mountContextMenu(): void {
+    if (!this.scroller) return;
+    const shell = this.host.closest<HTMLElement>('.app') ?? this.host;
+    this.ctxMenu = new GridContextMenu({
+      shell, host: this.host, scroller: this.scroller, api: this.api,
+      isSelecting: () => this.selecting, selectedIds: () => this.selected,
+      visibleOrder: () => [...this.indexById.keys()],
+      focusedId: () => {
+        const hit = document.activeElement instanceof Element ? document.activeElement.closest<HTMLElement>('.cell')?.dataset.id : undefined;
+        return hit ?? (this.tabStop && this.indexById.has(this.tabStop) ? this.tabStop : null);
+      },
+      groupOf: (id) => [...this.groupRows.values()].find((g) => g.ids.includes(id)),
+      openPhoto: (id) => this.api.open(id),
+      enterSelectWith: (id) => this.selectToggleCell(id, true),
+      toggleSpaceSelect: (id) => this.selectToggleCell(id, false),
+      leaveSelect: () => this.toggleSelect(false),
+      applyGroup: (group) => this.applyGroup(group),
+      afterChange: () => this.relayout(), repaintCells: () => this.paint(),
+    });
+  }
+
+  private selectToggleCell(id: string, forceAdd: boolean): void {
+    if (!this.selecting) this.toggleSelect(true);
+    if (!forceAdd && this.selected.has(id)) this.selected.delete(id);
+    else this.selected.add(id);
+    this.anchor = id;
+    this.selectionChanged();
+    this.cellNodes.get(id)?.focus({ preventScroll: true });
   }
 
   private watchSize(): void {
@@ -418,12 +466,17 @@ export class GridView {
 
   private fill(cell: HTMLButtonElement, photo: Photo): void {
     const lb = this.api.lutBook();
-    fillCell(cell, photo, this.selected.has(photo.id), this.indexById.get(photo.id), this.api.book().generationId(), photo.lut && lb.get(photo.lut) ? lb.renderToken(photo.lut) : null);
+    const tok = photo.lut && lb.get(photo.lut) ? lb.renderToken(photo.lut) : null;
+    fillCell(
+      cell, photo, this.selected.has(photo.id), this.indexById.get(photo.id),
+      this.api.book().generationId(), tok, pasteState.clip?.from.id === photo.id, isPastedFlashed(photo.id),
+    );
     labelCopy(cell, photo); // 同名另外留下的那张标「(2)」
   }
 
   /** 选择模式里：Shift 点选上次点的那张到这张，Cmd/Ctrl 点一张勾上或取消。不在选择模式时 Cmd/Ctrl 点一张就进选择模式并勾上它。 */
   private onCell(id: string, ev?: MouseEvent): void {
+    if (this.ctxMenu?.consumeSuppressedClick(id)) return;
     const photo = this.api.photo(id);
     if (!photo) return;
     if (!this.selecting && ev && modKey(ev)) this.toggleSelect(true);
@@ -671,56 +724,6 @@ export class GridView {
     this.sheet = null;
   }
 
-  private unreadable(photo: Photo): HTMLElement {
-    const sheet = el('div', 'ms');
-    sheet.dataset.state = 'unreadable';
-    const row = el('div', 'hd');
-    row.append(el('h2', 'bad', `${photoName(photo)} 读不了`));
-    sheet.append(
-      el('div', 'grab'),
-      row,
-      el('p', 'lead', '文件可能没拷完整，或者已经损坏。别的照片不受影响。'),
-      el('p', 'lead', '可以在相机里看看这张还能不能打开；能打开的话，重新选一次这张。'),
-    );
-    const acts = el('div', 'acts');
-    const drop = button('btn lg', '从这次去掉');
-    drop.addEventListener('click', () => {
-      this.closeSheet();
-      this.api.remove(photo.id);
-    });
-    const again = button('btn primary lg', '重新选这张');
-    again.addEventListener('click', () => {
-      this.closeSheet();
-      this.api.addPhotos();
-    });
-    acts.append(drop, again);
-    sheet.append(acts);
-    return sheet;
-  }
-
-  private card(ready: number, missing: number): HTMLElement {
-    const sheet = el('div', 'dlg');
-    sheet.dataset.state = 'card-removed';
-    sheet.append(
-      el('h2', '', '存储卡被拔出了'),
-      el('p', 'ready', ''),
-      el('p', 'missing', ''),
-    );
-    cardText(sheet, ready, missing);
-    const acts = el('div', 'acts');
-    acts.classList.add('col');
-    const again = button('btn primary lg', '重新选照片');
-    again.addEventListener('click', () => {
-      this.closeSheet();
-      this.api.addPhotos();
-    });
-    const keep = button('btn lg ghost', '先用读进来的');
-    keep.addEventListener('click', () => this.closeSheet());
-    acts.append(again, keep);
-    sheet.append(acts);
-    return sheet;
-  }
-
   /** 拔卡提示还开着就改上面的数字；已经关掉的不重新打开。 */
   updateCard(ready: number, missing: number): void {
     if (this.sheet?.dataset.state === 'card-removed' && this.sheet.isConnected) cardText(this.sheet, ready, missing);
@@ -753,16 +756,10 @@ export class GridView {
     const sortCard = el('div', 'card');
     sortCard.append(el('b', '', '排序'));
     const sortSeg = el('div', 'seg');
-    for (const [value, label] of [
-      ['oldest', '从早到晚'],
-      ['newest', '从晚到早'],
-    ] as const) {
+    for (const [value, label] of [['oldest', '从早到晚'], ['newest', '从晚到早']] as const) {
       const item = button(value === this.api.order() ? 'on' : '', label);
       item.dataset.order = value;
-      item.addEventListener('click', () => {
-        this.api.setOrder(value);
-        this.closeSheet();
-      });
+      item.addEventListener('click', () => { this.api.setOrder(value); this.closeSheet(); });
       sortSeg.append(item);
     }
     sortCard.append(sortSeg);
@@ -778,10 +775,7 @@ export class GridView {
       const text = el('div');
       text.append(el('b', '', title), el('small', '', detail), ...(extra ? [el('span', 'lrow-sub', extra)] : []));
       line.append(text);
-      line.addEventListener('click', () => {
-        this.closeSheet();
-        run();
-      });
+      line.addEventListener('click', () => { this.closeSheet(); run(); });
       sheet.append(line);
     }
     const wipe = button('lrow', '');

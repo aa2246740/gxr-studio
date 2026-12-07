@@ -4,4 +4,5 @@
 
 export { EditorView } from './editor';
 export { cancelGridThumbPass, scheduleGridThumbPass } from './edited_thumb_render';
+export { openPhotoInfoSheet } from './editor_nav';
 export { ExportFlow, syncExportDock } from './export_ui';
