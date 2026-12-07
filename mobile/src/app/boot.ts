@@ -15,6 +15,7 @@ import { bakeIn, calibCheck, importCalib, loadDefaultCalib, readDat, resolveReci
 import { camFilesIo, deletePack, loadWatermark } from '../lib/idb';
 import { installVisibilityTrim, initReloadNote, markExplicitClear, ScreenHistory, syncSessionState } from './app_lifecycle';
 import { Book } from './book';
+import { clearSessionDrafts, flushDraftSave, registerDraftProvider, scheduleDraftSave } from './draft_bar';
 import { clearEditedThumbs, onEditedThumbChange, pruneEditedThumbs } from './edited_thumbs';
 import { lookCache } from './looks';
 import { afterFirstPaint, bindPickers, Chunk, clearChunkError, createBootDom, scheduleIdle, showChunkError } from './boot_lazy';
@@ -130,7 +131,7 @@ class App implements AppApi {
     const onGrid = () => this.screen === 'grid';
     watchThumbUpsize(this.queue, { photo: (id) => this.byId.get(id), session: () => this.generation, onGrid, current: (photo, version, file) => this.current(photo.id, version, photo, file), repaint: (id) => this.grid?.update(id) });
     this.historyNav = new ScreenHistory({ screen: () => this.screen, hasPhotos: () => this.byId.size > 0, backToGrid: () => this.back(), onGridGuardPop: () => showToast(this.shell, '再返回一次将离开页面') });
-    installVisibilityTrim(() => { this.warm = null; this.exporter?.trimIdle(); });
+    registerDraftProvider(() => this.byId.values()); installVisibilityTrim(() => { flushDraftSave(); this.warm = null; this.exporter?.trimIdle(); });
   }
 
   /** DNG 开头 256 KiB（拍摄配方标签、预烘焙要的镜头名）：交给读整份 DNG 的那个 Worker。 */
@@ -160,6 +161,7 @@ class App implements AppApi {
       pruneEditedThumbs((pid) => { const lut = this.byId.get(pid)?.lut; return Boolean(lut && changed.has(lut)); }, true);
     });
     onEditedThumbChange((id, reason) => {
+      scheduleDraftSave();
       if (this.screen === 'grid') { this.grid?.update(id); if (reason === 'clear') this.scheduleGridThumbs(); }
       else this.editor?.syncThumb(id);
     });
@@ -460,7 +462,7 @@ class App implements AppApi {
     this.lutGpuQueue.clear();
     this.prebake.cancel();
     this.closeEditor();
-    for (const photo of this.byId.values()) releaseBitmaps(photo);
+    clearSessionDrafts(this.byId.values()); for (const photo of this.byId.values()) releaseBitmaps(photo);
     clearEditedThumbs(); this.byId.clear();
     this.recipeBook.clearSessionCamFiles();
     this.ignoredCount = 0;
@@ -611,9 +613,7 @@ class App implements AppApi {
   }
 
   private closeEditor(): void {
-    this.editor?.destroy();
-    this.editor = null;
-    this.shell.dataset.drag = '0';
+    flushDraftSave(); this.editor?.destroy(); this.editor = null; this.shell.dataset.drag = '0';
   }
 
   /** 网格、编辑器的「第几张」和左右滑都用这一份顺序：同一时间按 id 排，倒序时整份反过来。 */

@@ -141,3 +141,9 @@
   opacity: 0.42;
   cursor: default;
 }
+
+/* 网格底部非阻塞草稿恢复条（与 .pastebar 对齐，突出「恢复」主按钮）。 */
+.draftbar .fbtn.fill {
+  min-height: 44px;
+  padding: 0 16px;
+}

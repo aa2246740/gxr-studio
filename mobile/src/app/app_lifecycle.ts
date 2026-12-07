@@ -120,9 +120,16 @@ export class ScreenHistory {
 }
 
 export function installVisibilityTrim(onHidden: () => void): () => void {
-  const listener = (): void => {
+  const onVis = (): void => {
     if (document.visibilityState === 'hidden') onHidden();
   };
-  document.addEventListener('visibilitychange', listener);
-  return () => document.removeEventListener('visibilitychange', listener);
+  const onPageHide = (): void => {
+    onHidden();
+  };
+  document.addEventListener('visibilitychange', onVis);
+  window.addEventListener('pagehide', onPageHide);
+  return () => {
+    document.removeEventListener('visibilitychange', onVis);
+    window.removeEventListener('pagehide', onPageHide);
+  };
 }

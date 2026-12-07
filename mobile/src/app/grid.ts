@@ -4,6 +4,7 @@ import { calibDetail, camFilesRowState } from './calib_ui';
 import { FOLDER_PICK_LABEL, folderPickNote, pickFolder } from './file_drop';
 import { NOTHING_COPIED, ONLY_SOURCE } from '../lib/paste_text';
 import { button, el, icon } from './dom';
+import { draftRestoreBar, restorableDraftCount } from './draft_bar';
 import { isComputer } from '../lib/save_mode';
 import { cardRemovedDialog, cardText, confirmClear, fillCell, needsClearConfirm, rovingTabs, unreadableSheet, zeroCellMap } from './grid_cell';
 import { GridContextMenu } from './grid_context_menu';
@@ -167,6 +168,10 @@ export class GridView {
     this.subtitle(photos, this.groupCountTotal);
     const cell = this.cellNodes.get(id);
     if (cell) this.fill(cell, photo);
+    if (!this.selecting && (!this.pasteBarEl || this.pasteBarEl.dataset.state === 'draft-restore')) {
+      const cur = this.pasteBarEl?.dataset.state === 'draft-restore' ? Number(this.pasteBarEl.dataset.count || 0) : 0;
+      if (restorableDraftCount(this.api.photos()) !== cur) this.paintPasteBar();
+    }
   }
 
   showUnreadable(id: string): void {
@@ -350,12 +355,13 @@ export class GridView {
     this.paintPasteBar();
   }
 
-  /** 已复制、套用结果和撤销占贴底的那一格；选择模式时让给选择栏。 */
+  /** 已复制、套用结果和撤销占贴底的那一格；无剪贴板栏时若有上次未清空草稿则显示一键恢复条；选择模式时让给选择栏。 */
   private paintPasteBar(): void {
     const screen = this.scroller?.parentElement;
     if (!screen) return;
     this.pasteBarEl?.remove();
-    this.pasteBarEl = this.selecting ? null : pasteBar(this.api, () => this.relayout());
+    const shell = this.host.closest<HTMLElement>('.app') ?? this.host;
+    this.pasteBarEl = this.selecting ? null : (pasteBar(this.api, () => this.relayout()) ?? draftRestoreBar(shell, () => this.api.photos(), () => this.relayout()));
     if (this.pasteBarEl) screen.append(this.pasteBarEl);
   }
 
