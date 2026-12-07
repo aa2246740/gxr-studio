@@ -32,11 +32,20 @@ import {
   type StampSpec,
 } from '../lib/frame_spec';
 import {
+  loadFramePref,
+  loadStampPref,
+  resolveInheritedFramePref,
+  resolveInheritedStampPref,
+  saveFramePrefPatch,
+  saveStampPrefPatch,
+} from '../lib/decor_pref';
+import {
   clearDeletedFrameLogoPref,
   effectiveCardLogoFields,
   loadFrameLogoPref,
   resolveInheritedFrameLogo,
 } from '../lib/frame_logo_pref';
+import { scheduleDraftSave } from './draft_bar';
 import { ensureFontsLoaded, fontReady } from './font_loader';
 import { logoStore, MISSING_LOGO_TOAST } from './logo_store';
 import { photoMs, type Photo } from './model';
@@ -382,7 +391,9 @@ export function commitFrame(
   const next = normalizeFrame({ ...photo.border, ...patch });
   if (sameFrameSpec(next, photo.border)) return false;
   photo.border = next;
+  saveFramePrefPatch(next.style, patch);
   photo.rev += 1;
+  scheduleDraftSave();
   onChanged?.();
   return true;
 }
@@ -392,16 +403,21 @@ export function commitSelectStyle(
   style: FrameStyle,
   onChanged?: () => void,
 ): boolean {
+  const framePatch = resolveInheritedFramePref(photo.border, style, loadFramePref());
   const inherited = resolveInheritedFrameLogo(photo.border, style, loadFrameLogoPref(), logoLookup);
   if (inherited.missingCustomId && logoStore.loadedOk()) clearDeletedFrameLogoPref(inherited.missingCustomId);
   const selected = selectFrame(photo.border, style);
-  const next = inherited.patch ? normalizeFrame({ ...selected, ...inherited.patch }) : selected;
+  const next =
+    framePatch || inherited.patch
+      ? normalizeFrame({ ...selected, ...(framePatch ?? {}), ...(inherited.patch ?? {}) })
+      : selected;
   if (sameFrameSpec(next, photo.border)) return false;
   photo.border = next;
   if (inherited.pendingCustomId) {
     recordPendingInheritedLogo(photo, inherited.pendingCustomId);
   }
   photo.rev += 1;
+  scheduleDraftSave();
   onChanged?.();
   return true;
 }
@@ -411,10 +427,13 @@ export function commitStamp(
   patch: Partial<StampSpec>,
   onChanged?: () => void,
 ): boolean {
-  const next = normalizeStamp({ ...photo.stamp, ...patch });
+  const stampPatch = resolveInheritedStampPref(photo.stamp, patch, loadStampPref(), photo.border.style);
+  const next = normalizeStamp({ ...photo.stamp, ...(stampPatch ?? {}), ...patch });
   if (sameStampSpec(next, photo.stamp)) return false;
   photo.stamp = next;
+  saveStampPrefPatch(patch);
   photo.rev += 1;
+  scheduleDraftSave();
   onChanged?.();
   return true;
 }
@@ -430,8 +449,9 @@ export function cardSpecFor(style: FrameStyle, current: FrameSpec): FrameSpec | 
   const base = { ...DEFAULT_FRAME, ...current };
   if (style === current.style) return base;
   const next = selectFrame(base, style);
+  const framePatch = resolveInheritedFramePref(base, style, loadFramePref());
   const { patch } = resolveInheritedFrameLogo(base, style, loadFrameLogoPref(), logoLookup);
-  return patch ? normalizeFrame({ ...next, ...patch }) : next;
+  return framePatch || patch ? normalizeFrame({ ...next, ...(framePatch ?? {}), ...(patch ?? {}) }) : next;
 }
 
 export function decoFontsReady(frame: FrameSpec | null, stamp: StampSpec | null): boolean {
