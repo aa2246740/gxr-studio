@@ -56,10 +56,25 @@ export function storeEditedThumb(photoId: string, version: number, sig: string, 
   emit(photoId, 'store');
 }
 
-export function hasMatchingEditedThumb(photo: Photo, bookGen: number, lutAlive = true): boolean {
+export interface LutTokenLookup {
+  get(cubeId: string): unknown;
+  renderToken(cubeId: string): string;
+}
+
+/** 返回照片当前有效 LUT 的完整渲染令牌（覆盖全部输入/输出色彩规格）；无 LUT 或已删除返回 null。 */
+export function activeLutToken(
+  photo: { lut: string | null } | null | undefined,
+  lutBook: LutTokenLookup | null | undefined,
+): string | null {
+  if (!photo?.lut) return null;
+  if (!lutBook) return photo.lut;
+  return lutBook.get(photo.lut) ? lutBook.renderToken(photo.lut) : null;
+}
+
+export function hasMatchingEditedThumb(photo: Photo, bookGen: number, lutToken?: string | null): boolean {
   const entry = cache.peek(photo.id);
   if (!entry || entry.version !== photo.version || entry.bitmap.width <= 0) return false;
-  return entry.sig === visualEditSignature(photo, bookGen, lutAlive);
+  return entry.sig === visualEditSignature(photo, bookGen, lutToken);
 }
 
 export function forgetEditedThumb(photoId: string, notify = false): void {
@@ -72,7 +87,7 @@ export function clearEditedThumbs(notify = false): void {
   for (const id of ids) emit(id, 'clear');
 }
 
-/** 仅淘汰并通知受影响的成片小图（例如某个 LUT 被删除或更改了输入色彩空间，导入/改名 LUT 不受影响）。 */
+/** 仅淘汰并通知受影响的成片小图（例如某个 LUT 被删除、重导或更改色彩空间规格；无关导入与改名不受影响）。 */
 export function pruneEditedThumbs(shouldDrop: (photoId: string) => boolean, notify = true): void {
   const dropped: string[] = [];
   for (const id of cache.keys()) {
@@ -85,9 +100,9 @@ export function pruneEditedThumbs(shouldDrop: (photoId: string) => boolean, noti
 export function displayThumbOf(
   photo: Photo,
   bookGen: number,
-  lutAlive = true,
+  lutToken?: string | null,
 ): { bitmap: ImageBitmap | null; edited: boolean } {
-  const visual = hasVisualEdits(photo, lutAlive);
+  const visual = hasVisualEdits(photo, lutToken);
   const rawFallback = !photo.bitmap && photo.dng !== null;
   if (visual || rawFallback) {
     const entry = cache.get(photo.id);
@@ -95,7 +110,7 @@ export function displayThumbOf(
       entry &&
       entry.version === photo.version &&
       entry.bitmap.width > 0 &&
-      entry.sig === visualEditSignature(photo, bookGen, lutAlive)
+      entry.sig === visualEditSignature(photo, bookGen, lutToken)
     ) {
       return { bitmap: entry.bitmap, edited: visual };
     }
@@ -103,6 +118,6 @@ export function displayThumbOf(
   return { bitmap: photo.bitmap, edited: false };
 }
 
-export function displayBitmapOf(photo: Photo, bookGen: number, lutAlive = true): ImageBitmap | null {
-  return displayThumbOf(photo, bookGen, lutAlive).bitmap;
+export function displayBitmapOf(photo: Photo, bookGen: number, lutToken?: string | null): ImageBitmap | null {
+  return displayThumbOf(photo, bookGen, lutToken).bitmap;
 }

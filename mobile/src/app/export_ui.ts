@@ -700,7 +700,7 @@ export class ExportFlow {
 
   private thumbs(batch: ExportBatch): HTMLElement {
     const lb = this.app.lutBook?.();
-    return buildExportThumbs(batch, (id) => this.app.photo(id), this.app.book().generationId(), (id) => !lb || Boolean(lb.get(id)));
+    return buildExportThumbs(batch, (id) => this.app.photo(id), this.app.book().generationId(), (id) => (!lb ? id : lb.get(id) ? lb.renderToken(id) : null));
   }
 
   private chunkEntries(entries: readonly ReadyEntry[]): ReadyEntry[] {

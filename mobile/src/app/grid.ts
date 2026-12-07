@@ -417,8 +417,8 @@ export class GridView {
   }
 
   private fill(cell: HTMLButtonElement, photo: Photo): void {
-    const lutAlive = photo.lut === null || Boolean(this.api.lutBook().get(photo.lut));
-    fillCell(cell, photo, this.selected.has(photo.id), this.indexById.get(photo.id), this.api.book().generationId(), lutAlive);
+    const lb = this.api.lutBook();
+    fillCell(cell, photo, this.selected.has(photo.id), this.indexById.get(photo.id), this.api.book().generationId(), photo.lut && lb.get(photo.lut) ? lb.renderToken(photo.lut) : null);
     labelCopy(cell, photo); // 同名另外留下的那张标「(2)」
   }
 

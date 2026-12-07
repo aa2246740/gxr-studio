@@ -8,6 +8,7 @@ import {
   hasVisualEdits,
   visualEditSignature,
 } from '../../mobile/src/lib/edited_thumb_key.ts';
+import { lutRenderToken } from '../../mobile/src/lib/lut.ts';
 
 function basePhoto(overrides = {}) {
   return {
@@ -81,12 +82,47 @@ test('visualEditSignature 忽略非当前配方档位与恒等曲线，随 bookG
     visualEditSignature(basePhoto(), 3),
   );
 
-  // 已删除 LUT（lutAlive=false）按无 LUT 归一，避免继续命中旧缓存
-  const withLut = basePhoto({ lut: 'cube_deleted' });
-  assert.equal(hasVisualEdits(withLut, true), true);
-  assert.equal(hasVisualEdits(withLut, false), false);
-  assert.equal(visualEditSignature(withLut, 1, false), visualEditSignature(basePhoto(), 1, true));
-  assert.notEqual(visualEditSignature(withLut, 1, true), visualEditSignature(withLut, 1, false));
+  // 已删除 LUT（lutToken=null）按无 LUT 归一；任意色彩规格变更（tokA -> tokB）使签名失效
+  const withLut = basePhoto({ lut: 'cube_same' });
+  assert.equal(hasVisualEdits(withLut, 'tok_in_slog3_out_srgb'), true);
+  assert.equal(hasVisualEdits(withLut, null), false);
+  assert.equal(visualEditSignature(withLut, 1, null), visualEditSignature(basePhoto(), 1, null));
+  assert.notEqual(
+    visualEditSignature(withLut, 1, 'tok_in_slog3_out_srgb'),
+    visualEditSignature(withLut, 1, null),
+  );
+  assert.notEqual(
+    visualEditSignature(withLut, 1, 'tok_in_slog3_out_srgb'),
+    visualEditSignature(withLut, 1, 'tok_in_slog3_out_p3_limited'),
+  );
+  // 真实 lutRenderToken：改名令牌不变，改输出色彩空间/色域/输入输出范围均变化
+  const baseRec = {
+    cube_id: 'cube_same',
+    input_space: 'slog3',
+    output_space: 'srgb',
+    input_gamut: null,
+    output_gamut: null,
+    input_range: 'full',
+    output_range: 'full',
+  };
+  const tBase = lutRenderToken(baseRec);
+  assert.equal(
+    visualEditSignature(withLut, 1, tBase),
+    visualEditSignature(withLut, 1, lutRenderToken({ ...baseRec, name: '新名字' })),
+  );
+  for (const patch of [
+    { input_space: 'srgb' },
+    { output_space: 'display_p3' },
+    { input_gamut: 's_gamut3_cine' },
+    { output_gamut: 'rec2020' },
+    { input_range: 'video' },
+    { output_range: 'video' },
+  ]) {
+    assert.notEqual(
+      visualEditSignature(withLut, 1, tBase),
+      visualEditSignature(withLut, 1, lutRenderToken({ ...baseRec, ...patch })),
+    );
+  }
 });
 
 test('BitmapByteLru 按字节上限淘汰最久未用项，跳过 pinned 并回传准确 reason', () => {

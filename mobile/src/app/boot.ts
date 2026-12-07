@@ -148,13 +148,14 @@ class App implements AppApi {
       }
       if (this.screen === 'grid') this.grid?.refresh();
     });
-    let lutSpaces = new Map<string, string | null>();
+    let lutTokens = new Map<string, string>();
     this.lutBookStore.onChange(() => {
-      const next = new Map<string, string | null>();
-      for (const rec of this.lutBookStore.list()) next.set(rec.cube_id, rec.input_space ?? null);
+      const next = new Map<string, string>();
+      for (const rec of this.lutBookStore.list()) next.set(rec.cube_id, this.lutBookStore.renderToken(rec.cube_id));
       const changed = new Set<string>();
-      for (const [id, sp] of lutSpaces) if (!next.has(id) || next.get(id) !== sp) changed.add(id);
-      lutSpaces = next;
+      for (const [id, tok] of next) if (lutTokens.get(id) !== tok) changed.add(id);
+      for (const id of lutTokens.keys()) if (!next.has(id)) changed.add(id);
+      lutTokens = next;
       if (!changed.size) return;
       pruneEditedThumbs((pid) => { const lut = this.byId.get(pid)?.lut; return Boolean(lut && changed.has(lut)); }, true);
     });

@@ -59,9 +59,14 @@ function isCropModified(crop: VisualThumbPhoto['crop']): boolean {
   return crop.preset !== 'original' || w < 0.999 || h < 0.999 || x > 0.001 || y > 0.001 || Math.abs(crop.angle_deg || 0) > 1e-4;
 }
 
-/** 是否存在会影响 3:2 缩略图画面的调色或几何编辑（刻意忽略边框、标志与时间戳；已删除 LUT 不计入）。 */
-export function hasVisualEdits(photo: VisualThumbPhoto, lutAlive = true): boolean {
-  const activeLut = photo.lut && lutAlive ? photo.lut : null;
+function resolveActiveLut(photo: VisualThumbPhoto, lutToken?: string | null): string | null {
+  if (!photo.lut) return null;
+  return lutToken === undefined ? photo.lut : (lutToken || null);
+}
+
+/** 是否存在会影响 3:2 缩略图画面的调色或几何编辑（刻意忽略边框、标志与时间戳；已删除 LUT 传 null 不计入）。 */
+export function hasVisualEdits(photo: VisualThumbPhoto, lutToken?: string | null): boolean {
+  const activeLut = resolveActiveLut(photo, lutToken);
   if (photo.choice !== null || Boolean(photo.recipeOff) || activeLut !== null) return true;
   for (const k of KNOB_KEYS) {
     if (Math.abs(Number(photo.knobs[k]) || 0) > 1e-6) return true;
@@ -74,9 +79,10 @@ export function hasVisualEdits(photo: VisualThumbPhoto, lutAlive = true): boolea
 /**
  * 仅覆盖视觉像素的失效键：不含 photo.rev、border、stamp、memory、exportedRev，
  * 避免改边框/时间戳或导出打勾时重复 GPU 读回，且撤销回原值时自动命中。
- * lutAlive 为 false 时按无 LUT 归一，防止删除 LUT 后继续命中旧成片小图。
+ * 传入 lutBook.renderToken（含输入/输出色彩空间、色域与范围）使任意色彩规格变更即时失效；
+ * 已删除 LUT 传 null 按无 LUT 归一，防止继续命中旧成片小图。
  */
-export function visualEditSignature(photo: VisualThumbPhoto, bookGen: number, lutAlive = true): string {
+export function visualEditSignature(photo: VisualThumbPhoto, bookGen: number, lutToken?: string | null): string {
   const levels = photo.choice ? photo.levels.get(photo.choice.id) : undefined;
   const sortedLevels = levels
     ? Object.keys(levels)
@@ -94,7 +100,7 @@ export function visualEditSignature(photo: VisualThumbPhoto, bookGen: number, lu
         Number(photo.crop.angle_deg) || 0,
       ]
     : null;
-  const activeLut = photo.lut && lutAlive ? photo.lut : null;
+  const activeLut = resolveActiveLut(photo, lutToken);
   return JSON.stringify([
     bookGen,
     photo.choice ? [photo.choice.unit, photo.choice.id] : null,

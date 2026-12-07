@@ -109,9 +109,9 @@ export function fillCell(
   selected: boolean,
   index: number | undefined,
   bookGen = 0,
-  lutAlive = true,
+  lutToken?: string | null,
 ): void {
-  const { bitmap: bmp, edited: usingEditedThumb } = displayThumbOf(photo, bookGen, lutAlive);
+  const { bitmap: bmp, edited: usingEditedThumb } = displayThumbOf(photo, bookGen, lutToken);
   cell.classList.toggle('skel', photo.status === 'pending');
   cell.classList.toggle('err', photo.status === 'bad');
   cell.classList.toggle('gone', unread(photo));

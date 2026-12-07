@@ -11,6 +11,7 @@ import { toAdjust } from './adjust_view';
 import { DEFAULT_GEOMETRY } from './crop_stage';
 import { previewCurve } from './curves_view';
 import {
+  activeLutToken,
   forgetEditedThumb,
   hasMatchingEditedThumb,
   pinEditedThumb,
@@ -23,11 +24,21 @@ import type { AppApi, Photo } from './model';
 const THUMB_MAX_EDGE = 360;
 const CAPTURE_DEBOUNCE_MS = 260;
 
-/** 正在异步 GPU 读回中的照片 ID，避免网格后台补图撞上编辑器的 flush 读回。 */
-const activeCaptures = new Set<string>();
+/** 正在异步 GPU 读回中的照片计数，避免网格后台补图撞上编辑器的 flush 读回，也防止新旧读回重叠时提前释放。 */
+const activeCaptures = new Map<string, number>();
 
-function isLutAlive(api: AppApi, photo: Photo): boolean {
-  return photo.lut === null || Boolean(api.lutBook().get(photo.lut));
+function incCapture(id: string): void {
+  activeCaptures.set(id, (activeCaptures.get(id) ?? 0) + 1);
+}
+
+function decCapture(id: string): void {
+  const n = (activeCaptures.get(id) ?? 0) - 1;
+  if (n > 0) activeCaptures.set(id, n);
+  else activeCaptures.delete(id);
+}
+
+function currentSig(api: AppApi, photo: Photo): string {
+  return visualEditSignature(photo, api.book().generationId(), activeLutToken(photo, api.lutBook()));
 }
 
 async function resolveGeometry(
@@ -74,15 +85,15 @@ export class EditorThumbCapturer {
     if (this.host.dragging() || this.host.holding()) return;
     const api = this.host.api();
     const bookGen = api.book().generationId();
-    const lutAlive = isLutAlive(api, photo);
+    const lutToken = activeLutToken(photo, api.lutBook());
     const rawFallback = !photo.bitmap && photo.dng !== null;
-    if (!hasVisualEdits(photo, lutAlive) && !rawFallback) {
+    if (!hasVisualEdits(photo, lutToken) && !rawFallback) {
       this.cancelTimer();
       this.dirty = false;
       forgetEditedThumb(photo.id, true);
       return;
     }
-    if (hasMatchingEditedThumb(photo, bookGen, lutAlive)) {
+    if (hasMatchingEditedThumb(photo, bookGen, lutToken)) {
       this.dirty = false;
       return;
     }
@@ -128,9 +139,9 @@ export class EditorThumbCapturer {
     const session = api.session();
     const version = photo.version;
     const bookGen = api.book().generationId();
-    const lutAlive = isLutAlive(api, photo);
+    const expectedLutToken = activeLutToken(photo, api.lutBook());
     const rawFallback = !photo.bitmap && photo.dng !== null;
-    if (!hasVisualEdits(photo, lutAlive) && !rawFallback) {
+    if (!hasVisualEdits(photo, expectedLutToken) && !rawFallback) {
       this.dirty = false;
       forgetEditedThumb(photo.id, true);
       return;
@@ -140,14 +151,14 @@ export class EditorThumbCapturer {
     const expectBaked = mode === 'raw' && !photo.recipeOff && Boolean(api.book().dat);
     if (expectBaked && recipeKey === NEUTRAL_BAKE_KEY) return;
 
-    const lutToken = lutAlive ? this.host.lutToken() : null;
-    if (photo.lut !== null && lutAlive && (!lutToken || !engine.hasLut(lutToken))) return;
+    const stagedLutToken = expectedLutToken !== null ? this.host.lutToken() : null;
+    if (expectedLutToken !== null && (stagedLutToken !== expectedLutToken || !engine.hasLut(stagedLutToken))) return;
 
     const source = mode === 'raw' ? `raw:${photo.id}` : `jpg:${photo.id}`;
     if (!engine.hasSource(source)) return;
 
-    const sig = visualEditSignature(photo, bookGen, lutAlive);
-    if (hasMatchingEditedThumb(photo, bookGen, lutAlive)) {
+    const sig = visualEditSignature(photo, bookGen, expectedLutToken);
+    if (hasMatchingEditedThumb(photo, bookGen, expectedLutToken)) {
       this.dirty = false;
       return;
     }
@@ -158,7 +169,7 @@ export class EditorThumbCapturer {
     const layer = engine.layerSize() ?? (photo.frame ? { w: photo.frame.width, h: photo.frame.height } : null);
     const look = {
       recipe: recipeKey,
-      lut: lutToken,
+      lut: stagedLutToken,
       lutStrength: 1,
       curve: previewCurve(photo.curve, false),
       adjust: toAdjust(photo.knobs),
@@ -168,7 +179,7 @@ export class EditorThumbCapturer {
       void whenExportIdle().then(() => {
         if (mySeq !== this.seq || !this.dirty) return;
         if (api.session() !== session || api.photo(photo.id) !== photo || photo.version !== version) return;
-        if (visualEditSignature(photo, api.book().generationId(), isLutAlive(api, photo)) !== sig) return;
+        if (currentSig(api, photo) !== sig) return;
         void this.runReadback(api, engine, photo, session, version, sig, source, layer, look, mySeq, flightKey);
       });
       return;
@@ -201,22 +212,22 @@ export class EditorThumbCapturer {
       void whenExportIdle().then(() => {
         if (mySeq !== this.seq || !this.dirty) return;
         if (api.session() !== session || api.photo(photo.id) !== photo || photo.version !== version) return;
-        if (visualEditSignature(photo, api.book().generationId(), isLutAlive(api, photo)) !== sig) return;
+        if (currentSig(api, photo) !== sig) return;
         void this.runReadback(api, engine, photo, session, version, sig, source, layer, look, mySeq, flightKey);
       });
       return;
     }
     this.inFlightSig = flightKey;
-    activeCaptures.add(photo.id);
+    incCapture(photo.id);
     try {
       const geometry = await resolveGeometry(photo, layer);
       if (api.session() !== session || api.photo(photo.id) !== photo || photo.version !== version) return;
-      if (visualEditSignature(photo, api.book().generationId(), isLutAlive(api, photo)) !== sig) return;
+      if (currentSig(api, photo) !== sig) return;
       if (exportPaused()) {
         void whenExportIdle().then(() => {
           if (mySeq !== this.seq || !this.dirty) return;
           if (api.session() !== session || api.photo(photo.id) !== photo || photo.version !== version) return;
-          if (visualEditSignature(photo, api.book().generationId(), isLutAlive(api, photo)) !== sig) return;
+          if (currentSig(api, photo) !== sig) return;
           void this.runReadback(api, engine, photo, session, version, sig, source, layer, look, mySeq, flightKey);
         });
         return;
@@ -224,13 +235,13 @@ export class EditorThumbCapturer {
       const out = await engine.thumb({ source, look, geometry, aspect: null, maxEdge: THUMB_MAX_EDGE });
       if (!out) return;
       if (api.session() !== session || api.photo(photo.id) !== photo || photo.version !== version) return;
-      if (visualEditSignature(photo, api.book().generationId(), isLutAlive(api, photo)) !== sig) return;
+      if (currentSig(api, photo) !== sig) return;
       const bitmap = await createImageBitmap(new ImageData(new Uint8ClampedArray(out.data), out.w, out.h));
       if (
         api.session() !== session ||
         api.photo(photo.id) !== photo ||
         photo.version !== version ||
-        visualEditSignature(photo, api.book().generationId(), isLutAlive(api, photo)) !== sig
+        currentSig(api, photo) !== sig
       ) {
         bitmap.close();
         return;
@@ -240,7 +251,7 @@ export class EditorThumbCapturer {
     } catch {
       /* GPU 忙或设备丢失时沿用原始缩略图 */
     } finally {
-      activeCaptures.delete(photo.id);
+      decCapture(photo.id);
       if (this.inFlightSig === flightKey) this.inFlightSig = '';
     }
   }
@@ -298,16 +309,16 @@ export function scheduleGridThumbPass(opts: {
       const photo = opts.api.photo(id);
       if (!photo || photo.status !== 'ready' || activeCaptures.has(id)) continue;
       const bookGen = opts.api.book().generationId();
-      const lutAlive = isLutAlive(opts.api, photo);
-      if (!hasVisualEdits(photo, lutAlive) || hasMatchingEditedThumb(photo, bookGen, lutAlive)) continue;
+      const lutToken = activeLutToken(photo, opts.api.lutBook());
+      if (!hasVisualEdits(photo, lutToken) || hasMatchingEditedThumb(photo, bookGen, lutToken)) continue;
       // 仍存在的 LUT 或需要 RAW 配方烘焙的照片跳过无 I/O 快路径，避免错误近似；已删除 LUT 按无 LUT 补图。
-      if (photo.lut !== null && lutAlive) continue;
+      if (lutToken !== null) continue;
       const useRawCached = Boolean(photo.dng && photo.recipeOff && engine.hasSource(`raw:${photo.id}`));
       const useJpg = !useRawCached && Boolean(photo.bitmap && (!photo.dng || (!photo.choice && !opts.api.book().dat)));
       if (!useRawCached && !useJpg) continue;
 
       const version = photo.version;
-      const sig = visualEditSignature(photo, bookGen, lutAlive);
+      const sig = visualEditSignature(photo, bookGen, lutToken);
       const source = useRawCached ? `raw:${photo.id}` : `jpg:${photo.id}`;
       try {
         if (useJpg && photo.bitmap) {
@@ -321,7 +332,7 @@ export function scheduleGridThumbPass(opts: {
         const geometry = await resolveGeometry(photo, layer);
         if (token !== gridPassToken || !opts.isActive() || opts.api.session() !== session || exportPaused()) return;
         if (activeCaptures.has(id) || opts.api.photo(id) !== photo || photo.version !== version) continue;
-        if (visualEditSignature(photo, opts.api.book().generationId(), isLutAlive(opts.api, photo)) !== sig) continue;
+        if (currentSig(opts.api, photo) !== sig) continue;
         const out = await engine.thumb({
           source,
           look: {
@@ -337,13 +348,13 @@ export function scheduleGridThumbPass(opts: {
         });
         if (!out) continue;
         if (opts.api.session() !== session || opts.api.photo(id) !== photo || photo.version !== version) continue;
-        if (visualEditSignature(photo, opts.api.book().generationId(), isLutAlive(opts.api, photo)) !== sig) continue;
+        if (currentSig(opts.api, photo) !== sig) continue;
         const bitmap = await createImageBitmap(new ImageData(new Uint8ClampedArray(out.data), out.w, out.h));
         if (
           opts.api.session() !== session ||
           opts.api.photo(id) !== photo ||
           photo.version !== version ||
-          visualEditSignature(photo, opts.api.book().generationId(), isLutAlive(opts.api, photo)) !== sig
+          currentSig(opts.api, photo) !== sig
         ) {
           bitmap.close();
           continue;

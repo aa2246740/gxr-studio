@@ -94,8 +94,8 @@ function thumbs(api: AppApi, ids: readonly string[], source: string | null, smal
     const photo = api.photo(id);
     const box = el('div', id === source ? 't src' : 't');
     box.dataset.id = id;
-    const lutAlive = !photo?.lut || Boolean(api.lutBook().get(photo.lut));
-    const bmp = photo ? displayBitmapOf(photo, api.book().generationId(), lutAlive) : null;
+    const lb = api.lutBook();
+    const bmp = photo ? displayBitmapOf(photo, api.book().generationId(), photo.lut && lb.get(photo.lut) ? lb.renderToken(photo.lut) : null) : null;
     if (bmp) {
       const canvas = document.createElement('canvas');
       canvas.width = bmp.width;
