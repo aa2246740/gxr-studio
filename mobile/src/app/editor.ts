@@ -160,6 +160,11 @@ export class EditorView {
     this.enterDrag();
   }
 
+  /** 原地同步胶片条上的「已导出」角标（导出交出或撤销/编辑后无需重开编辑器）。 */
+  syncExported(ids?: readonly string[]): void {
+    this.ipad?.syncExported(ids);
+  }
+
   destroy(): void {
     cancelHostSheets(this.shell);
     this.openGen += 1;
@@ -680,7 +685,7 @@ export class EditorView {
 
   private updateEditedDots(): void {
     if (this.photo && this.bar) this.bar.setEdited(editedFlagsOf(this.photo));
-    if (this.photo) this.ipad?.refreshMore(this.photo);
+    if (this.photo) { this.ipad?.refreshMore(this.photo); this.ipad?.syncExported([this.photo.id]); }
     this.navCtrl?.refresh(); this.adjust?.syncCurvesDot(); this.samePrev?.sync();
   }
 

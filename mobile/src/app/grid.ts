@@ -5,7 +5,7 @@ import { FOLDER_PICK_LABEL, folderPickNote, pickFolder } from './file_drop';
 import { NOTHING_COPIED, ONLY_SOURCE } from '../lib/paste_text';
 import { button, el, icon } from './dom';
 import { isComputer } from '../lib/save_mode';
-import { cardText, confirmClear, fillCell, rovingTabs } from './grid_cell';
+import { cardText, confirmClear, fillCell, needsClearConfirm, rovingTabs, zeroCellMap } from './grid_cell';
 import { formatBar, formatView, paintFormatBar, setFormatFilter, type FormatFilter } from './grid_filter';
 import { arrowTarget, gridOrder, rangeBetween, rowBox } from './grid_nav';
 import { modKey, setGridMode, type GridMode } from './keys';
@@ -28,6 +28,7 @@ export class GridView {
   private rows: VRow[] = [];
   private sig = '';
   private frame = 0;
+  private revealFrame = 0;
   private selecting = false;
   private readonly selected = new Set<string>();
   private sheet: HTMLElement | null = null;
@@ -67,16 +68,12 @@ export class GridView {
     setGridMode(null, this.mode);
     this.ro?.disconnect();
     this.ro = null;
-    if (this.onResize) {
-      window.removeEventListener('resize', this.onResize);
-      this.onResize = null;
-    }
-    if (this.frame) {
-      cancelAnimationFrame(this.frame);
-      this.frame = 0;
-    }
+    if (this.onResize) { window.removeEventListener('resize', this.onResize); this.onResize = null; }
+    if (this.frame) { cancelAnimationFrame(this.frame); this.frame = 0; }
+    if (this.revealFrame) { cancelAnimationFrame(this.revealFrame); this.revealFrame = 0; }
     this.offPaste?.();
     this.offPaste = null;
+    zeroCellMap(this.cellNodes);
     this.cellNodes.clear();
     this.laidOutMs.clear();
   }
@@ -111,6 +108,8 @@ export class GridView {
     if (box && box.top < scroller.scrollTop) scroller.scrollTop = box.top;
     else if (box && box.top + box.height > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = box.top + box.height - scroller.clientHeight;
     this.renderWindow();
+    if (this.revealFrame) cancelAnimationFrame(this.revealFrame);
+    this.revealFrame = requestAnimationFrame(() => { this.revealFrame = 0; this.renderWindow(); });
     this.cellNodes.get(id)?.focus({ preventScroll: true });
   }
 
@@ -224,10 +223,7 @@ export class GridView {
   private watchSize(): void {
     this.ro?.disconnect();
     this.ro = null;
-    if (this.onResize) {
-      window.removeEventListener('resize', this.onResize);
-      this.onResize = null;
-    }
+    if (this.onResize) { window.removeEventListener('resize', this.onResize); this.onResize = null; }
     const check = () => {
       if (!this.scroller?.isConnected) {
         this.destroy();
@@ -365,13 +361,14 @@ export class GridView {
     const total = this.rows.reduce((sum, row) => sum + row.height, 0);
     this.inner.style.height = `${total}px`;
     if (sig !== this.sig) {
-      this.sig = sig;
       const nextNodes = new Map<string, HTMLButtonElement>();
       const wrap = el('div');
       wrap.style.transform = `translateY(${range.top}px)`;
       for (const row of slice) wrap.append(this.renderRow(row, nextNodes));
+      zeroCellMap(this.cellNodes, nextNodes);
       this.cellNodes = nextNodes;
       this.inner.replaceChildren(wrap);
+      this.sig = sig;
     } else {
       this.paint();
       this.paintHeads();
@@ -401,7 +398,7 @@ export class GridView {
         cell.append(ck, bl, raw);
         cell.addEventListener('click', (ev) => this.onCell(id, ev));
       }
-      if (photo) this.fill(cell, photo);
+      if (photo) { try { this.fill(cell, photo); } catch { /* 单格异常不拖垮整屏 */ } }
       nextNodes.set(id, cell);
       cells.append(cell);
     }
@@ -412,7 +409,7 @@ export class GridView {
     if (!this.inner) return;
     for (const cell of this.inner.querySelectorAll<HTMLButtonElement>('.cell')) {
       const photo = this.api.photo(cell.dataset.id || '');
-      if (photo) this.fill(cell, photo);
+      if (photo) { try { this.fill(cell, photo); } catch { /* 单格异常不拖垮整屏 */ } }
     }
   }
 
@@ -789,7 +786,7 @@ export class GridView {
     wipe.append(wipeText);
     wipe.addEventListener('click', () => {
       this.closeSheet();
-      if (isComputer()) this.openSheet(confirmClear(this.api, () => this.closeSheet()));
+      if (needsClearConfirm(this.api.photos())) this.openSheet(confirmClear(this.api, () => this.closeSheet()));
       else this.api.clear();
     });
     sheet.append(wipe);

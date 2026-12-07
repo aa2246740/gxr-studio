@@ -136,12 +136,22 @@ export class ExportCore {
     this.failAll(reason);
   }
 
-  /** 一批结束：闲 30 秒还没有新活就关掉。 */
-  release(): void {
+  /** 一批结束：默认闲 30 秒关掉；immediate 为 true 且无在跑任务时立即终止，释放 WASM 线性内存。 */
+  release(immediate = false): void {
     window.clearTimeout(this.idle);
+    this.idle = 0;
+    if (immediate && !this.pending.size) {
+      this.stop();
+      return;
+    }
     this.idle = window.setTimeout(() => {
       if (!this.pending.size) this.stop();
     }, IDLE_MS);
+  }
+
+  /** 页面切到后台等场景下立即释放空闲导出 Worker。 */
+  trimIdle(): void {
+    if (this.worker && !this.pending.size) this.stop();
   }
 
   /**

@@ -3,7 +3,7 @@
 
 import { groupByGap, type TimeGroup } from '../lib/group';
 import { button, el } from './dom';
-import { paintFormatBadge } from './grid_cell';
+import { paintExportedBadge, paintFormatBadge } from './grid_cell';
 import { formatView } from './grid_filter';
 import { photoMs, type AppApi, type Photo } from './model';
 
@@ -75,6 +75,23 @@ export class FilmstripView {
     if (this.built) this.scheduleCenter();
   }
 
+  /** 仅原地刷新已建成胶片条格子的「已导出」角标，不重绘缩略图画布。 */
+  syncExported(ids?: readonly string[]): void {
+    if (!this.built) return;
+    if (ids) {
+      for (const id of ids) {
+        const entry = this.cells.get(id);
+        const photo = entry ? this.api.photo(id) : undefined;
+        if (entry && photo) paintExportedBadge(entry.btn, photo);
+      }
+      return;
+    }
+    for (const [id, entry] of this.cells) {
+      const photo = this.api.photo(id);
+      if (photo) paintExportedBadge(entry.btn, photo);
+    }
+  }
+
   destroy(): void {
     this.built = false;
     this.clear();
@@ -139,6 +156,7 @@ export class FilmstripView {
       if (active) btn.setAttribute('aria-current', 'true');
       const canvas = this.drawThumb(btn, photo);
       paintFormatBadge(btn, photo); // 和网格同一个右上角 DNG / JPG 角标
+      paintExportedBadge(btn, photo);
       btn.addEventListener('click', () => {
         if (id !== this.currentId) this.api.open(id);
       });
@@ -157,7 +175,14 @@ export class FilmstripView {
     const cv = document.createElement('canvas');
     cv.width = bmp.width;
     cv.height = bmp.height;
-    cv.getContext('2d')?.drawImage(bmp, 0, 0);
+    const ctx = cv.getContext('2d');
+    if (!ctx) {
+      cv.width = 0;
+      cv.height = 0;
+      btn.append(el('span', 'raw', photo.dng ? 'RAW' : 'JPG'));
+      return null;
+    }
+    ctx.drawImage(bmp, 0, 0);
     btn.append(cv);
     return cv;
   }

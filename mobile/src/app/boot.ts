@@ -6,14 +6,14 @@ import './export.css';
 import './lut_deck.css';
 import './paste.css';
 import './frame.css';
-import './ipad.css';
-import './shell.css';
+import './ipad.css'; import './shell.css'; import './grid_polish.css';
 import type { Engine, RawLayout, Scene } from '../../../frontend/src/index';
 import { classify, sortIds } from '../lib/group';
 import { loadGap, loadOrder, saveGap, saveOrder } from '../lib/prefs';
 import { formatStats, measureInterval, watchFrames, type PerfStats } from '../ui/perf';
 import { bakeIn, calibCheck, importCalib, loadDefaultCalib, readDat, resolveRecipe, restoreCalib, warmCore } from '../core/api';
 import { camFilesIo, deletePack, loadWatermark } from '../lib/idb';
+import { installVisibilityTrim, initReloadNote, markExplicitClear, ScreenHistory, syncSessionState } from './app_lifecycle';
 import { Book } from './book';
 import { lookCache } from './looks';
 import { afterFirstPaint, bindPickers, Chunk, clearChunkError, createBootDom, scheduleIdle, showChunkError } from './boot_lazy';
@@ -111,8 +111,8 @@ class App implements AppApi {
     ready: () => this.screen === 'grid' && this.engine !== null && this.allRead(), readHead: (file) => this.readHead(file),
     firstRow: () => (isIpadLayout(this.shell.dataset.layout as LayoutMode) ? 6 : 3) });
 
-  /** 导出进相册（UI-M3）：导出面板、贴底的进度和结果、共享面板。在编辑器分包里，第一次加载时建一个。 */
   private exporter: ExportFlow | null = null;
+  private readonly historyNav: ScreenHistory;
 
   constructor(
     private readonly shell: HTMLElement,
@@ -128,6 +128,8 @@ class App implements AppApi {
     watchViewportLayout(shell, () => this.prebake.wake());
     const onGrid = () => this.screen === 'grid';
     watchThumbUpsize(this.queue, { photo: (id) => this.byId.get(id), session: () => this.generation, onGrid, current: (photo, version, file) => this.current(photo.id, version, photo, file), repaint: (id) => this.grid?.update(id) });
+    this.historyNav = new ScreenHistory({ screen: () => this.screen, hasPhotos: () => this.byId.size > 0, backToGrid: () => this.back(), onGridGuardPop: () => showToast(this.shell, '再返回一次将离开页面') });
+    installVisibilityTrim(() => { this.warm = null; this.exporter?.trimIdle(); });
   }
 
   /** DNG 开头 256 KiB（拍摄配方标签、预烘焙要的镜头名）：交给读整份 DNG 的那个 Worker。 */
@@ -152,7 +154,7 @@ class App implements AppApi {
         this.interval = value;
       });
     }
-    this.showStart();
+    initReloadNote(); this.showStart();
     this.prebake.start(this.shell);
     // 开始页先画出来；本机存的校准、LUT、网格分包和显卡引擎（WebGPU 初始化可能要几百毫秒）都排在后面。
     this.restored = new Promise<void>((done) =>
@@ -416,8 +418,7 @@ class App implements AppApi {
     this.screen = 'editor';
     this.shell.dataset.screen = 'editor';
     this.editor = new mod.EditorView(this.view, this.shell, this, this.engine);
-    this.editing = photo;
-    this.editor.open(photo);
+    this.editing = photo; this.historyNav.enterEditor(); this.editor.open(photo);
   }
 
   back(): void {
@@ -471,8 +472,11 @@ class App implements AppApi {
     this.byId.clear();
     this.recipeBook.clearSessionCamFiles();
     this.ignoredCount = 0;
-    this.warm = null;
-    this.showStart();
+    this.warm = null; markExplicitClear(); this.showStart();
+  }
+  onExported(ids: readonly string[]): void {
+    if (this.screen === 'grid') for (const id of ids) this.grid?.update(id);
+    else this.editor?.syncExported(ids);
   }
 
   markBad(id: string, version: number): void {
@@ -545,11 +549,8 @@ class App implements AppApi {
     this.cancelRawWarm();
     this.closeEditor();
     this.resetPerf();
-    this.screen = 'start';
-    this.shell.dataset.screen = 'start';
-    this.grid?.destroy(); this.grid = null;
-    renderStart(this.view, this);
-    this.syncDock();
+    this.screen = 'start'; this.shell.dataset.screen = 'start'; this.historyNav.leaveToStart();
+    this.grid?.destroy(); this.grid = null; renderStart(this.view, this); this.syncDock();
   }
 
   private showGrid(remount: boolean, focus?: string): void {
@@ -564,14 +565,13 @@ class App implements AppApi {
       this.grid?.destroy(); this.grid = new mod.GridView(this.view, this);
       this.grid.show(focus);
     } else this.grid.refresh();
-    this.screen = 'grid';
-    this.syncDock();
-    this.prewarmEditor();
+    this.screen = 'grid'; this.historyNav.leaveToGrid(); this.syncDock(); this.prewarmEditor();
   }
 
   private syncDock(): void {
     this.editorMod?.syncExportDock(this.shell);
-    guardUnload(this.byId.size > 0 || this.exporter?.current()?.phase === 'running'); // 电脑上刷新、关页前先问一声
+    const exporting = this.exporter?.current()?.phase === 'running';
+    syncSessionState(this.byId.size, exporting); guardUnload(this.byId.size > 0 || exporting);
   }
 
   /**

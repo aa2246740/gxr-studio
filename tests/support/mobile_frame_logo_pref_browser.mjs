@@ -115,13 +115,19 @@ page.on('pageerror', (err) => out.pageErrors.push(String(err.message).split('\n'
 // 捕获整个过程里出现过的 toast 文本（验证残留失效标志时不弹缺失提示）。
 await page.addInitScript(() => {
   window.__seenToasts = [];
-  const mo = new MutationObserver(() => {
-    for (const node of document.querySelectorAll('.toast')) {
+  const collect = () => {
+    for (const node of document.querySelectorAll('.ftoast')) {
       const txt = (node.textContent || '').trim();
       if (txt && !window.__seenToasts.includes(txt)) window.__seenToasts.push(txt);
     }
-  });
-  if (document.documentElement) mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  };
+  const mo = new MutationObserver(collect);
+  const attach = () => {
+    if (document.documentElement) mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    collect();
+  };
+  if (document.documentElement) attach();
+  else window.addEventListener('DOMContentLoaded', attach, { once: true });
 });
 
 try {

@@ -5,7 +5,7 @@ import { isComputer, saveWord } from '../lib/save_mode';
 import { button, el, icon } from './dom';
 import { badgeKind } from './grid_filter';
 import { DIPTYCH_BADGE, DIPTYCH_NOTE, FORMAT_BADGE, cellAriaLabel } from './layout';
-import { unread, type AppApi, type Photo } from './model';
+import { isPhotoExported, unread, type AppApi, type Photo } from './model';
 import { PASTE_ICON } from './paste_ui';
 
 const bitmapIds = new WeakMap<ImageBitmap, number>();
@@ -47,6 +47,40 @@ export function paintFormatBadge(cell: HTMLElement, photo: Photo): void {
   fmt.hidden = photo.status === 'pending';
 }
 
+/** 右下角「已导出」小对勾（当前 rev 已成功下载或共享；再次编辑后 rev 前进即自动消失）。 */
+export function paintExportedBadge(cell: HTMLElement, photo: Photo): void {
+  const exported = isPhotoExported(photo);
+  const mark = cell.querySelector('.exp');
+  if (exported && !mark) {
+    const badge = el('span', 'exp');
+    badge.setAttribute('aria-hidden', 'true');
+    badge.title = '已导出';
+    badge.append(icon(PASTE_ICON.check));
+    cell.append(badge);
+  } else if (!exported) mark?.remove();
+}
+
+/** 主动清零画布尺寸以尽快归还位图内存（避免等待 GC 在移动端撞画布上限）。 */
+export function zeroCellMap(
+  cells: ReadonlyMap<string, HTMLButtonElement>,
+  keep?: ReadonlyMap<string, HTMLButtonElement>,
+): void {
+  for (const [id, cell] of cells) {
+    if (keep?.get(id) === cell) continue;
+    const cv = cell.querySelector('canvas');
+    if (cv) {
+      cv.width = 0;
+      cv.height = 0;
+      delete cv.dataset.drawn;
+    }
+  }
+}
+
+/** 电脑端清空始终确认；手机/iPad 仅在存在已编辑照片时确认，保留未改照片一键清空的既有习惯。 */
+export function needsClearConfirm(photos: readonly Photo[]): boolean {
+  return isComputer() || photos.some((p) => groupsPresent(p).length > 0);
+}
+
 export function fillCell(cell: HTMLButtonElement, photo: Photo, selected: boolean, index: number | undefined): void {
   cell.classList.toggle('skel', photo.status === 'pending');
   cell.classList.toggle('err', photo.status === 'bad');
@@ -76,6 +110,7 @@ export function fillCell(cell: HTMLButtonElement, photo: Photo, selected: boolea
     pencil.append(icon(PASTE_ICON.pencil));
     cell.append(pencil);
   } else if (!edited) mark?.remove();
+  paintExportedBadge(cell, photo);
   cell.setAttribute(
     'aria-label',
     cellAriaLabel(
@@ -102,7 +137,14 @@ export function fillCell(cell: HTMLButtonElement, photo: Photo, selected: boolea
   if (canvas.dataset.drawn === drawnKey) return;
   canvas.width = bmp.width;
   canvas.height = bmp.height;
-  canvas.getContext('2d')?.drawImage(bmp, 0, 0);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    canvas.width = 0;
+    canvas.height = 0;
+    delete canvas.dataset.drawn;
+    return;
+  }
+  ctx.drawImage(bmp, 0, 0);
   canvas.dataset.drawn = drawnKey;
 }
 
@@ -114,7 +156,7 @@ export function cardText(sheet: HTMLElement, ready: number, missing: number): vo
   if (second) second.textContent = `还有 ${missing} 张没读完。把卡插回去，再点「重新选照片」，选同样的照片；做过的设置会保留。`;
 }
 
-/** 电脑上鼠标容易点错：清空前先问一句（手机、iPad 仍是点一下就清空）。Esc 和遮罩都是取消。（从 grid.ts 原样搬出来，单文件行数。） */
+/** 清空确认框：电脑端始终询问，手机/iPad 仅在存在已编辑照片时询问（与 needsClearConfirm 一致）。Esc 和遮罩都是取消。 */
 export function confirmClear(api: AppApi, close: () => void): HTMLElement {
   const dlg = el('div', 'dlg clear-dlg');
   dlg.dataset.state = 'confirm-clear';
