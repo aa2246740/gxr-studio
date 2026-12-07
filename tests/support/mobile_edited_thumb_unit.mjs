@@ -80,11 +80,18 @@ test('visualEditSignature 忽略非当前配方档位与恒等曲线，随 bookG
     visualEditSignature(basePhoto({ knobs: { ...basePhoto().knobs, warm: 0 } }), 3),
     visualEditSignature(basePhoto(), 3),
   );
+
+  // 已删除 LUT（lutAlive=false）按无 LUT 归一，避免继续命中旧缓存
+  const withLut = basePhoto({ lut: 'cube_deleted' });
+  assert.equal(hasVisualEdits(withLut, true), true);
+  assert.equal(hasVisualEdits(withLut, false), false);
+  assert.equal(visualEditSignature(withLut, 1, false), visualEditSignature(basePhoto(), 1, true));
+  assert.notEqual(visualEditSignature(withLut, 1, true), visualEditSignature(withLut, 1, false));
 });
 
-test('BitmapByteLru 按字节上限淘汰最久未用项，跳过 pinned 并正确触发 onEvict', () => {
-  const evicted = [];
-  const lru = new BitmapByteLru(100, (v) => evicted.push(v));
+test('BitmapByteLru 按字节上限淘汰最久未用项，跳过 pinned 并回传准确 reason', () => {
+  const events = [];
+  const lru = new BitmapByteLru(100, (v, k, reason) => events.push([k, v, reason]));
 
   lru.put('a', 'A1', 40);
   lru.put('b', 'B1', 40);
@@ -93,19 +100,19 @@ test('BitmapByteLru 按字节上限淘汰最久未用项，跳过 pinned 并正�
   // 刷新 a 为最近使用，放 c 时应淘汰 b
   assert.equal(lru.get('a'), 'A1');
   lru.put('c', 'C1', 40);
-  assert.deepEqual(evicted, ['B1']);
+  assert.deepEqual(events, [['b', 'B1', 'evict']]);
   assert.equal(lru.bytes(), 80);
 
   // 钉住 a，放入 d 后应淘汰 c 而不是 a
   lru.setPinned('a');
   lru.put('d', 'D1', 50);
-  assert.deepEqual(evicted, ['B1', 'C1']);
+  assert.deepEqual(events.at(-1), ['c', 'C1', 'evict']);
   assert.equal(lru.peek('a'), 'A1');
   assert.equal(lru.bytes(), 90);
 
-  // 覆盖同一键释放旧值
+  // 覆盖同一键释放旧值（reason='replace'）
   lru.put('a', 'A2', 45);
-  assert.deepEqual(evicted, ['B1', 'C1', 'A1']);
+  assert.deepEqual(events.at(-1), ['a', 'A1', 'replace']);
   assert.equal(lru.bytes(), 95);
 
   // 取消钉住且超限时自动裁剪
@@ -115,14 +122,16 @@ test('BitmapByteLru 按字节上限淘汰最久未用项，跳过 pinned 并正�
   lru.setPinned(null);
   assert.equal(lru.size(), 0);
   assert.equal(lru.bytes(), 0);
-  assert.ok(evicted.includes('BIG'));
+  assert.ok(events.some(([k, v, r]) => k === 'big' && v === 'BIG' && r === 'evict'));
 
   // delete 与 clear 正常释放
   lru.put('x', 'X', 20);
   lru.put('y', 'Y', 20);
+  assert.deepEqual(lru.keys(), ['x', 'y']);
   assert.equal(lru.delete('x'), true);
+  assert.deepEqual(events.at(-1), ['x', 'X', 'delete']);
   assert.equal(lru.delete('missing'), false);
   lru.clear();
   assert.equal(lru.bytes(), 0);
-  assert.ok(evicted.includes('X') && evicted.includes('Y'));
+  assert.deepEqual(events.at(-1), ['y', 'Y', 'clear']);
 });

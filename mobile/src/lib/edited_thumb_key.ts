@@ -59,9 +59,10 @@ function isCropModified(crop: VisualThumbPhoto['crop']): boolean {
   return crop.preset !== 'original' || w < 0.999 || h < 0.999 || x > 0.001 || y > 0.001 || Math.abs(crop.angle_deg || 0) > 1e-4;
 }
 
-/** 是否存在会影响 3:2 缩略图画面的调色或几何编辑（刻意忽略边框、标志与时间戳）。 */
-export function hasVisualEdits(photo: VisualThumbPhoto): boolean {
-  if (photo.choice !== null || Boolean(photo.recipeOff) || photo.lut !== null) return true;
+/** 是否存在会影响 3:2 缩略图画面的调色或几何编辑（刻意忽略边框、标志与时间戳；已删除 LUT 不计入）。 */
+export function hasVisualEdits(photo: VisualThumbPhoto, lutAlive = true): boolean {
+  const activeLut = photo.lut && lutAlive ? photo.lut : null;
+  if (photo.choice !== null || Boolean(photo.recipeOff) || activeLut !== null) return true;
   for (const k of KNOB_KEYS) {
     if (Math.abs(Number(photo.knobs[k]) || 0) > 1e-6) return true;
   }
@@ -73,8 +74,9 @@ export function hasVisualEdits(photo: VisualThumbPhoto): boolean {
 /**
  * 仅覆盖视觉像素的失效键：不含 photo.rev、border、stamp、memory、exportedRev，
  * 避免改边框/时间戳或导出打勾时重复 GPU 读回，且撤销回原值时自动命中。
+ * lutAlive 为 false 时按无 LUT 归一，防止删除 LUT 后继续命中旧成片小图。
  */
-export function visualEditSignature(photo: VisualThumbPhoto, bookGen: number): string {
+export function visualEditSignature(photo: VisualThumbPhoto, bookGen: number, lutAlive = true): string {
   const levels = photo.choice ? photo.levels.get(photo.choice.id) : undefined;
   const sortedLevels = levels
     ? Object.keys(levels)
@@ -92,12 +94,13 @@ export function visualEditSignature(photo: VisualThumbPhoto, bookGen: number): s
         Number(photo.crop.angle_deg) || 0,
       ]
     : null;
+  const activeLut = photo.lut && lutAlive ? photo.lut : null;
   return JSON.stringify([
     bookGen,
     photo.choice ? [photo.choice.unit, photo.choice.id] : null,
     Boolean(photo.recipeOff),
     sortedLevels,
-    photo.lut ?? null,
+    activeLut,
     knobs,
     normalizedCurve(photo.curve),
     Number(photo.geometry?.straighten ?? 0) || 0,
@@ -105,15 +108,17 @@ export function visualEditSignature(photo: VisualThumbPhoto, bookGen: number): s
   ]);
 }
 
-/** 带字节上限的 LRU 缓存：淘汰或覆盖时自动回调 onEvict（用于关闭 ImageBitmap）。 */
+export type EvictReason = 'evict' | 'replace' | 'delete' | 'clear';
+
+/** 带字节上限的 LRU 缓存：淘汰或覆盖时自动回调 onEvict（用于关闭 ImageBitmap 并通知重画）。 */
 export class BitmapByteLru<TKey, TVal> {
   private readonly map = new Map<TKey, { val: TVal; bytes: number }>();
   private total = 0;
   private pinned: TKey | null = null;
   private readonly limit: number;
-  private readonly onEvict: (val: TVal) => void;
+  private readonly onEvict: (val: TVal, key: TKey, reason: EvictReason) => void;
 
-  constructor(limitBytes: number, onEvict: (val: TVal) => void) {
+  constructor(limitBytes: number, onEvict: (val: TVal, key: TKey, reason: EvictReason) => void) {
     this.limit = Math.max(0, limitBytes);
     this.onEvict = onEvict;
   }
@@ -124,6 +129,10 @@ export class BitmapByteLru<TKey, TVal> {
 
   size(): number {
     return this.map.size;
+  }
+
+  keys(): TKey[] {
+    return [...this.map.keys()];
   }
 
   setPinned(key: TKey | null): void {
@@ -149,10 +158,10 @@ export class BitmapByteLru<TKey, TVal> {
     if (prev) {
       this.map.delete(key);
       this.total -= prev.bytes;
-      this.onEvict(prev.val);
+      this.onEvict(prev.val, key, 'replace');
     }
     if (safeBytes > this.limit && key !== this.pinned) {
-      this.onEvict(val);
+      this.onEvict(val, key, 'evict');
       return;
     }
     this.map.set(key, { val, bytes: safeBytes });
@@ -165,12 +174,12 @@ export class BitmapByteLru<TKey, TVal> {
     if (!entry) return false;
     this.map.delete(key);
     this.total -= entry.bytes;
-    this.onEvict(entry.val);
+    this.onEvict(entry.val, key, 'delete');
     return true;
   }
 
   clear(): void {
-    for (const entry of this.map.values()) this.onEvict(entry.val);
+    for (const [key, entry] of this.map.entries()) this.onEvict(entry.val, key, 'clear');
     this.map.clear();
     this.total = 0;
   }
@@ -182,7 +191,7 @@ export class BitmapByteLru<TKey, TVal> {
       if (key === this.pinned) continue;
       this.map.delete(key);
       this.total -= entry.bytes;
-      this.onEvict(entry.val);
+      this.onEvict(entry.val, key, 'evict');
     }
   }
 }

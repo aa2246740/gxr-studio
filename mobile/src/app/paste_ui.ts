@@ -94,13 +94,20 @@ function thumbs(api: AppApi, ids: readonly string[], source: string | null, smal
     const photo = api.photo(id);
     const box = el('div', id === source ? 't src' : 't');
     box.dataset.id = id;
-    const bmp = photo ? displayBitmapOf(photo, api.book().generationId()) : null;
+    const lutAlive = !photo?.lut || Boolean(api.lutBook().get(photo.lut));
+    const bmp = photo ? displayBitmapOf(photo, api.book().generationId(), lutAlive) : null;
     if (bmp) {
       const canvas = document.createElement('canvas');
       canvas.width = bmp.width;
       canvas.height = bmp.height;
-      canvas.getContext('2d')?.drawImage(bmp, 0, 0);
-      box.append(canvas);
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(bmp, 0, 0);
+        box.append(canvas);
+      } else {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     }
     row.append(box);
   }

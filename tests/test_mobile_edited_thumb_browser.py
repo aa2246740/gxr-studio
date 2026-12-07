@@ -56,3 +56,4 @@ def test_mobile_edited_thumbnails_in_grid_and_filmstrip(tmp_path: Path) -> None:
     assert f["gridCell0Reset"] == {"editedThumb": "0", "frm": True}, why
     assert abs(f["gridLum0Reset"] - f["baseLum0"]) < 5, why
     assert f["gridLum1DarkFlush"] < f["baseLum1"] - 25, why
+    assert f["addJpgDowngrades"] == 0, why

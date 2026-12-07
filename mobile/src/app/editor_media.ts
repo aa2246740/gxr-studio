@@ -5,6 +5,7 @@ import { describeDng, type Described } from '../core/api';
 import { NEUTRAL_BAKE_KEY } from '../lib/neutral';
 import { currentCardBakeEdge } from './layout';
 import { toAdjust } from './adjust_view';
+import { noteJpgSource } from './edited_thumb_render';
 import type { CropStage } from './crop_stage';
 import { isGone, zeroKnobs, type AppApi, type Photo } from './model';
 
@@ -138,6 +139,7 @@ export class EditorMedia {
       if (engine && photo.bitmap) {
         const key = `jpg:${photo.id}`;
         engine.addJpg(key, photo.bitmap);
+        noteJpgSource(engine, key, version);
         engine.show(key);
         this.cb.setMode('jpg');
         this.cb.startLuts(key);
@@ -306,6 +308,7 @@ export class EditorMedia {
     if (this.cb.mode() === 'jpg' && engine) {
       const key = `jpg:${photo.id}`;
       engine.addJpg(key, bitmap);
+      noteJpgSource(engine, key, version);
       bitmap.close();
       engine.show(key);
       this.cb.startLuts(key);

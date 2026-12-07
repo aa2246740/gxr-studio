@@ -372,6 +372,7 @@ export function buildExportThumbs(
   batch: ExportBatch,
   photoById: (id: string) => Photo | undefined,
   bookGen = 0,
+  hasLut: (id: string) => boolean = () => true,
 ): HTMLElement {
   const row = el('div', 'pthumbs');
   const { done } = batch.progress();
@@ -381,13 +382,20 @@ export function buildExportThumbs(
     const t = el('div', `t ${state}`);
     t.dataset.id = item.id;
     const target = photoById(batchPhotoId(item));
-    const bitmap = target ? displayBitmapOf(target, bookGen) : null;
+    const lutAlive = !target?.lut || hasLut(target.lut);
+    const bitmap = target ? displayBitmapOf(target, bookGen, lutAlive) : null;
     if (bitmap) {
       const canvas = document.createElement('canvas');
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
-      canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
-      t.append(canvas);
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(bitmap, 0, 0);
+        t.append(canvas);
+      } else {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     }
     if (state === 'run') t.append(el('span', 'spin'));
     else if (state === 'ok' || state === 'saved' || state === 'fail') {

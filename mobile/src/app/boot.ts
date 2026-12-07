@@ -144,12 +144,17 @@ class App implements AppApi {
     this.recipeBook.onChange(() => {
       // 换了相机配方文件或校准数据：旧表画的配方卡小图全部放掉。
       if (this.recipeBook.generationId() !== generation) {
-        generation = this.recipeBook.generationId(); lookCache.clear(); clearEditedThumbs();
+        generation = this.recipeBook.generationId(); lookCache.clear(); clearEditedThumbs(true);
       }
       if (this.screen === 'grid') this.grid?.refresh();
     });
-    onEditedThumbChange((id) => {
-      if (this.screen === 'grid') this.grid?.update(id); else this.editor?.syncThumb(id);
+    this.lutBookStore.onChange(() => {
+      clearEditedThumbs(true);
+      if (this.screen === 'grid') this.grid?.refresh();
+    });
+    onEditedThumbChange((id, reason) => {
+      if (this.screen === 'grid') { this.grid?.update(id); if (reason === 'clear') this.scheduleGridThumbs(); }
+      else this.editor?.syncThumb(id);
     });
     if (this.perfOn) {
       this.perf.hidden = false;

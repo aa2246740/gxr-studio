@@ -99,7 +99,8 @@ export class FilmstripView {
     const entry = this.cells.get(id);
     const photo = entry ? this.api.photo(id) : undefined;
     if (!entry || !photo) return;
-    const { bitmap: bmp, edited } = displayThumbOf(photo, this.api.book().generationId());
+    const lutAlive = photo.lut === null || Boolean(this.api.lutBook().get(photo.lut));
+    const { bitmap: bmp, edited } = displayThumbOf(photo, this.api.book().generationId(), lutAlive);
     entry.btn.dataset.editedThumb = edited ? '1' : '0';
     if (!bmp || bmp.width <= 0 || bmp.height <= 0) return;
     let cv = entry.canvas;
@@ -195,7 +196,8 @@ export class FilmstripView {
   }
 
   private drawThumb(btn: HTMLElement, photo: Photo): HTMLCanvasElement | null {
-    const { bitmap: bmp, edited } = displayThumbOf(photo, this.api.book().generationId());
+    const lutAlive = photo.lut === null || Boolean(this.api.lutBook().get(photo.lut));
+    const { bitmap: bmp, edited } = displayThumbOf(photo, this.api.book().generationId(), lutAlive);
     btn.dataset.editedThumb = edited ? '1' : '0';
     if (!bmp || bmp.width <= 0 || bmp.height <= 0) {
       btn.append(el('span', 'raw', photo.dng ? 'RAW' : 'JPG'));

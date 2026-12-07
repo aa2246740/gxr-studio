@@ -147,12 +147,26 @@ try {
       return { editedThumb: c?.dataset.editedThumb, frm: Boolean(c?.querySelector('.frm')) };
     });
 
-    // 7. 照片 1 改暗 -1.8 后不等待防抖立刻点返回，验证 flush 异步更新网格变暗
+    // 7. 照片 1 改暗 -1.8 后按住 `\` 看原图且不等待防抖立刻点返回，验证 flush 忽略 holding 并异步更新网格变暗，且不覆盖全分辨率 jpg 源
     await page.locator('.gscroll .cell').nth(1).click();
     await page.waitForSelector('[data-screen="editor"]', { timeout: 30_000 });
     await page.waitForFunction(() => document.querySelector('.app')?.dataset.settled !== '0', null, { timeout: 30_000 });
+    await page.evaluate(() => {
+      const eng = window.__gxrEngine;
+      window.__addJpgDowngrades = 0;
+      if (eng && !eng.__wrappedAddJpg) {
+        const orig = eng.addJpg.bind(eng);
+        eng.addJpg = (key, bmp) => {
+          if (key === 'jpg:r0009202' && bmp && bmp.width < 900) window.__addJpgDowngrades += 1;
+          return orig(key, bmp);
+        };
+        eng.__wrappedAddJpg = true;
+      }
+    });
     await setExposure(page, -1.8);
+    await page.keyboard.down('\\');
     await page.locator('.screen.editor .nav .nav-back').click();
+    await page.keyboard.up('\\');
     await page.waitForSelector('[data-screen="grid"]', { timeout: 15_000 });
     await page.waitForFunction(
       (base) => {
@@ -172,6 +186,7 @@ try {
       { timeout: 20_000 },
     );
     out.facts.gridLum1DarkFlush = await avgLum(page, '.gscroll .cell canvas', 1);
+    out.facts.addJpgDowngrades = await page.evaluate(() => window.__addJpgDowngrades ?? 0);
   }
   out.ok = true;
 } catch (err) {

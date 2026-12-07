@@ -20,24 +20,27 @@ function thumbBytes(bmp: ImageBitmap): number {
 
 const cache = new BitmapByteLru<string, CachedThumb>(
   isComputer() ? DESKTOP_LIMIT_BYTES : MOBILE_LIMIT_BYTES,
-  (entry) => {
+  (entry, key, reason) => {
     try {
       entry.bitmap.close();
     } catch {
       /* 已关闭则忽略 */
     }
+    if (reason === 'evict') queueMicrotask(() => emit(key, 'clear'));
   },
 );
 
-const listeners = new Set<(photoId: string) => void>();
+export type ThumbChangeReason = 'store' | 'clear';
 
-export function onEditedThumbChange(fn: (photoId: string) => void): () => void {
+const listeners = new Set<(photoId: string, reason: ThumbChangeReason) => void>();
+
+export function onEditedThumbChange(fn: (photoId: string, reason: ThumbChangeReason) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
 
-function emit(photoId: string): void {
-  for (const fn of [...listeners]) fn(photoId);
+function emit(photoId: string, reason: ThumbChangeReason): void {
+  for (const fn of [...listeners]) fn(photoId, reason);
 }
 
 export function pinEditedThumb(photoId: string | null): void {
@@ -50,39 +53,47 @@ export function storeEditedThumb(photoId: string, version: number, sig: string, 
     return;
   }
   cache.put(photoId, { version, sig, bitmap }, thumbBytes(bitmap));
-  emit(photoId);
+  emit(photoId, 'store');
 }
 
-export function hasMatchingEditedThumb(photo: Photo, bookGen: number): boolean {
+export function hasMatchingEditedThumb(photo: Photo, bookGen: number, lutAlive = true): boolean {
   const entry = cache.peek(photo.id);
   if (!entry || entry.version !== photo.version || entry.bitmap.width <= 0) return false;
-  return entry.sig === visualEditSignature(photo, bookGen);
+  return entry.sig === visualEditSignature(photo, bookGen, lutAlive);
 }
 
 export function forgetEditedThumb(photoId: string, notify = false): void {
-  if (cache.delete(photoId) && notify) emit(photoId);
+  if (cache.delete(photoId) && notify) emit(photoId, 'clear');
 }
 
-export function clearEditedThumbs(): void {
+export function clearEditedThumbs(notify = false): void {
+  const ids = notify ? cache.keys() : [];
   cache.clear();
+  for (const id of ids) emit(id, 'clear');
 }
 
 /** 网格、胶片条、套用确认小图与导出缩略图共用的取图入口。 */
 export function displayThumbOf(
   photo: Photo,
   bookGen: number,
+  lutAlive = true,
 ): { bitmap: ImageBitmap | null; edited: boolean } {
-  const visual = hasVisualEdits(photo);
+  const visual = hasVisualEdits(photo, lutAlive);
   const rawFallback = !photo.bitmap && photo.dng !== null;
   if (visual || rawFallback) {
     const entry = cache.get(photo.id);
-    if (entry && entry.version === photo.version && entry.bitmap.width > 0 && entry.sig === visualEditSignature(photo, bookGen)) {
+    if (
+      entry &&
+      entry.version === photo.version &&
+      entry.bitmap.width > 0 &&
+      entry.sig === visualEditSignature(photo, bookGen, lutAlive)
+    ) {
       return { bitmap: entry.bitmap, edited: visual };
     }
   }
   return { bitmap: photo.bitmap, edited: false };
 }
 
-export function displayBitmapOf(photo: Photo, bookGen: number): ImageBitmap | null {
-  return displayThumbOf(photo, bookGen).bitmap;
+export function displayBitmapOf(photo: Photo, bookGen: number, lutAlive = true): ImageBitmap | null {
+  return displayThumbOf(photo, bookGen, lutAlive).bitmap;
 }
