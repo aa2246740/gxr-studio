@@ -16,6 +16,7 @@ import {
   type OutputRatio,
   type TableBg,
 } from '../lib/frame_spec';
+import { saveFrameLogoMode, saveFrameLogoSize } from '../lib/frame_logo_pref';
 import { button, el } from './dom';
 import { commitFrame } from './frame_state';
 import { openLogoSheet } from './logo_sheet';
@@ -183,7 +184,9 @@ export function openFrameMoreSheet(
         cur.logo_mode,
         '标志颜色',
         (logo_mode) => {
+          if (!stillAlive()) return;
           commit({ logo_mode });
+          saveFrameLogoMode(logo_mode, photo.border);
         },
       ),
     );
@@ -199,7 +202,9 @@ export function openFrameMoreSheet(
         cur.logo_size,
         '大小',
         (logo_size) => {
+          if (!stillAlive()) return;
           commit({ logo_size });
+          saveFrameLogoSize(logo_size, photo.border);
         },
       ),
     );

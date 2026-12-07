@@ -31,6 +31,12 @@ import {
   type LogoInfo,
   type StampSpec,
 } from '../lib/frame_spec';
+import {
+  clearDeletedFrameLogoPref,
+  effectiveCardLogoFields,
+  loadFrameLogoPref,
+  resolveInheritedFrameLogo,
+} from '../lib/frame_logo_pref';
 import { ensureFontsLoaded, fontReady } from './font_loader';
 import { logoStore, MISSING_LOGO_TOAST } from './logo_store';
 import { photoMs, type Photo } from './model';
@@ -56,6 +62,13 @@ const inFlightMeta = new WeakMap<
   Photo,
   { version: number; dng: File | null; jpg: File | null; promise: Promise<FrameMetaResult | null> }
 >();
+/** 记录在 logoStore 尚未加载完成时自动继承的自定义标志，若加载后缺失则静默回退，不弹误导提示。 */
+const inheritedPendingLogo = new WeakMap<Photo, { version: number; logo: string }>();
+
+const logoLookup = {
+  loaded: () => logoStore.loaded(),
+  has: (id: string) => Boolean(logoStore.info(id)),
+};
 
 function rememberDeco(key: string, deco: Deco): void {
   if (decoCache.size >= MAX_DECO_CACHE) {
@@ -239,9 +252,21 @@ export function checkMissingLogo(photo: Photo, onToast?: (msg: string) => void):
   if (!logoStore.loaded()) return false;
   const id = photo.border.logo;
   if (!id || id === 'ricoh' || id === 'none') return false;
-  if (logoStore.info(id)) return false;
-  photo.border = normalizeFrame({ ...photo.border, logo: 'ricoh', show_logo: true });
-  onToast?.(MISSING_LOGO_TOAST);
+  if (logoStore.info(id)) {
+    const pending = inheritedPendingLogo.get(photo);
+    if (pending && pending.logo === id) inheritedPendingLogo.delete(photo);
+    return false;
+  }
+  clearDeletedFrameLogoPref(id);
+  const pending = inheritedPendingLogo.get(photo);
+  const silent = Boolean(pending && pending.version === photo.version && pending.logo === id);
+  inheritedPendingLogo.delete(photo);
+  photo.border = normalizeFrame(
+    silent
+      ? { ...photo.border, logo: 'ricoh', show_logo: true, logo_size: 'medium', logo_mode: 'auto' }
+      : { ...photo.border, logo: 'ricoh', show_logo: true },
+  );
+  if (!silent) onToast?.(MISSING_LOGO_TOAST);
   return true;
 }
 
@@ -306,6 +331,7 @@ export function commitFrame(
   patch: Partial<FrameSpec>,
   onChanged?: () => void,
 ): boolean {
+  if ('logo' in patch || 'show_logo' in patch) inheritedPendingLogo.delete(photo);
   const next = normalizeFrame({ ...photo.border, ...patch });
   if (sameFrameSpec(next, photo.border)) return false;
   photo.border = next;
@@ -319,9 +345,15 @@ export function commitSelectStyle(
   style: FrameStyle,
   onChanged?: () => void,
 ): boolean {
-  const next = selectFrame(photo.border, style);
+  const inherited = resolveInheritedFrameLogo(photo.border, style, loadFrameLogoPref(), logoLookup);
+  if (inherited.missingCustomId) clearDeletedFrameLogoPref(inherited.missingCustomId);
+  const selected = selectFrame(photo.border, style);
+  const next = inherited.patch ? normalizeFrame({ ...selected, ...inherited.patch }) : selected;
   if (sameFrameSpec(next, photo.border)) return false;
   photo.border = next;
+  if (inherited.pendingCustomId) {
+    inheritedPendingLogo.set(photo, { version: photo.version, logo: inherited.pendingCustomId });
+  }
   photo.rev += 1;
   onChanged?.();
   return true;
@@ -340,10 +372,19 @@ export function commitStamp(
   return true;
 }
 
+export function effectiveCardLogo(
+  current: FrameSpec,
+): Pick<FrameSpec, 'logo' | 'show_logo' | 'logo_size' | 'logo_mode'> {
+  return effectiveCardLogoFields(current, loadFrameLogoPref(), logoLookup);
+}
+
 export function cardSpecFor(style: FrameStyle, current: FrameSpec): FrameSpec | null {
   if (style === 'none') return null;
-  const base = { ...DEFAULT_FRAME };
-  return style === current.style ? { ...base, ...current } : selectFrame({ ...base, ...current }, style);
+  const base = { ...DEFAULT_FRAME, ...current };
+  if (style === current.style) return base;
+  const next = selectFrame(base, style);
+  const { patch } = resolveInheritedFrameLogo(base, style, loadFrameLogoPref(), logoLookup);
+  return patch ? normalizeFrame({ ...next, ...patch }) : next;
 }
 
 export function decoFontsReady(frame: FrameSpec | null, stamp: StampSpec | null): boolean {
@@ -460,6 +501,7 @@ export async function resolveCardLayouts(
   }
   const fontKeys = [...needed];
   ensureFontsLoaded(fontKeys, onFontsReady, stillAlive);
-  const metaJson = buildFrameRequestJson(ew, eh, photo, photo.border.logo);
+  const cardLogo = effectiveCardLogo(photo.border);
+  const metaJson = buildFrameRequestJson(ew, eh, photo, cardLogo.logo);
   return computeCardLayouts(metaJson, fontKeys, cards);
 }

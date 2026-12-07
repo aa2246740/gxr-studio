@@ -27,6 +27,7 @@ import {
   checkMissingLogo,
   commitFrame,
   commitSelectStyle,
+  effectiveCardLogo,
   ensureCroppedPhotoSize,
   ensureFrameMeta,
   isPhotoCropped,
@@ -472,7 +473,8 @@ export class FrameView {
     }
     const [ew, eh] = this.host.ew();
     const cur = this.photo.border;
-    const logoInfo = cur.logo !== 'ricoh' && cur.logo !== 'none' ? logoStore.info(cur.logo) : null;
+    const cardLogo = effectiveCardLogo(cur);
+    const logoInfo = cardLogo.logo !== 'ricoh' && cardLogo.logo !== 'none' ? logoStore.info(cardLogo.logo) : null;
     const layoutKey = JSON.stringify([
       version,
       ew,
@@ -482,16 +484,16 @@ export class FrameView {
       this.photo.frameMeta?.frame ?? null,
       cur.color,
       cur.weight,
-      cur.show_logo,
+      cardLogo.show_logo,
       cur.show_params,
       cur.show_date,
       cur.text,
       cur.output_ratio,
       cur.fmt,
       cur.table,
-      cur.logo,
-      cur.logo_mode,
-      cur.logo_size,
+      cardLogo.logo,
+      cardLogo.logo_mode,
+      cardLogo.logo_size,
       cur.model,
       logoInfo,
     ]);

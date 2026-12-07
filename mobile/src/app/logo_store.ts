@@ -2,6 +2,7 @@
 
 import { prepareLogo } from '../core/api';
 import type { LogoInfo } from '../lib/frame_spec';
+import { clearDeletedFrameLogoPref } from '../lib/frame_logo_pref';
 import { deleteStoredLogo, loadAllLogos, putStoredLogo, renameStoredLogo, type StoredLogo } from '../lib/idb';
 import { cleanLogoName, LOGO_ERR, LOGO_LIMITS, MISSING_LOGO_LINE, packLogoEntries } from '../lib/logo_key';
 
@@ -220,6 +221,7 @@ export class LogoStore {
     if (!wrote) return { ok: false, error: '已取消。' };
     this.rows = this.rows.filter((row) => row.id !== id);
     this.byId.delete(id);
+    clearDeletedFrameLogoPref(id);
     const oldCv = this.canvases.get(id);
     if (oldCv) {
       oldCv.width = 0;
