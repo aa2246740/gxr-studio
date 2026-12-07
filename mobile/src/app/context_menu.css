@@ -1,0 +1,91 @@
+/* 舞台与网格共用的右键上下文菜单样式（popover="auto"），独立成文件以便网格首屏未进编辑器时也能直接生效。 */
+.app .stage-ctx-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 45;
+  min-width: 196px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(36, 36, 40, 0.96);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--text-1);
+  box-shadow: var(--shadow-dialog);
+}
+.app .stage-ctx-menu:is(:popover-open, .\:popover-open, [data-open="1"]) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+@supports not selector(:popover-open) {
+  .app .stage-ctx-menu:not(.\:popover-open):not([data-open="1"]) {
+    display: none;
+  }
+}
+.app .stage-ctx-menu .stage-menu-sep {
+  border: 0;
+  border-top: 1px solid var(--line-subtle);
+  margin: 4px 6px;
+}
+.app .stage-ctx-menu .stage-menu-item {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--text-1);
+  font: 500 13px/18px var(--font-ui);
+  text-align: left;
+  white-space: nowrap;
+}
+.app .stage-ctx-menu .stage-menu-item[data-active="1"] .stage-menu-lab {
+  color: var(--warn-text);
+}
+.app .stage-ctx-menu .stage-menu-item:hover:not(:disabled) {
+  background: var(--surface-selected);
+}
+.app .stage-ctx-menu .stage-menu-item:focus-visible {
+  background: var(--accent);
+  color: var(--text-on-accent);
+  outline: none;
+}
+.app .stage-ctx-menu .stage-menu-item:focus-visible .stage-menu-kbd,
+.app .stage-ctx-menu .stage-menu-item:focus-visible[data-active="1"] .stage-menu-lab {
+  color: var(--text-on-accent);
+}
+.app .stage-ctx-menu .stage-menu-item:disabled {
+  color: var(--text-3);
+  opacity: 0.45;
+  cursor: default;
+}
+.app .stage-ctx-menu .stage-menu-lab {
+  flex: none;
+}
+.app .stage-ctx-menu .stage-menu-kbd {
+  margin-inline-start: auto;
+  font: 500 12px/1 var(--font-num);
+  color: var(--text-3);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app .stage-ctx-menu {
+    opacity: 0;
+    transition: opacity, display, overlay;
+    transition-duration: 0.12s;
+    transition-behavior: allow-discrete;
+  }
+  .app .stage-ctx-menu:is(:popover-open, .\:popover-open) {
+    opacity: 1;
+    transition-duration: 0.08s;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}

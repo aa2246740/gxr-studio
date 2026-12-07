@@ -261,16 +261,18 @@ export function openWhereSheet(host: HTMLElement, api: AppApi, photo: Photo, tit
 }
 
 /** 04c 的说明句。来源在这一组里时用设计稿的原句；否则去掉「除了这张以外」。 */
-export function groupBody(range: string, n: number, sourceInside: boolean, stem: string): string {
-  const groups = pasteState.clip ? groupsAnd(pasteState.clip.groups) : '';
+export function groupBody(range: string, n: number, sourceInside: boolean, stem: string, groups?: readonly GroupId[]): string {
+  const list = groups ?? pasteState.clip?.groups;
+  const text = list ? groupsAnd(list) : '';
   const who = sourceInside ? `${range} 这一组里，除了这张以外的 ${n} 张` : `${range} 这一组的 ${n} 张`;
-  return `${who}会换成 ${stem} 的${groups}。别的设置不变。`;
+  return `${who}会换成 ${stem} 的${text}。别的设置不变。`;
 }
 
 /** 选的照片（04d、选择栏）的说明句。 */
-export function pickBody(n: number, stem: string): string {
-  const groups = pasteState.clip ? groupsAnd(pasteState.clip.groups) : '';
-  return `选中的 ${n} 张会换成 ${stem} 的${groups}。别的设置不变。`;
+export function pickBody(n: number, stem: string, groups?: readonly GroupId[]): string {
+  const list = groups ?? pasteState.clip?.groups;
+  const text = list ? groupsAnd(list) : '';
+  return `选中的 ${n} 张会换成 ${stem} 的${text}。别的设置不变。`;
 }
 
 export interface ConfirmOptions {
@@ -278,6 +280,8 @@ export interface ConfirmOptions {
   body: string;
   targets: Photo[];
   range: string;
+  /** 可选子集（用于选择性粘贴超过 20 张或包含裁剪/几何时的确认框）。 */
+  groups?: readonly GroupId[];
   afterApply: () => void;
   /** 从编辑器套用：先回到网格，结果写在网格的底栏上（设计稿 04e）。 */
   leaveFirst?: boolean;
@@ -304,7 +308,7 @@ export function openConfirm(host: HTMLElement, api: AppApi, options: ConfirmOpti
     view.close();
     options.onGo?.();
     if (options.leaveFirst) api.back();
-    void pasteState.apply(api, options.targets, options.range).then(() => options.afterApply());
+    void pasteState.apply(api, options.targets, options.range, options.groups).then(() => options.afterApply());
   });
 }
 
@@ -327,8 +331,7 @@ export function pasteBar(api: AppApi, onChange: () => void): HTMLElement | null 
     undo.prepend(icon(PASTE_ICON.undo));
     undo.dataset.act = 'undo';
     undo.addEventListener('click', () => {
-      pasteState.revert(api);
-      onChange();
+      if (pasteState.revert(api) !== null) onChange();
     });
     dock.append(ok, text, undo);
     return dock;

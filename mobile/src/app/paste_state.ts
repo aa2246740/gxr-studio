@@ -255,19 +255,26 @@ export class PasteState {
     return out;
   }
 
-  /** 套用到这些照片（同步、在内存里，按时间片）。完成后底栏写结果和「撤销」。 */
-  async apply(api: AppApi, photos: readonly Photo[], range: string): Promise<Outcome[]> {
+  /** 套用到这些照片（同步、在内存里，按时间片；可选 groups 子集用于选择性粘贴）。完成后底栏写结果和「撤销」。 */
+  async apply(
+    api: AppApi,
+    photos: readonly Photo[],
+    range: string,
+    groups?: readonly GroupId[],
+  ): Promise<Outcome[]> {
     const clip = this.clip;
     if (!clip || this.busy) return [];
+    const want = (groups ?? clip.groups).filter((g) => clip.groups.includes(g));
+    if (!want.length) return [];
     this.busy = true;
     const session = api.session();
     const batchId = `p${(batchSeq += 1)}`;
     const targets = photos.filter((photo) => api.photo(photo.id) === photo).map((photo) => targetOf(photo));
     let outcomes: Outcome[] = [];
     try {
-      const needsGeom = clip.groups.includes('geometry') || clip.groups.includes('crop');
+      const needsGeom = want.includes('geometry') || want.includes('crop');
       const coreApi = needsGeom ? await import('../core/api') : null;
-      outcomes = await pasteBatch(targets, clip, clip.groups, envOf(api), this.undo, batchId, {
+      outcomes = await pasteBatch(targets, clip, want, envOf(api), this.undo, batchId, {
         alive: () => api.session() === session,
         current: (id) => api.photo(id),
         budgetMs: this.budgetMs,
@@ -282,7 +289,7 @@ export class PasteState {
     const line = pasteMessage(shownOutcomes(outcomes, new Set(photos.filter((photo) => photo.diptych).map((photo) => photo.id))));
     const ids = new Set(outcomes.filter((r) => r.applied.length).map((r) => r.id));
     for (const id of ids) invalidateThumbs(api.photo(id));
-    if (used) this.setBar({ kind: 'applied', batchId, line, sub: `${range} · ${groupsText(clip.groups)}`, used, ids });
+    if (used) this.setBar({ kind: 'applied', batchId, line, sub: `${range} · ${groupsText(want)}`, used, ids });
     else this.setBar({ kind: 'info', line });
     this.edited(ids);
     return outcomes;
@@ -337,8 +344,9 @@ export class PasteState {
     }
   }
 
-  /** 「撤销」：这一批每张还原成套用之前；套用之后又改过的不动，并说明。 */
+  /** 「撤销」：这一批每张还原成套用之前；套用之后又改过的不动，并说明。正在套用下一批时拒绝插入撤销。 */
   revert(api: AppApi): string | null {
+    if (this.busy) return null;
     const bar = this.bar;
     if (bar?.kind !== 'applied') return null;
     const entries = this.undo.take(bar.batchId);

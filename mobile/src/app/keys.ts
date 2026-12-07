@@ -2,7 +2,6 @@
 // 开机时装一次（boot.ts）。所有面板都是「.scrim + 面板」一起挂上去的，这里看着 DOM 记下打开的先后；
 // 在 sheet_lifecycle.ts 登记过的编辑器面板，Esc 就是「取消」，调它登记的 onCancel；其余的等于点一下遮罩。
 // 自己处理 Esc 的面板（导出、关机图、下载兜底）先拿到按键并 preventDefault，这里就不再动别的。
-import { isComputer } from '../lib/save_mode';
 import { dismissDockPeek } from './ipad_dock';
 import { leaveStageFullView } from './stage_zoom';
 
@@ -11,11 +10,16 @@ export interface KeyHooks {
   back(): void;
 }
 
-/** 网格的选择模式（「选择」和「选要套用的照片」）。 */
+/** 网格的选择模式与快捷操作（「选择」、「选要套用的照片」以及 Cmd/Ctrl+C/V/Shift+V/Z/A）。 */
 export interface GridMode {
   active(): boolean;
+  enter?(): void;
   leave(): void;
   selectAll(): void;
+  copy?(): void;
+  paste?(): void;
+  pasteSelective?(): void;
+  undo?(): boolean;
 }
 
 /** 编辑器撤销 / 重做快捷键回调（⌘Z / ⇧⌘Z / Ctrl+Z / Ctrl+Y）。 */
@@ -239,20 +243,25 @@ function onKey(ev: KeyboardEvent, shell: HTMLElement, hooks: KeyHooks): void {
   const mac = isMacPlatform();
   if (!ev.altKey && ((modKey(ev) && lower === 'z') || (!mac && ev.ctrlKey && !ev.metaKey && !ev.shiftKey && lower === 'y'))) {
     const wrongMod = mac ? ev.ctrlKey : ev.metaKey;
-    if (wrongMod || hooks.screen() !== 'editor' || !editorHistoryKeys || pressed > 0 || sheetOpen() || hasOpenPopover()) return;
-    ev.preventDefault();
-    if (lower === 'y' || ev.shiftKey) editorHistoryKeys.redo();
-    else editorHistoryKeys.undo();
+    if (wrongMod || pressed > 0 || sheetOpen() || hasOpenPopover()) return;
+    const screen = hooks.screen();
+    if (screen === 'editor' && editorHistoryKeys) {
+      ev.preventDefault();
+      if (lower === 'y' || ev.shiftKey) editorHistoryKeys.redo();
+      else editorHistoryKeys.undo();
+      return;
+    }
+    if (screen === 'grid' && lower === 'z' && !ev.shiftKey && !ev.repeat && gridMode?.undo?.()) {
+      ev.preventDefault();
+    }
     return;
   }
-  if (!ev.altKey && !ev.shiftKey && modKey(ev) && (lower === 'c' || lower === 'v')) {
+  // 放行外接硬件键盘（含 iPad 妙控键盘）：只有真实修饰键按下才会触发，不阻塞触屏操作。
+  if (!ev.altKey && modKey(ev) && (lower === 'c' || lower === 'v')) {
     const wrongMod = mac ? ev.ctrlKey : ev.metaKey;
     if (
       wrongMod ||
       ev.repeat ||
-      !isComputer() ||
-      hooks.screen() !== 'editor' ||
-      !editorCopyPasteKeys ||
       pressed > 0 ||
       sheetOpen() ||
       hasOpenPopover() ||
@@ -260,14 +269,33 @@ function onKey(ev: KeyboardEvent, shell: HTMLElement, hooks: KeyHooks): void {
     ) {
       return;
     }
-    ev.preventDefault();
-    if (lower === 'c') editorCopyPasteKeys.copy();
-    else editorCopyPasteKeys.paste();
+    const screen = hooks.screen();
+    if (screen === 'editor' && !ev.shiftKey && editorCopyPasteKeys) {
+      ev.preventDefault();
+      if (lower === 'c') editorCopyPasteKeys.copy();
+      else editorCopyPasteKeys.paste();
+      return;
+    }
+    if (screen === 'grid' && gridMode) {
+      if (lower === 'c' && !ev.shiftKey && gridMode.copy) {
+        ev.preventDefault();
+        gridMode.copy();
+      } else if (lower === 'v' && !ev.shiftKey && gridMode.paste) {
+        ev.preventDefault();
+        gridMode.paste();
+      } else if (lower === 'v' && ev.shiftKey && gridMode.pasteSelective) {
+        ev.preventDefault();
+        gridMode.pasteSelective();
+      }
+    }
     return;
   }
-  if ((ev.key === 'a' || ev.key === 'A') && modKey(ev) && !ev.altKey && !ev.shiftKey) {
-    if (hooks.screen() !== 'grid' || sheetOpen() || !gridMode?.active()) return;
+  if (lower === 'a' && modKey(ev) && !ev.altKey && !ev.shiftKey) {
+    const wrongMod = mac ? ev.ctrlKey : ev.metaKey;
+    if (wrongMod || hooks.screen() !== 'grid' || sheetOpen() || hasOpenPopover() || !gridMode) return;
+    if (window.getSelection()?.toString()) return;
     ev.preventDefault();
+    if (!gridMode.active()) gridMode.enter?.();
     gridMode.selectAll();
   }
 }

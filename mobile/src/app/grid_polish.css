@@ -81,3 +81,63 @@
   font: 400 13px/18px var(--font-ui);
   text-align: center;
 }
+
+/* 仅对照片格子禁用触屏系统长按弹出，保留页面其余区域文本选择与原生右键。 */
+.gscroll .cell {
+  -webkit-touch-callout: none;
+}
+
+/* 剪贴板复制来源照片左上角轻量标记；进入多选后隐藏以免与勾选框 .ck 重叠。 */
+.cell .src-bdg {
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  background: rgba(24, 24, 28, 0.84);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--accent-text);
+  font-size: 10px;
+  line-height: 14px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  pointer-events: none;
+  z-index: 2;
+}
+.gscroll.sel .cell .src-bdg {
+  display: none;
+}
+
+/* 批量/单张粘贴成功后的 ~600ms 格子高亮反馈。 */
+.cell.pasted-flash::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2.5px var(--accent-text);
+  background: rgba(255, 255, 255, 0.12);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cell.pasted-flash::after {
+    animation: gxr-pasted-flash 0.62s ease-out forwards;
+  }
+}
+@keyframes gxr-pasted-flash {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 选择性粘贴表：剪贴板未包含的组置灰禁用。 */
+.optrow.unavail {
+  opacity: 0.44;
+  cursor: default;
+}
+
+/* 手机长按底部动作表禁用项样式。 */
+.grid-action-sheet .lrow:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
