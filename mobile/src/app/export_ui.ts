@@ -6,10 +6,13 @@ import { ExportCore, calibPack, type RunResult } from '../core/export_api';
 import { cloneExportPreset, getActiveExportPreset, presetFingerprint, watchExportPreset } from '../lib/export_presets';
 import { hdrAvailable } from '../lib/hdr_text';
 import { loadExportHalfframe, loadExportHdr, loadExportQuality, loadExportSize } from '../lib/prefs';
+import { isComputer } from '../lib/save_mode';
+import { saveSessionCrumb } from '../lib/session_note';
 import type { Book } from './book';
 import { el } from './dom';
 import { ExportBatch, ScreenWake, PAGE_BUDGET_BYTES, STAGE_CAP_BYTES, STAGE_CAP_HDR_BYTES, type BatchHost, type BatchItem } from './export_batch';
 import { estimatePeak, type BatchFonts } from './export_budget';
+import { exportReceiptText, markExportedEntries, type HandoffKind } from './export_feedback';
 import { handOff, handOffChunks, showDownloadBackup, type DownloadBackup } from './export_handoff';
 import { mountExportSheet, type OpenedExportSheet } from './export_options';
 import { setExportPaused } from './export_pause';
@@ -58,6 +61,7 @@ export interface ExportApp {
   book(): Book;
   lutBook?(): LutBook;
   markGone(id: string, version: number): void;
+  onExported?(ids: readonly string[]): void;
 }
 
 type View = 'progress' | 'noshare';
@@ -195,6 +199,9 @@ export class ExportFlow {
     return true;
   }
 
+  /** 页面进后台时释放空闲导出 Worker（有在跑或挂起批次时不动）。 */
+  trimIdle(): void { if (!this.batch || (this.batch.phase !== 'running' && this.batch.phase !== 'held')) this.core.trimIdle(); }
+
   /** 清空照片：这一批和排队任务全部停下，待存成片与失败全丢，晚到的结果不会再到共享这一步。 */
   clear(): void {
     this.closeSheet();
@@ -326,7 +333,7 @@ export class ExportFlow {
     const host: BatchHost = {
       run: (item, index) => this.run(item, index),
       stop: () => this.core.stop(),
-      idle: () => this.core.release(),
+      idle: () => this.core.release(!isComputer() && this.queue.queuedCount() === 0),
       session: () => this.app.session(),
       photo: (id) => {
         const p = this.app.photo(id);
@@ -414,6 +421,7 @@ export class ExportFlow {
 
   private busy(on: boolean): void {
     setExportPaused(on);
+    saveSessionCrumb(this.app.photos().length, on);
     this.wake.set(on, () => this.batch?.phase === 'running');
   }
 
@@ -704,8 +712,9 @@ export class ExportFlow {
     if (this.redoStale(picked)) return;
     const session = this.app.session();
     const ids = picked.map((e) => e.id);
-    const done = () => {
+    const done = (how: HandoffKind, withBackup = false) => {
       if (this.app.session() !== session) return;
+      this.recordExported(picked, how, undefined, withBackup);
       const owed = this.queue.takeOwed();
       this.view = 'progress';
       this.detailsOpen = false;
@@ -714,35 +723,35 @@ export class ExportFlow {
       this.paint();
       this.redo(owed);
     };
-    // 取消共享面板：保留 carryover，仍在栏上。
-    this.handedOff(handOff(picked.map((e) => e.file), done), picked, done);
+    this.handedOff(handOff(picked.map((e) => e.file), () => done('share')), picked, done);
   }
 
-  /** 必须在点击里同步调用，前面不能有 await：共享面板（电脑上是下载）要这次点击的用户激活。 */
   private share(batch: ExportBatch | null, picked: ReadyEntry[]): void {
     if (this.redoStale(picked)) return;
     const ids = picked.map((e) => e.id);
-    const done = () => {
+    const done = (how: HandoffKind, withBackup = false) => {
       if (this.batch !== batch) return;
-      const owed = this.queue.takeOwed(); // 交完再重做改过的那几张（先交出去的不会被拷回 carryover）
+      this.recordExported(picked, how, batch?.revs, withBackup);
+      const owed = this.queue.takeOwed();
       if (this.chunk + 1 < this.chunks.length) {
         this.queue.markChunkShared(ids);
         this.chunk += 1;
         this.paint();
       } else {
-        this.finishShare(batch); // 最后一批交出后自动收起，不再多点一次「好」。
+        this.finishShare(batch);
       }
       this.redo(owed);
     };
-    // 关掉了面板（AbortError）或别的失败：留在就绪条，文件还在。
-    this.handedOff(handOff(picked.map((e) => e.file), done), picked, done);
+    this.handedOff(handOff(picked.map((e) => e.file), () => done('share')), picked, done);
   }
 
-  /**
-   * 电脑上下载了就算交出去了，一个还是几个都一样，和共享面板成功一样在这次点击里收尾（放掉这一批、接着做排着的）。
-   * 几个文件时浏览器可能拦下后面的：收尾之前先把这几个文件抄进兜底链接表，表不跟着队列走。没有共享面板：给下载链接。
-   */
-  private handedOff(how: ReturnType<typeof handOff>, picked: readonly ReadyEntry[], done: () => void): void {
+  private recordExported(picked: readonly ReadyEntry[], how: HandoffKind, revs?: ReadonlyMap<string, number>, withBackup = false): void {
+    const updated = markExportedEntries((id) => this.app.photo(id), picked, revs);
+    if (updated.length) this.app.onExported?.(updated);
+    if (!withBackup) showToast(this.shell, exportReceiptText(how, picked.length));
+  }
+
+  private handedOff(how: ReturnType<typeof handOff>, picked: readonly ReadyEntry[], done: (kind: HandoffKind, withBackup?: boolean) => void): void {
     if (how === 'share') return;
     if (how === 'none') {
       this.view = 'noshare';
@@ -756,7 +765,7 @@ export class ExportFlow {
       backup = showDownloadBackup(this.shell, picked.map((e) => e.file), how === 'zip');
       this.backup = backup;
     }
-    done();
+    done(how, Boolean(backup));
     if (backup && this.backup === backup) backup.focus();
   }
 

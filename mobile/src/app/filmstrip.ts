@@ -3,7 +3,7 @@
 
 import { groupByGap, type TimeGroup } from '../lib/group';
 import { button, el } from './dom';
-import { paintFormatBadge } from './grid_cell';
+import { paintExportedBadge, paintFormatBadge } from './grid_cell';
 import { formatView } from './grid_filter';
 import { photoMs, type AppApi, type Photo } from './model';
 
@@ -139,6 +139,7 @@ export class FilmstripView {
       if (active) btn.setAttribute('aria-current', 'true');
       const canvas = this.drawThumb(btn, photo);
       paintFormatBadge(btn, photo); // 和网格同一个右上角 DNG / JPG 角标
+      paintExportedBadge(btn, photo);
       btn.addEventListener('click', () => {
         if (id !== this.currentId) this.api.open(id);
       });
@@ -157,7 +158,14 @@ export class FilmstripView {
     const cv = document.createElement('canvas');
     cv.width = bmp.width;
     cv.height = bmp.height;
-    cv.getContext('2d')?.drawImage(bmp, 0, 0);
+    const ctx = cv.getContext('2d');
+    if (!ctx) {
+      cv.width = 0;
+      cv.height = 0;
+      btn.append(el('span', 'raw', photo.dng ? 'RAW' : 'JPG'));
+      return null;
+    }
+    ctx.drawImage(bmp, 0, 0);
     btn.append(cv);
     return cv;
   }

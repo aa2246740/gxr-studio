@@ -3,6 +3,7 @@ import { camFilesRememberedLabel } from '../lib/camfiles';
 import { cardHelpTitle, deviceName, isComputerDevice, saveWord, thisDevice } from '../lib/device';
 import { FONT_LICENCE_LABELS, FONT_LICENCES } from '../lib/font_assets';
 import { button, el, icon, ICON } from './dom';
+import { getReloadNote } from './app_lifecycle';
 import { FOLDER_PICK_LABEL, folderPickNote, pickFolder } from './file_drop';
 import './folder_pick.css';
 
@@ -70,6 +71,12 @@ function paintStartBody(screen: HTMLElement, body: HTMLElement, api: AppApi): vo
   );
   priv.prepend(icon(ICON.lock));
 
+  const reloadMsg = getReloadNote();
+  const reloadEl = reloadMsg ? el('p', 'start-reload-note', reloadMsg) : null;
+  if (reloadEl) {
+    reloadEl.dataset.state = 'reload-note';
+    reloadEl.setAttribute('role', 'status');
+  }
   const cta = el('div', 'cta start-cta');
   if (dat) {
     const status = el('p', 'start-status', `相机配方文件${camFilesRememberedLabel(dat.generation)}`);
@@ -78,7 +85,7 @@ function paintStartBody(screen: HTMLElement, body: HTMLElement, api: AppApi): vo
     pick.dataset.act = 'pick-photos';
     pick.addEventListener('click', () => api.addPhotos());
     cta.append(...withFolder(pick, computer));
-    body.append(picture, heading, lead, status, priv, cta);
+    body.append(picture, heading, lead, status, priv, ...(reloadEl ? [reloadEl] : []), cta);
   } else {
     const pickFiles = button('btn primary lg block', book.datBusy ? '正在读取相机配方文件…' : '选相机配方文件');
     pickFiles.dataset.act = 'pick-camfiles';
@@ -88,7 +95,7 @@ function paintStartBody(screen: HTMLElement, body: HTMLElement, api: AppApi): vo
     pickPhotos.dataset.act = 'pick-photos';
     pickPhotos.addEventListener('click', () => api.addPhotos());
     cta.append(pickFiles, ...withFolder(pickPhotos, computer));
-    body.append(picture, heading, lead, priv);
+    body.append(picture, heading, lead, priv, ...(reloadEl ? [reloadEl] : []));
     if (book.datError) {
       const err = el('p', 'bad small start-err', book.datError);
       err.dataset.state = 'start-dat-error';

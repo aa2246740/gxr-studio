@@ -94,6 +94,8 @@ export interface Photo {
    * 撤销套用时核对它，和桌面 sidecar 的 rev 一样：套用之后又改过的不还原。
    */
   rev: number;
+  /** 最近一次成功交出（下载或共享）时的编辑版本；后续再修改会使 rev 前进而自动取消「已导出」标记。 */
+  exportedRev?: number | null;
   /** 选中的配方。和调整一样是这张照片这次的编辑状态；换片、重新选同一张都留着。 */
   choice: Choice | null;
   /** 显式关闭拍摄配方采用（如套用了仅含 LUT 的剪贴板，对应桌面 sidecar recipe: null）。 */
@@ -121,6 +123,11 @@ export interface Photo {
   copy?: number;
   /** 文件所在的文件夹（webkitRelativePath 的目录）；浏览器没给就是空的。配对 RAW+JPG 和半格邻居先看它。 */
   folder?: string;
+}
+
+/** 当前编辑版本是否已成功导出并交出（下载或共享）。 */
+export function isPhotoExported(photo: Pick<Photo, 'rev' | 'exportedRev'>): boolean {
+  return photo.exportedRev != null && photo.exportedRev === photo.rev;
 }
 
 /** 界面上这张照片叫什么：第一份是文件名，同名另外留下的写「名字 (2)」。网格、编辑器、复制套用和导出的字都用它。 */

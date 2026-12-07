@@ -1,0 +1,50 @@
+/* 网格与胶片条「已导出」角标及开始页异常重载提示（独立样式表，保持 shell.css 不超行）。 */
+
+.cell .exp {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(24, 128, 68, 0.88);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.cell .exp .ico {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.5;
+}
+
+.cell:has(.edt) .exp {
+  right: 30px;
+}
+
+.ipad-filmstrip .cell .exp {
+  width: 16px;
+  height: 16px;
+  right: 3px;
+  bottom: 3px;
+  border-radius: 4px;
+}
+
+.ipad-filmstrip .cell .exp .ico {
+  width: 10px;
+  height: 10px;
+}
+
+.start-reload-note {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font: 400 13px/18px var(--font-ui);
+  text-align: center;
+}
