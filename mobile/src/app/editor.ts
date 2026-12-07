@@ -11,6 +11,7 @@ import { mountCurves, previewCurve, type CurvesView } from './curves_view';
 import { shouldCompactDock } from './dock_state';
 import { el } from './dom';
 import { EditorBand, positionFloatHist } from './editor_band';
+import { EditorThumbCapturer } from './edited_thumb_render';
 import { EditorBar, type BandTool, type BarTool } from './editor_bar';
 import { createHistWidget, editedFlagsOf, fitGpuCanvas, HistPoller, observeStageBox, syncEditorBarOrder, type HistWidget, type StageBoxCache } from './editor_hist';
 import { EditorHistoryController } from './editor_history_wire';
@@ -90,6 +91,10 @@ export class EditorView {
   private compareBtn: CompareButton | null = null;
   private samePrev: SameAsPrevUi | null = null;
   private stageMenu: StageContextMenu | null = null;
+  private readonly thumbCap = new EditorThumbCapturer({
+    api: () => this.api, engine: () => this.engine, photo: () => this.photo, mode: () => this.mode,
+    recipeKey: () => this.recipeKey, lutToken: () => this.lutToken, dragging: () => this.dragging, holding: () => this.holding,
+  });
   private readonly historyCtrl: EditorHistoryController;
   private readonly host: HTMLElement;
   private readonly shell: HTMLElement;
@@ -160,12 +165,11 @@ export class EditorView {
     this.enterDrag();
   }
 
-  /** 原地同步胶片条上的「已导出」角标（导出交出或撤销/编辑后无需重开编辑器）。 */
-  syncExported(ids?: readonly string[]): void {
-    this.ipad?.syncExported(ids);
-  }
+  syncExported(ids?: readonly string[]): void { this.ipad?.syncExported(ids); }
+  syncThumb(id: string): void { this.ipad?.syncThumb(id); }
 
   destroy(): void {
+    this.thumbCap.flush();
     cancelHostSheets(this.shell);
     this.openGen += 1;
     this.token += 1;
@@ -686,7 +690,7 @@ export class EditorView {
   private updateEditedDots(): void {
     if (this.photo && this.bar) this.bar.setEdited(editedFlagsOf(this.photo));
     if (this.photo) { this.ipad?.refreshMore(this.photo); this.ipad?.syncExported([this.photo.id]); }
-    this.navCtrl?.refresh(); this.adjust?.syncCurvesDot(); this.samePrev?.sync();
+    this.navCtrl?.refresh(); this.adjust?.syncCurvesDot(); this.samePrev?.sync(); this.thumbCap.schedule();
   }
 
   /** 配方那边定下了舞台该用哪张烘焙表。 */
@@ -725,6 +729,7 @@ export class EditorView {
     this.requestHist(false, false);
     this.decor?.onLookChanged(this.dragging);
     this.hdr.sync();
+    if (!this.dragging && !this.holding) this.thumbCap.schedule();
   }
 
   private setLabel(text: string): void {

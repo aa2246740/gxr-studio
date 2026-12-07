@@ -15,6 +15,7 @@ import { bakeIn, calibCheck, importCalib, loadDefaultCalib, readDat, resolveReci
 import { camFilesIo, deletePack, loadWatermark } from '../lib/idb';
 import { installVisibilityTrim, initReloadNote, markExplicitClear, ScreenHistory, syncSessionState } from './app_lifecycle';
 import { Book } from './book';
+import { clearEditedThumbs, onEditedThumbChange, pruneEditedThumbs } from './edited_thumbs';
 import { lookCache } from './looks';
 import { afterFirstPaint, bindPickers, Chunk, clearChunkError, createBootDom, scheduleIdle, showChunkError } from './boot_lazy';
 import type { ShotHost } from './boot_shots';
@@ -143,10 +144,24 @@ class App implements AppApi {
     this.recipeBook.onChange(() => {
       // 换了相机配方文件或校准数据：旧表画的配方卡小图全部放掉。
       if (this.recipeBook.generationId() !== generation) {
-        generation = this.recipeBook.generationId();
-        lookCache.clear();
+        generation = this.recipeBook.generationId(); lookCache.clear(); clearEditedThumbs(true);
       }
       if (this.screen === 'grid') this.grid?.refresh();
+    });
+    let lutTokens = new Map<string, string>();
+    this.lutBookStore.onChange(() => {
+      const next = new Map<string, string>();
+      for (const rec of this.lutBookStore.list()) next.set(rec.cube_id, this.lutBookStore.renderToken(rec.cube_id));
+      const changed = new Set<string>();
+      for (const [id, tok] of next) if (lutTokens.get(id) !== tok) changed.add(id);
+      for (const id of lutTokens.keys()) if (!next.has(id)) changed.add(id);
+      lutTokens = next;
+      if (!changed.size) return;
+      pruneEditedThumbs((pid) => { const lut = this.byId.get(pid)?.lut; return Boolean(lut && changed.has(lut)); }, true);
+    });
+    onEditedThumbChange((id, reason) => {
+      if (this.screen === 'grid') { this.grid?.update(id); if (reason === 'clear') this.scheduleGridThumbs(); }
+      else this.editor?.syncThumb(id);
     });
     if (this.perfOn) {
       this.perf.hidden = false;
@@ -219,37 +234,14 @@ class App implements AppApi {
     return this.nav;
   }
 
-  photos(): Photo[] {
-    return this.ordered();
-  }
-
-  photo(id: string): Photo | undefined {
-    return this.byId.get(id);
-  }
-
-  order(): Order {
-    return this.sortOrder;
-  }
-
-  gap(): GapMinutes {
-    return this.gapMinutes;
-  }
-
-  ignored(): number {
-    return this.ignoredCount;
-  }
-
-  hasDat(): boolean {
-    return this.recipeBook.dat !== null;
-  }
-
-  book(): Book {
-    return this.recipeBook;
-  }
-
-  lutBook(): LutBook {
-    return this.lutBookStore;
-  }
+  photos(): Photo[] { return this.ordered(); }
+  photo(id: string): Photo | undefined { return this.byId.get(id); }
+  order(): Order { return this.sortOrder; }
+  gap(): GapMinutes { return this.gapMinutes; }
+  ignored(): number { return this.ignoredCount; }
+  hasDat(): boolean { return this.recipeBook.dat !== null; }
+  book(): Book { return this.recipeBook; }
+  lutBook(): LutBook { return this.lutBookStore; }
 
   lutGpu(): LutGpu {
     return this.lutGpuQueue;
@@ -411,7 +403,7 @@ class App implements AppApi {
   }
 
   private mountEditor(mod: typeof EditorChunk, photo: Photo): void {
-    this.cancelRawWarm();
+    this.cancelRawWarm(); this.editorMod?.cancelGridThumbPass();
     this.grid?.destroy(); this.grid = null;
     this.closeEditor();
     this.resetPerf();
@@ -469,7 +461,7 @@ class App implements AppApi {
     this.prebake.cancel();
     this.closeEditor();
     for (const photo of this.byId.values()) releaseBitmaps(photo);
-    this.byId.clear();
+    clearEditedThumbs(); this.byId.clear();
     this.recipeBook.clearSessionCamFiles();
     this.ignoredCount = 0;
     this.warm = null; markExplicitClear(); this.showStart();
@@ -562,10 +554,17 @@ class App implements AppApi {
     this.shell.dataset.screen = 'grid';
     if (this.screen !== 'grid') this.resetPerf();
     if (!this.grid || remount || this.screen !== 'grid') {
-      this.grid?.destroy(); this.grid = new mod.GridView(this.view, this);
+      this.grid?.destroy(); this.grid = new mod.GridView(this.view, this, () => this.scheduleGridThumbs());
       this.grid.show(focus);
     } else this.grid.refresh();
-    this.screen = 'grid'; this.historyNav.leaveToGrid(); this.syncDock(); this.prewarmEditor();
+    this.screen = 'grid'; this.historyNav.leaveToGrid(); this.syncDock(); this.prewarmEditor(); this.scheduleGridThumbs();
+  }
+
+  private scheduleGridThumbs(): void {
+    if (this.screen !== 'grid' || !this.grid || !this.engine || !this.editorMod) return;
+    this.editorMod.scheduleGridThumbPass({
+      api: this, engine: () => this.engine, visibleIds: () => this.grid?.visibleIds() ?? [], isActive: () => this.screen === 'grid',
+    });
   }
 
   private syncDock(): void {

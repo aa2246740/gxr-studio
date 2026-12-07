@@ -239,6 +239,11 @@ export class IpadDock {
     this.filmstrip.syncExported(ids);
   }
 
+  /** 原地更新胶片条单张格子的成片缩略图。 */
+  syncThumb(id: string): void {
+    this.filmstrip.syncThumb(id);
+  }
+
   destroy(): void {
     this.clearTimers();
     this.syncOutsideListener(false);
