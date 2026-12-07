@@ -228,7 +228,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.ms.logo-sheet .logo-opt[data-logo="ricoh"]')?.classList.contains('on'), null, { timeout: 15_000 });
   out.facts.prefAfterDelete = await readPref(page);
 
-  // 5. 残留失效标志 ID 时静默回退，不弹缺失提示
+  // 5. 残留失效标志 ID（logoStore 已加载完成）：确定性等待加载后点击，静默回退且不弹缺失提示
   await page.evaluate((key) => {
     localStorage.setItem(key, JSON.stringify({ logo: 'logo_ghost_999', logo_size: 'small', logo_mode: 'mono' }));
   }, PREF_KEY);
@@ -237,12 +237,132 @@ try {
   await page.evaluate(() => { window.__seenToasts = []; });
   await importAndOpen(page, [manifest.photos[0]], 0);
   await openFrameTool(page);
-  await page.waitForTimeout(400);
+  await page.evaluate(async () => {
+    const { logoStore } = await import('/src/app/logo_store.ts');
+    await logoStore.ensureLoaded();
+  });
+  await page.waitForFunction(async () => {
+    const { logoStore } = await import('/src/app/logo_store.ts');
+    return logoStore.loadedOk();
+  }, null, { timeout: 15_000 });
   await clickCard(page, 'leica');
-  await page.waitForTimeout(400);
+  await page.waitForFunction(
+    (key) => JSON.parse(localStorage.getItem(key) || 'null')?.logo === 'ricoh',
+    PREF_KEY,
+    { timeout: 15_000 },
+  );
   out.facts.afterGhostBorder = await currentBorder(page);
   out.facts.prefAfterGhost = await readPref(page);
   out.facts.ghostToasts = await page.evaluate(() => window.__seenToasts ?? []);
+
+  // 6. 竞态回归：logoStore 尚未加载完成时点选样式（继承失效标志），随后改色、加载完成触发静默回退，
+  //    再撤销/重做不应弹出缺失提示，也不应带回失效标志/旧尺寸/旧颜色模式。
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('__hold_logo_idb') !== '1') return;
+    sessionStorage.removeItem('__hold_logo_idb');
+    const waiters = [];
+    window.__releaseLogoIdb = () => {
+      while (waiters.length) waiters.shift()();
+    };
+    const origTx = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (storeNames, mode, options) {
+      const tx = options !== undefined ? origTx.call(this, storeNames, mode, options) : origTx.call(this, storeNames, mode);
+      const isLogos = storeNames === 'logos' || (Array.isArray(storeNames) && storeNames.includes('logos'));
+      if (isLogos && mode === 'readonly') {
+        let held = true;
+        let origComplete = null;
+        let savedEv = null;
+        Object.defineProperty(tx, 'oncomplete', {
+          configurable: true,
+          get() { return origComplete; },
+          set(fn) {
+            origComplete = fn;
+            if (!held && savedEv && typeof fn === 'function') fn.call(tx, savedEv);
+          },
+        });
+        tx.addEventListener('complete', (ev) => {
+          savedEv = ev;
+          if (!held) return;
+          waiters.push(() => {
+            held = false;
+            if (typeof origComplete === 'function') origComplete.call(tx, savedEv);
+          });
+        });
+      }
+      return tx;
+    };
+  });
+  await page.evaluate((key) => {
+    localStorage.setItem(key, JSON.stringify({ logo: 'logo_ghost_race', logo_size: 'large', logo_mode: 'orig' }));
+    sessionStorage.setItem('__hold_logo_idb', '1');
+  }, PREF_KEY);
+  await page.reload();
+  await waitBoot(page);
+  await page.evaluate(() => { window.__seenToasts = []; });
+  await importAndOpen(page, [manifest.photos[0]], 0);
+  await openFrameTool(page);
+  out.facts.raceLoadedBeforeClick = await page.evaluate(async () => {
+    const { logoStore } = await import('/src/app/logo_store.ts');
+    return logoStore.loaded();
+  });
+  await clickCard(page, 'leica');
+  out.facts.raceBorderBeforeLoad = await currentBorder(page);
+  await openFrameOpts(page);
+  await page.locator('.panel.frame .swc[data-color="black"]').click();
+  await page.waitForFunction(() => window.__gxrEdits?.()[0]?.border?.color === 'black', null, { timeout: 15_000 });
+  await page.evaluate(() => window.__releaseLogoIdb?.());
+  await page.waitForFunction(
+    (key) =>
+      window.__gxrEdits?.()[0]?.border?.logo === 'ricoh' &&
+      JSON.parse(localStorage.getItem(key) || 'null')?.logo === 'ricoh',
+    PREF_KEY,
+    { timeout: 15_000 },
+  );
+  out.facts.raceBorderAfterLoad = await currentBorder(page);
+  out.facts.raceHistoryCounts = await page.evaluate(() => {
+    const id = document.querySelector('.screen.editor .nav')?.dataset.photoId ?? '';
+    return window.__gxrHistory?.counts(id) ?? null;
+  });
+  await page.locator('.screen.editor .nav [data-act="undo"]').click();
+  await page.waitForFunction(() => window.__gxrEdits?.()[0]?.border?.color === 'white', null, { timeout: 15_000 });
+  out.facts.raceBorderAfterUndo = await currentBorder(page);
+  await page.locator('.screen.editor .nav [data-act="redo"]').click();
+  await page.waitForFunction(() => window.__gxrEdits?.()[0]?.border?.color === 'black', null, { timeout: 15_000 });
+  out.facts.raceBorderAfterRedo = await currentBorder(page);
+  out.facts.racePrefAfter = await readPref(page);
+  out.facts.raceToasts = await page.evaluate(() => window.__seenToasts ?? []);
+
+  // 7. IndexedDB 读取失败时不误清已保存的自定义标志偏好
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('__fail_logo_idb') !== '1') return;
+    sessionStorage.removeItem('__fail_logo_idb');
+    const origTx = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (storeNames, mode, options) {
+      const isLogos = storeNames === 'logos' || (Array.isArray(storeNames) && storeNames.includes('logos'));
+      if (isLogos && mode === 'readonly') {
+        throw new DOMException('Simulated IDB outage', 'AbortError');
+      }
+      return options !== undefined ? origTx.call(this, storeNames, mode, options) : origTx.call(this, storeNames, mode);
+    };
+  });
+  await page.evaluate((key) => {
+    localStorage.setItem(key, JSON.stringify({ logo: 'logo_keep_on_err', logo_size: 'large', logo_mode: 'orig' }));
+    sessionStorage.setItem('__fail_logo_idb', '1');
+  }, PREF_KEY);
+  await page.reload();
+  await waitBoot(page);
+  await importAndOpen(page, [manifest.photos[0]], 0);
+  await openFrameTool(page);
+  await page.evaluate(async () => {
+    const { logoStore } = await import('/src/app/logo_store.ts');
+    await logoStore.ensureLoaded();
+  });
+  out.facts.idbErrState = await page.evaluate(async () => {
+    const { logoStore } = await import('/src/app/logo_store.ts');
+    return { loaded: logoStore.loaded(), loadedOk: logoStore.loadedOk() };
+  });
+  await clickCard(page, 'leica');
+  out.facts.prefAfterIdbErr = await readPref(page);
   out.ok = true;
 } catch (err) {
   out.error = String(err?.message ?? err).split('\n')[0].slice(0, 300);

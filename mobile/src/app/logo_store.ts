@@ -45,12 +45,18 @@ export class LogoStore {
   private byId = new Map<string, StoredLogo>();
   private canvases = new Map<string, HTMLCanvasElement>();
   private isLoaded = false;
+  private loadOk = false;
   private loading: Promise<LogoInfo[]> | null = null;
   private rev = 0;
   private listeners = new Set<() => void>();
 
   loaded(): boolean {
     return this.isLoaded;
+  }
+
+  /** 仅当 IndexedDB 目录至少成功读取过一次时为 true；读取失败时返回 false，避免把故障误判为空目录。 */
+  loadedOk(): boolean {
+    return this.isLoaded && this.loadOk;
   }
 
   revision(): number {
@@ -104,6 +110,7 @@ export class LogoStore {
         this.rows = rows;
         this.byId = new Map(rows.map((row) => [row.id, row]));
         this.isLoaded = true;
+        this.loadOk = true;
         this.loading = null;
         this.emit();
         return this.list();
@@ -111,6 +118,7 @@ export class LogoStore {
       .catch(() => {
         this.loading = null;
         this.isLoaded = true;
+        this.loadOk = false;
         return this.list();
       });
     return this.loading;

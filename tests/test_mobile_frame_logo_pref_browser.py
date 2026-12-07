@@ -118,3 +118,30 @@ def test_mobile_frame_logo_pref_persists_across_photos_and_reload(tmp_path: Path
     }, why
     assert f["prefAfterGhost"] == {"logo": "ricoh", "logo_size": "small", "logo_mode": "auto"}, why
     assert not any("标志" in msg and ("删" in msg or "找不到" in msg) for msg in f["ghostToasts"]), why
+
+    # 竞态回归：logoStore 未加载完成时继承失效标志、改色、加载完成后静默回退并清理撤销/重做栈
+    assert f["raceLoadedBeforeClick"] is False, why
+    assert f["raceBorderBeforeLoad"] == {
+        "style": "leica",
+        "logo": "logo_ghost_race",
+        "show_logo": True,
+        "logo_mode": "orig",
+        "logo_size": "large",
+    }, why
+    expected_healed = {
+        "style": "leica",
+        "logo": "ricoh",
+        "show_logo": True,
+        "logo_mode": "auto",
+        "logo_size": "medium",
+    }
+    assert f["raceBorderAfterLoad"] == expected_healed, why
+    assert f["raceHistoryCounts"] == {"undo": 2, "redo": 0}, why
+    assert f["raceBorderAfterUndo"] == expected_healed, why
+    assert f["raceBorderAfterRedo"] == expected_healed, why
+    assert f["racePrefAfter"] == {"logo": "ricoh", "logo_size": "large", "logo_mode": "auto"}, why
+    assert not any("标志" in msg and ("删" in msg or "找不到" in msg) for msg in f["raceToasts"]), why
+
+    # IndexedDB 读取失败不误清偏好
+    assert f["idbErrState"] == {"loaded": True, "loadedOk": False}, why
+    assert f["prefAfterIdbErr"] == {"logo": "logo_keep_on_err", "logo_size": "large", "logo_mode": "orig"}, why

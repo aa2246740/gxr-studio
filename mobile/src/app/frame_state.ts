@@ -62,11 +62,49 @@ const inFlightMeta = new WeakMap<
   Photo,
   { version: number; dng: File | null; jpg: File | null; promise: Promise<FrameMetaResult | null> }
 >();
-/** 记录在 logoStore 尚未加载完成时自动继承的自定义标志，若加载后缺失则静默回退，不弹误导提示。 */
-const inheritedPendingLogo = new WeakMap<Photo, { version: number; logo: string }>();
+/** 记录在 logoStore 尚未加载完成时自动继承的自定义标志，若加载后缺失则静默回退并同步改写历史栈，不弹误导提示。 */
+const inheritedPendingLogo = new WeakMap<Photo, { version: number; logos: Set<string> }>();
+
+export type BorderHistoryAmender = (
+  photo: Photo,
+  staleLogoId: string,
+  replacement: Pick<FrameSpec, 'logo' | 'show_logo' | 'logo_size' | 'logo_mode'>,
+) => void;
+
+let borderHistoryAmender: BorderHistoryAmender | null = null;
+
+/** 由 editor_history_wire 注册，用于在静默回退失效继承标志时就地清理撤销/重做栈。 */
+export function registerBorderHistoryAmender(fn: BorderHistoryAmender | null): void {
+  borderHistoryAmender = fn;
+}
+
+function recordPendingInheritedLogo(photo: Photo, logoId: string): void {
+  const existing = inheritedPendingLogo.get(photo);
+  if (existing && existing.version === photo.version) {
+    existing.logos.add(logoId);
+  } else {
+    inheritedPendingLogo.set(photo, { version: photo.version, logos: new Set([logoId]) });
+  }
+}
+
+function deletePendingInheritedLogo(photo: Photo, logoId: string): void {
+  const existing = inheritedPendingLogo.get(photo);
+  if (!existing) return;
+  if (existing.version !== photo.version) {
+    inheritedPendingLogo.delete(photo);
+    return;
+  }
+  existing.logos.delete(logoId);
+  if (existing.logos.size === 0) inheritedPendingLogo.delete(photo);
+}
+
+function hasPendingInheritedLogo(photo: Photo, logoId: string): boolean {
+  const existing = inheritedPendingLogo.get(photo);
+  return Boolean(existing && existing.version === photo.version && existing.logos.has(logoId));
+}
 
 const logoLookup = {
-  loaded: () => logoStore.loaded(),
+  loaded: () => logoStore.loadedOk(),
   has: (id: string) => Boolean(logoStore.info(id)),
 };
 
@@ -249,24 +287,31 @@ export function ensureFrameMeta(photo: Photo): Promise<FrameMetaResult | null> {
 }
 
 export function checkMissingLogo(photo: Photo, onToast?: (msg: string) => void): boolean {
-  if (!logoStore.loaded()) return false;
+  if (!logoStore.loadedOk()) return false;
   const id = photo.border.logo;
   if (!id || id === 'ricoh' || id === 'none') return false;
   if (logoStore.info(id)) {
-    const pending = inheritedPendingLogo.get(photo);
-    if (pending && pending.logo === id) inheritedPendingLogo.delete(photo);
+    deletePendingInheritedLogo(photo, id);
     return false;
   }
   clearDeletedFrameLogoPref(id);
-  const pending = inheritedPendingLogo.get(photo);
-  const silent = Boolean(pending && pending.version === photo.version && pending.logo === id);
-  inheritedPendingLogo.delete(photo);
+  const silent = hasPendingInheritedLogo(photo, id);
   photo.border = normalizeFrame(
     silent
       ? { ...photo.border, logo: 'ricoh', show_logo: true, logo_size: 'medium', logo_mode: 'auto' }
       : { ...photo.border, logo: 'ricoh', show_logo: true },
   );
-  if (!silent) onToast?.(MISSING_LOGO_TOAST);
+  if (silent) {
+    borderHistoryAmender?.(photo, id, {
+      logo: photo.border.logo,
+      show_logo: photo.border.show_logo,
+      logo_size: photo.border.logo_size,
+      logo_mode: photo.border.logo_mode,
+    });
+    if (borderHistoryAmender) deletePendingInheritedLogo(photo, id);
+  } else {
+    onToast?.(MISSING_LOGO_TOAST);
+  }
   return true;
 }
 
@@ -331,7 +376,9 @@ export function commitFrame(
   patch: Partial<FrameSpec>,
   onChanged?: () => void,
 ): boolean {
-  if ('logo' in patch || 'show_logo' in patch) inheritedPendingLogo.delete(photo);
+  if (typeof patch.logo === 'string' && patch.logo !== 'ricoh' && patch.logo !== 'none') {
+    deletePendingInheritedLogo(photo, patch.logo);
+  }
   const next = normalizeFrame({ ...photo.border, ...patch });
   if (sameFrameSpec(next, photo.border)) return false;
   photo.border = next;
@@ -346,13 +393,13 @@ export function commitSelectStyle(
   onChanged?: () => void,
 ): boolean {
   const inherited = resolveInheritedFrameLogo(photo.border, style, loadFrameLogoPref(), logoLookup);
-  if (inherited.missingCustomId) clearDeletedFrameLogoPref(inherited.missingCustomId);
+  if (inherited.missingCustomId && logoStore.loadedOk()) clearDeletedFrameLogoPref(inherited.missingCustomId);
   const selected = selectFrame(photo.border, style);
   const next = inherited.patch ? normalizeFrame({ ...selected, ...inherited.patch }) : selected;
   if (sameFrameSpec(next, photo.border)) return false;
   photo.border = next;
   if (inherited.pendingCustomId) {
-    inheritedPendingLogo.set(photo, { version: photo.version, logo: inherited.pendingCustomId });
+    recordPendingInheritedLogo(photo, inherited.pendingCustomId);
   }
   photo.rev += 1;
   onChanged?.();
