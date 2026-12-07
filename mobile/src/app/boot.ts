@@ -15,7 +15,7 @@ import { bakeIn, calibCheck, importCalib, loadDefaultCalib, readDat, resolveReci
 import { camFilesIo, deletePack, loadWatermark } from '../lib/idb';
 import { installVisibilityTrim, initReloadNote, markExplicitClear, ScreenHistory, syncSessionState } from './app_lifecycle';
 import { Book } from './book';
-import { clearEditedThumbs, onEditedThumbChange } from './edited_thumbs';
+import { clearEditedThumbs, onEditedThumbChange, pruneEditedThumbs } from './edited_thumbs';
 import { lookCache } from './looks';
 import { afterFirstPaint, bindPickers, Chunk, clearChunkError, createBootDom, scheduleIdle, showChunkError } from './boot_lazy';
 import type { ShotHost } from './boot_shots';
@@ -148,9 +148,15 @@ class App implements AppApi {
       }
       if (this.screen === 'grid') this.grid?.refresh();
     });
+    let lutSpaces = new Map<string, string | null>();
     this.lutBookStore.onChange(() => {
-      clearEditedThumbs(true);
-      if (this.screen === 'grid') this.grid?.refresh();
+      const next = new Map<string, string | null>();
+      for (const rec of this.lutBookStore.list()) next.set(rec.cube_id, rec.input_space ?? null);
+      const changed = new Set<string>();
+      for (const [id, sp] of lutSpaces) if (!next.has(id) || next.get(id) !== sp) changed.add(id);
+      lutSpaces = next;
+      if (!changed.size) return;
+      pruneEditedThumbs((pid) => { const lut = this.byId.get(pid)?.lut; return Boolean(lut && changed.has(lut)); }, true);
     });
     onEditedThumbChange((id, reason) => {
       if (this.screen === 'grid') { this.grid?.update(id); if (reason === 'clear') this.scheduleGridThumbs(); }

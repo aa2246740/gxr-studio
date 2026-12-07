@@ -196,13 +196,31 @@ export class EditorThumbCapturer {
     mySeq: number,
     flightKey: string,
   ): Promise<void> {
-    if (!engine.hasSource(source) || exportPaused()) return;
+    if (!engine.hasSource(source)) return;
+    if (exportPaused()) {
+      void whenExportIdle().then(() => {
+        if (mySeq !== this.seq || !this.dirty) return;
+        if (api.session() !== session || api.photo(photo.id) !== photo || photo.version !== version) return;
+        if (visualEditSignature(photo, api.book().generationId(), isLutAlive(api, photo)) !== sig) return;
+        void this.runReadback(api, engine, photo, session, version, sig, source, layer, look, mySeq, flightKey);
+      });
+      return;
+    }
     this.inFlightSig = flightKey;
     activeCaptures.add(photo.id);
     try {
       const geometry = await resolveGeometry(photo, layer);
       if (api.session() !== session || api.photo(photo.id) !== photo || photo.version !== version) return;
-      if (exportPaused() || visualEditSignature(photo, api.book().generationId(), isLutAlive(api, photo)) !== sig) return;
+      if (visualEditSignature(photo, api.book().generationId(), isLutAlive(api, photo)) !== sig) return;
+      if (exportPaused()) {
+        void whenExportIdle().then(() => {
+          if (mySeq !== this.seq || !this.dirty) return;
+          if (api.session() !== session || api.photo(photo.id) !== photo || photo.version !== version) return;
+          if (visualEditSignature(photo, api.book().generationId(), isLutAlive(api, photo)) !== sig) return;
+          void this.runReadback(api, engine, photo, session, version, sig, source, layer, look, mySeq, flightKey);
+        });
+        return;
+      }
       const out = await engine.thumb({ source, look, geometry, aspect: null, maxEdge: THUMB_MAX_EDGE });
       if (!out) return;
       if (api.session() !== session || api.photo(photo.id) !== photo || photo.version !== version) return;

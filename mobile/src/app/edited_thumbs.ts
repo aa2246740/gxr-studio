@@ -72,6 +72,15 @@ export function clearEditedThumbs(notify = false): void {
   for (const id of ids) emit(id, 'clear');
 }
 
+/** 仅淘汰并通知受影响的成片小图（例如某个 LUT 被删除或更改了输入色彩空间，导入/改名 LUT 不受影响）。 */
+export function pruneEditedThumbs(shouldDrop: (photoId: string) => boolean, notify = true): void {
+  const dropped: string[] = [];
+  for (const id of cache.keys()) {
+    if (shouldDrop(id) && cache.delete(id)) dropped.push(id);
+  }
+  if (notify) for (const id of dropped) emit(id, 'clear');
+}
+
 /** 网格、胶片条、套用确认小图与导出缩略图共用的取图入口。 */
 export function displayThumbOf(
   photo: Photo,
