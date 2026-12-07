@@ -284,8 +284,6 @@ export async function loadAllLogos(): Promise<StoredLogo[]> {
       tx.onabort = () => reject(tx.error ?? new Error('IndexedDB'));
     });
     return rows.sort((a, b) => a.createdAt - b.createdAt);
-  } catch {
-    return [];
   } finally {
     db.close();
   }

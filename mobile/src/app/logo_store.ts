@@ -2,6 +2,7 @@
 
 import { prepareLogo } from '../core/api';
 import type { LogoInfo } from '../lib/frame_spec';
+import { clearDeletedFrameLogoPref } from '../lib/frame_logo_pref';
 import { deleteStoredLogo, loadAllLogos, putStoredLogo, renameStoredLogo, type StoredLogo } from '../lib/idb';
 import { cleanLogoName, LOGO_ERR, LOGO_LIMITS, MISSING_LOGO_LINE, packLogoEntries } from '../lib/logo_key';
 
@@ -44,12 +45,18 @@ export class LogoStore {
   private byId = new Map<string, StoredLogo>();
   private canvases = new Map<string, HTMLCanvasElement>();
   private isLoaded = false;
+  private loadOk = false;
   private loading: Promise<LogoInfo[]> | null = null;
   private rev = 0;
   private listeners = new Set<() => void>();
 
   loaded(): boolean {
     return this.isLoaded;
+  }
+
+  /** 仅当 IndexedDB 目录至少成功读取过一次时为 true；读取失败时返回 false，避免把故障误判为空目录。 */
+  loadedOk(): boolean {
+    return this.isLoaded && this.loadOk;
   }
 
   revision(): number {
@@ -103,6 +110,7 @@ export class LogoStore {
         this.rows = rows;
         this.byId = new Map(rows.map((row) => [row.id, row]));
         this.isLoaded = true;
+        this.loadOk = true;
         this.loading = null;
         this.emit();
         return this.list();
@@ -110,6 +118,7 @@ export class LogoStore {
       .catch(() => {
         this.loading = null;
         this.isLoaded = true;
+        this.loadOk = false;
         return this.list();
       });
     return this.loading;
@@ -220,6 +229,7 @@ export class LogoStore {
     if (!wrote) return { ok: false, error: '已取消。' };
     this.rows = this.rows.filter((row) => row.id !== id);
     this.byId.delete(id);
+    clearDeletedFrameLogoPref(id);
     const oldCv = this.canvases.get(id);
     if (oldCv) {
       oldCv.width = 0;

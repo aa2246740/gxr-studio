@@ -6,6 +6,7 @@ import type { CropStage } from './crop_stage';
 import type { CurvesView } from './curves_view';
 import type { EditorMedia, MediaMode } from './editor_media';
 import type { EditorNavHandle } from './editor_nav';
+import { registerBorderHistoryAmender } from './frame_state';
 import type { FrameView } from './frame_view';
 import { setEditorHistoryKeys, type EditorHistoryKeys } from './keys';
 import type { LutView } from './lut_view';
@@ -59,6 +60,9 @@ export function syncHistoryApi(api: AppApi): void {
   exposeDevHistory(api);
   if (pasteWired) return;
   pasteWired = true;
+  registerBorderHistoryAmender((photo, staleLogoId, replacement) => {
+    editorHistory.amendBorderLogo(photo.id, photo.version, staleLogoId, replacement);
+  });
   pasteState.onEdit((ids) => {
     if (!boundApi) return;
     const session = boundApi.session();

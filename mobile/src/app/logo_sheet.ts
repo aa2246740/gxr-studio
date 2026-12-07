@@ -15,6 +15,13 @@ import {
   type RgbaPixels,
 } from '../lib/logo_key';
 import type { LogoMode, LogoSize } from '../lib/frame_spec';
+import {
+  loadFrameLogoPref,
+  resolveLogoPickPatch,
+  saveFrameLogoChoice,
+  saveFrameLogoMode,
+  saveFrameLogoSize,
+} from '../lib/frame_logo_pref';
 import { button, el, icon } from './dom';
 import { autoMonoMessage, commitFrame } from './frame_state';
 import { logoStore, MISSING_LOGO_TOAST } from './logo_store';
@@ -118,7 +125,9 @@ export function openLogoSheet(
 
   const applyLogo = (logo: string, showLogo: boolean): void => {
     if (!stillAlive()) return;
-    commitFrame(photo, { logo, show_logo: showLogo }, onUpdate);
+    const patch = resolveLogoPickPatch(photo.border, logo, showLogo, loadFrameLogoPref());
+    commitFrame(photo, patch, onUpdate);
+    saveFrameLogoChoice(patch.logo, patch.show_logo, photo.border);
     const monoMsg = autoMonoMessage(photo.border);
     if (monoMsg) showToast(host, monoMsg);
     render();
@@ -415,6 +424,7 @@ export function openLogoSheet(
           (logo_mode) => {
             if (!stillAlive()) return;
             commitFrame(photo, { logo_mode }, onUpdate);
+            saveFrameLogoMode(logo_mode, photo.border);
             render();
           },
         ),
@@ -433,6 +443,7 @@ export function openLogoSheet(
           (logo_size) => {
             if (!stillAlive()) return;
             commitFrame(photo, { logo_size }, onUpdate);
+            saveFrameLogoSize(logo_size, photo.border);
             render();
           },
         ),
@@ -684,7 +695,9 @@ export function openLogoSheet(
             return;
           }
           if (!stillAlive()) return;
-          commitFrame(photo, { logo: res.logo.id, show_logo: true }, onUpdate);
+          const patch = resolveLogoPickPatch(photo.border, res.logo.id, true, loadFrameLogoPref(), { isNewUpload: true });
+          commitFrame(photo, patch, onUpdate);
+          saveFrameLogoChoice(res.logo.id, true, photo.border);
           close();
           showToast(host, `已保存「${res.logo.name}」，并用在这个边框上。`);
           const monoMsg = autoMonoMessage(photo.border, res.logo);

@@ -249,6 +249,37 @@ export class EditorHistory {
     this.currentSession = null;
   }
 
+  /** 就地替换某张照片历史栈（含撤销与重做分支）中自动继承的失效标志，不新增步数。 */
+  amendBorderLogo(
+    photoId: string,
+    version: number | undefined,
+    staleLogoId: string,
+    replacement: {
+      logo: string;
+      show_logo: boolean;
+      logo_size: 'small' | 'medium' | 'large';
+      logo_mode: 'auto' | 'orig' | 'mono';
+    },
+  ): boolean {
+    const stack = this.stacks.get(photoId);
+    if (!stack || stack.version !== version) return false;
+    let amended = false;
+    for (let i = 0; i < stack.entries.length; i += 1) {
+      const entry = stack.entries[i];
+      if (!entry.border || entry.border.logo !== staleLogoId) continue;
+      entry.border = {
+        ...entry.border,
+        logo: replacement.logo,
+        show_logo: replacement.show_logo,
+        logo_size: replacement.logo_size,
+        logo_mode: replacement.logo_mode,
+      };
+      stack.signatures[i] = snapshotSignature(entry);
+      amended = true;
+    }
+    return amended;
+  }
+
   private step(session: number, photo: HistoryPhoto, delta: -1 | 1): HistoryStepResult {
     const stack = this.getStack(session, photo);
     if (!stack) return NO_CHANGE;
