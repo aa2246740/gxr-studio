@@ -234,6 +234,11 @@ export class IpadDock {
     if (!on) this.setCompact(false, false);
   }
 
+  /** 原地同步胶片条上的「已导出」角标。 */
+  syncExported(ids?: readonly string[]): void {
+    this.filmstrip.syncExported(ids);
+  }
+
   destroy(): void {
     this.clearTimers();
     this.syncOutsideListener(false);

@@ -75,6 +75,23 @@ export class FilmstripView {
     if (this.built) this.scheduleCenter();
   }
 
+  /** 仅原地刷新已建成胶片条格子的「已导出」角标，不重绘缩略图画布。 */
+  syncExported(ids?: readonly string[]): void {
+    if (!this.built) return;
+    if (ids) {
+      for (const id of ids) {
+        const entry = this.cells.get(id);
+        const photo = entry ? this.api.photo(id) : undefined;
+        if (entry && photo) paintExportedBadge(entry.btn, photo);
+      }
+      return;
+    }
+    for (const [id, entry] of this.cells) {
+      const photo = this.api.photo(id);
+      if (photo) paintExportedBadge(entry.btn, photo);
+    }
+  }
+
   destroy(): void {
     this.built = false;
     this.clear();

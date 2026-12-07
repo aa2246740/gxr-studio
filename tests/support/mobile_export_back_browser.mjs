@@ -56,6 +56,7 @@ try {
   await page.locator('.gscroll .cell').first().click();
   await page.waitForSelector('[data-screen="editor"]', { timeout: 30_000 });
 
+  out.facts.filmstripExportedBefore = await page.locator('.ipad-filmstrip .cell.cur .exp').count();
   await page.evaluate(() => { window.__seenToasts = []; });
   await page.locator('button.save-btn[data-act="export"]').click();
   await page.waitForFunction(() => document.querySelector('.pdock')?.dataset.phase === 'ready', null, { timeout: 120_000 });
@@ -64,6 +65,8 @@ try {
   await page.waitForFunction(() => (window.__seenToasts ?? []).some((t) => t.includes('已开始下载')), null, { timeout: 10_000 });
   out.facts.downloadCount = downloads.length;
   out.facts.receiptToasts = await page.evaluate(() => window.__seenToasts ?? []);
+  // 仍停在编辑器内（不离开、不重建）：胶片条当前格应立刻出现「已导出」对勾
+  out.facts.filmstripExportedInPlace = await page.locator('.ipad-filmstrip .cell.cur .exp').count();
 
   // 2. 点应用内返回：网格所有可见格子都画出来了，且第 1 张挂「已导出」角标、第 2 张没有
   await page.locator('.screen.editor .nav .nav-back').click();
@@ -100,6 +103,8 @@ try {
     el.dispatchEvent(new Event('change', { bubbles: true }));
   });
   await page.waitForFunction(() => Math.abs((window.__gxrEdits?.()[0]?.knobs?.exposure_ev ?? 0) - 0.8) < 0.05, null, { timeout: 10_000 });
+  // 仍停在编辑器内：修改曝光后胶片条当前格的「已导出」对勾应立刻消失
+  out.facts.filmstripExportedAfterEditInPlace = await page.locator('.ipad-filmstrip .cell.cur .exp').count();
   await page.goBack();
   await page.waitForSelector('[data-screen="grid"]', { timeout: 15_000 });
   out.facts.afterReedit = await page.evaluate(() => {

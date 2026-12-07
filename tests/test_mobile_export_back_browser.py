@@ -54,7 +54,10 @@ def test_export_receipt_badge_history_back_and_reload_note(tmp_path: Path) -> No
     assert f["afterBack"][0]["w"] > 0 and f["afterBack"][0]["h"] > 0, why
     assert f["afterBack"][1]["drawn"] is True and f["afterBack"][1]["exported"] is False, why
 
+    assert f["filmstripExportedBefore"] == 0, why
+    assert f["filmstripExportedInPlace"] == 1, why
     assert f["filmstripExported"] == 1, why
+    assert f["filmstripExportedAfterEditInPlace"] == 0, why
     assert f["afterGoBackCells"] == 2, why
     assert f["afterReedit"] == {"exported": False, "edited": True}, why
     assert "2 张照片" in f["reloadNoteText"], why

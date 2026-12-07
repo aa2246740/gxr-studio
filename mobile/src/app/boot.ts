@@ -474,7 +474,10 @@ class App implements AppApi {
     this.ignoredCount = 0;
     this.warm = null; markExplicitClear(); this.showStart();
   }
-  onExported(ids: readonly string[]): void { if (this.screen === 'grid') for (const id of ids) this.grid?.update(id); }
+  onExported(ids: readonly string[]): void {
+    if (this.screen === 'grid') for (const id of ids) this.grid?.update(id);
+    else this.editor?.syncExported(ids);
+  }
 
   markBad(id: string, version: number): void {
     if (!this.current(id, version)) return;

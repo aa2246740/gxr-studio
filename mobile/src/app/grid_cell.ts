@@ -156,7 +156,7 @@ export function cardText(sheet: HTMLElement, ready: number, missing: number): vo
   if (second) second.textContent = `还有 ${missing} 张没读完。把卡插回去，再点「重新选照片」，选同样的照片；做过的设置会保留。`;
 }
 
-/** 电脑上鼠标容易点错：清空前先问一句（手机、iPad 仍是点一下就清空）。Esc 和遮罩都是取消。（从 grid.ts 原样搬出来，单文件行数。） */
+/** 清空确认框：电脑端始终询问，手机/iPad 仅在存在已编辑照片时询问（与 needsClearConfirm 一致）。Esc 和遮罩都是取消。 */
 export function confirmClear(api: AppApi, close: () => void): HTMLElement {
   const dlg = el('div', 'dlg clear-dlg');
   dlg.dataset.state = 'confirm-clear';
