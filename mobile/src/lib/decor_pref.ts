@@ -228,9 +228,13 @@ export function resolveInheritedFramePref(
   if (!pref || prev.style !== 'none' || nextStyle === 'none') return null;
   const opts = STYLE_OPTIONS[nextStyle];
   const patch: Partial<FrameSpec> = {};
-  if (opts.includes('color') && prev.color === DEFAULT_FRAME.color) {
-    const rememberedColor = isCreamDefaultStyle(nextStyle) ? pref.cream_color : pref.color;
-    if (rememberedColor !== undefined) patch.color = rememberedColor;
+  if (opts.includes('color')) {
+    // thin_keyline / slide_mount 会被 selectFrame 无条件改写成 cream，残留的 prev.color 本身留不住，不应挡住 cream_color 继承。
+    if (isCreamDefaultStyle(nextStyle)) {
+      if (pref.cream_color !== undefined) patch.color = pref.cream_color;
+    } else if (prev.color === DEFAULT_FRAME.color && pref.color !== undefined) {
+      patch.color = pref.color;
+    }
   }
   if (opts.includes('weight') && prev.weight === DEFAULT_FRAME.weight && pref.weight !== undefined) {
     patch.weight = pref.weight;

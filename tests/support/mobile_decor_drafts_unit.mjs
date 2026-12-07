@@ -130,6 +130,16 @@ test('decor_pref: 仅记录显式改动的边框字段，常规色与奶油底�
     color: 'white',
     output_ratio: '1:1',
   });
+  // 从展廊黑边切回 none（残留 color: 'black'）后再选 slide_mount / thin_keyline：不被残留颜色挡住 cream_color
+  assert.deepEqual(
+    resolveInheritedFramePref({ ...DEFAULT_FRAME, style: 'none', color: 'black' }, 'slide_mount', pref2),
+    { color: 'white', output_ratio: '1:1' },
+  );
+  // 常规样式保留残留非默认颜色（不被 pref.color 覆盖），且 weight 残留非默认时同样不覆盖
+  assert.deepEqual(
+    resolveInheritedFramePref({ ...DEFAULT_FRAME, style: 'none', color: 'cream', weight: 'thin' }, 'gallery', pref2),
+    { output_ratio: '1:1' },
+  );
   // film 与 instant 各自继承对应画幅
   assert.equal(resolveInheritedFramePref({ ...DEFAULT_FRAME }, 'film', pref2).fmt, '120');
   assert.equal(resolveInheritedFramePref({ ...DEFAULT_FRAME }, 'instant', pref2).fmt, 'instax_wide');
@@ -243,6 +253,20 @@ test('edit_drafts: 哈希键不含明文文件名，未改动重刷不误删旧�
   removePhotoDrafts([pDrop], s);
   assert.equal(findRestorablePhotos([makePhoto({ stem: 'R0008802' })], new Set(), s).length, 1);
   assert.equal(findRestorablePhotos([makePhoto({ stem: 'R0008803' })], new Set(), s).length, 0);
+
+  // 同键（同 stem / size / mtime）两张照片：一张有编辑、一张已重置，无论遍历顺序如何都保留有编辑的草稿
+  const sDup1 = mockStorage();
+  const sDup2 = mockStorage();
+  const dupEdited = makePhoto({ stem: 'R0008810', rev: 1, knobs: { ...makePhoto().knobs, exposure_ev: 1.5 } });
+  const dupReset = makePhoto({ stem: 'R0008810', rev: 2 });
+  syncPhotoDrafts([dupEdited, dupReset], new Set(), 5000, sDup1);
+  syncPhotoDrafts([dupReset, dupEdited], new Set(), 5000, sDup2);
+  const dupKey = draftKeyOf(dupEdited);
+  assert.equal(JSON.parse(sDup1.getItem(EDIT_DRAFTS_KEY))[dupKey].knobs.exposure_ev, 1.5);
+  assert.equal(JSON.parse(sDup2.getItem(EDIT_DRAFTS_KEY))[dupKey].knobs.exposure_ev, 1.5);
+  // 两张都重置回默认时才删除草稿
+  syncPhotoDrafts([makePhoto({ stem: 'R0008810', rev: 3 }), dupReset], new Set(), 5100, sDup1);
+  assert.equal(sDup1.getItem(EDIT_DRAFTS_KEY), null);
 
   // 超过 MAX_DRAFTS 时淘汰最旧条目
   const sBig = mockStorage();

@@ -424,17 +424,23 @@ export function syncPhotoDrafts(
   now = Date.now(),
   storage?: Storage | null,
 ): void {
-  const candidates: Array<{ key: string; entry: EditDraftEntry | null }> = [];
+  const merged = new Map<string, { entry: EditDraftEntry | null; rev: number }>();
   for (const photo of photos) {
     const key = draftKeyOf(photo);
     if (!key) continue;
     if (photo.rev === 0 && !touchedKeys.has(key)) continue;
-    candidates.push({ key, entry: buildDraftEntry(photo, now) });
+    const entry = buildDraftEntry(photo, now);
+    const prev = merged.get(key);
+    if (!prev) {
+      merged.set(key, { entry, rev: photo.rev });
+    } else if (entry !== null && (prev.entry === null || photo.rev >= prev.rev)) {
+      merged.set(key, { entry, rev: photo.rev });
+    }
   }
-  if (!candidates.length) return;
+  if (!merged.size) return;
   const map = readMap(storage);
   let dirty = false;
-  for (const { key, entry } of candidates) {
+  for (const [key, { entry }] of merged) {
     if (entry) {
       map[key] = entry;
       touchedKeys.add(key);
