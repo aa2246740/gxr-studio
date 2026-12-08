@@ -4,6 +4,7 @@
 // 纯逻辑模块，不碰 DOM 或 WASM，Node 单元测试可直接导入。
 
 import { cloneCrop, type CropState, type GeometryState } from './crop.ts';
+import { normalizePick, type PickStatus } from './cull.ts';
 import { curveJson, type CurveMap } from './export_request.ts';
 import {
   DEFAULT_FRAME,
@@ -57,6 +58,7 @@ export interface DraftPhotoLike {
   crop: CropState | null;
   border: FrameSpec;
   stamp: StampSpec;
+  pick?: PickStatus;
 }
 
 const VALID_UNITS = new Set<string>(['jlaunch', 'l08firm', 'qlaunch']);
@@ -79,6 +81,7 @@ export interface EditDraftEntry {
   crop?: CropState | null;
   border?: FrameSpec;
   stamp?: StampSpec;
+  pick?: 'keep' | 'reject';
 }
 
 type DraftMap = Record<string, EditDraftEntry>;
@@ -206,6 +209,11 @@ export function buildDraftEntry(photo: DraftPhotoLike, now = Date.now()): EditDr
     entry.stamp = { ...photo.stamp };
     hasAny = true;
   }
+  const pick = normalizePick(photo.pick);
+  if (pick) {
+    entry.pick = pick;
+    hasAny = true;
+  }
   return hasAny ? entry : null;
 }
 
@@ -289,6 +297,11 @@ function sanitizeEntry(raw: unknown): EditDraftEntry | null {
       hasAny = true;
     }
   }
+  const pick = normalizePick(o.pick);
+  if (pick) {
+    out.pick = pick;
+    hasAny = true;
+  }
   return hasAny ? out : null;
 }
 
@@ -354,9 +367,9 @@ function writeMap(map: DraftMap, storage?: Storage | null): void {
   }
 }
 
-/** 将一条已校验的草稿应用到尚未编辑（rev === 0）的照片上；若无有效字段可应用则返回 false。 */
+/** 将一条已校验的草稿应用到尚未编辑（rev === 0 且未标挑片）的照片上；若无有效字段可应用则返回 false。 */
 export function applyDraftToPhoto(photo: DraftPhotoLike, raw: EditDraftEntry): boolean {
-  if (photo.rev !== 0) return false;
+  if (photo.rev !== 0 || normalizePick(photo.pick) !== null) return false;
   const entry = sanitizeEntry(raw);
   if (!entry) return false;
   const allowRaw = photo.dng !== null && !photo.diptych;
@@ -408,8 +421,14 @@ export function applyDraftToPhoto(photo: DraftPhotoLike, raw: EditDraftEntry): b
     photo.stamp = normalizeStamp(entry.stamp);
     if (photo.stamp.enabled) applied = true;
   }
-  if (!applied) return false;
-  photo.rev += 1;
+  let pickApplied = false;
+  const pick = normalizePick(entry.pick);
+  if (pick) {
+    photo.pick = pick;
+    pickApplied = true;
+  }
+  if (!applied && !pickApplied) return false;
+  if (applied) photo.rev += 1;
   return true;
 }
 
@@ -428,7 +447,7 @@ export function syncPhotoDrafts(
   for (const photo of photos) {
     const key = draftKeyOf(photo);
     if (!key) continue;
-    if (photo.rev === 0 && !touchedKeys.has(key)) continue;
+    if (photo.rev === 0 && !normalizePick(photo.pick) && !touchedKeys.has(key)) continue;
     const entry = buildDraftEntry(photo, now);
     const prev = merged.get(key);
     if (!prev) {
@@ -485,10 +504,11 @@ function entryApplicableTo(photo: DraftPhotoLike, entry: EditDraftEntry): boolea
   if (entry.crop) return true;
   if (entry.border && entry.border.style !== 'none') return true;
   if (entry.stamp && entry.stamp.enabled) return true;
+  if (entry.pick === 'keep' || entry.pick === 'reject') return true;
   return false;
 }
 
-/** 找出当前会话中可恢复草稿的未编辑就绪照片（已在本会话改动过的不再提示）。 */
+/** 找出当前会话中可恢复草稿的未编辑就绪照片（已在本会话改动或标记过的不再提示）。 */
 export function findRestorablePhotos<T extends DraftPhotoLike>(
   photos: Iterable<T>,
   touchedKeys: ReadonlySet<string>,
@@ -498,7 +518,7 @@ export function findRestorablePhotos<T extends DraftPhotoLike>(
   if (!Object.keys(map).length) return [];
   const out: T[] = [];
   for (const p of photos) {
-    if (p.rev !== 0 || (p.status !== undefined && p.status !== 'ready')) continue;
+    if (p.rev !== 0 || normalizePick(p.pick) !== null || (p.status !== undefined && p.status !== 'ready')) continue;
     const key = draftKeyOf(p);
     if (!key || touchedKeys.has(key)) continue;
     const entry = map[key];
@@ -516,7 +536,7 @@ export function restorePhotoDrafts(
   const map = readMap(storage);
   let count = 0;
   for (const p of photos) {
-    if (p.rev !== 0) continue;
+    if (p.rev !== 0 || normalizePick(p.pick) !== null) continue;
     const key = draftKeyOf(p);
     if (!key) continue;
     const entry = map[key];

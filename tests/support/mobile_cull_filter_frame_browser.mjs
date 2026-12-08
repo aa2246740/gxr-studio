@@ -1,0 +1,225 @@
+// 挑片闭环、单张直进大图、胶片条与网格联动筛选、工具栏一级「边框」入口、
+// 390px 手机竖屏零溢出与触屏长按提前拦截/iPad 到点反馈的端到端浏览器回归驱动。
+// 隐私：仅使用临时合成 JPG，stdout 仅输出一行脱敏状态。
+
+import { readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+const [runtime, baseUrl, manifestPath] = process.argv.slice(2);
+const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+const { launchPinnedChromium, verifyPinnedRuntime } = await import(pathToFileURL(runtime).href);
+verifyPinnedRuntime();
+
+const GPU_ARGS = [
+  '--enable-unsafe-webgpu',
+  '--enable-unsafe-swiftshader',
+  '--use-angle=swiftshader',
+  '--use-webgpu-adapter=swiftshader',
+];
+
+async function waitBoot(page) {
+  for (let i = 0; i < 5; i += 1) {
+    await page.waitForSelector('.app[data-core="1"]', { timeout: 60_000 });
+    const nav = await page.waitForEvent('framenavigated', { timeout: 1_500 }).then(() => true).catch(() => false);
+    if (!nav) return;
+  }
+}
+
+async function importGrid(page, files) {
+  await page.locator('input.filepick:not(.calibpick)').first().setInputFiles(files);
+  await page.waitForFunction(
+    (n) => {
+      const sub = document.querySelector('.nav small');
+      return document.querySelector('.app')?.dataset.screen === 'grid' && sub && !sub.textContent.includes('正在读取') && document.querySelectorAll('.gscroll .cell canvas').length >= n;
+    },
+    files.length,
+    { timeout: 60_000 },
+  );
+}
+
+const out = { ok: false, error: null, pageErrors: [], facts: {} };
+const browser = await launchPinnedChromium({ headless: true, args: GPU_ARGS });
+
+try {
+  // 1) 桌面 1280×800：单张直进大图 + 返回不循环
+  const deskCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'zh-CN' });
+  const page = await deskCtx.newPage();
+  page.on('pageerror', (e) => out.pageErrors.push(`desk: ${e.message}`));
+  await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  await waitBoot(page);
+  await page.evaluate(() => localStorage.clear());
+
+  await page.locator('input.filepick:not(.calibpick)').first().setInputFiles([manifest.photos[0]]);
+  await page.waitForSelector('.app[data-screen="editor"]', { timeout: 30_000 });
+  const soloStem = await page.locator('.editor').getAttribute('data-photo');
+  await page.getByRole('button', { name: '照片', exact: true }).click();
+  await page.waitForSelector('.app[data-screen="grid"]', { timeout: 15_000 });
+  await page.waitForTimeout(300);
+  const stayedGrid = await page.evaluate(() => document.querySelector('.app')?.dataset.screen === 'grid');
+  out.facts.singleAutoOpen = { entered: Boolean(soloStem), stayedGrid };
+
+  // 清空后导入 3 张：落网格、显示「开始挑片」
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitBoot(page);
+  await page.evaluate(() => localStorage.clear());
+  await importGrid(page, manifest.photos);
+  const hasStartCull = await page.locator('[data-act="start-cull"]').isVisible();
+  const hasExportKeepBefore = await page.locator('[data-act="export-keep"]').isVisible();
+
+  // iPad/桌面网格触屏提前 contextmenu 拦截 + 450ms 到点 data-press-ready 反馈
+  const touchCheck = await page.evaluate(async () => {
+    const cell = document.querySelector('.gscroll .cell');
+    if (!cell) return { missing: true };
+    const r = cell.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    cell.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 11, isPrimary: true, clientX: x, clientY: y }));
+    await new Promise((res) => setTimeout(res, 150));
+    const earlyCtx = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y });
+    cell.dispatchEvent(earlyCtx);
+    const earlyPrevented = earlyCtx.defaultPrevented;
+    await new Promise((res) => setTimeout(res, 380));
+    const readyWhileHeld = cell.dataset.pressReady === '1';
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 11, isPrimary: true, clientX: x, clientY: y }));
+    const clearedOnUp = cell.dataset.pressReady === undefined;
+    await new Promise((res) => setTimeout(res, 40));
+    const menuOpen = Boolean(document.querySelector('[data-grid-menu]:popover-open, [data-grid-menu]'));
+    return { earlyPrevented, readyWhileHeld, clearedOnUp, menuOpen };
+  });
+  await page.keyboard.press('Escape');
+  out.facts.touchCheck = touchCheck;
+
+  // 点「开始挑片」进大图：P 保留第 1 张自动跳第 2 张，X 淘汰第 2 张自动跳第 3 张且弹出不删卡提示
+  await page.locator('[data-act="start-cull"]').click();
+  await page.waitForSelector('.app[data-screen="editor"]', { timeout: 30_000 });
+  const bannerOn = await page.locator('[data-cull-banner="1"]').isVisible();
+  const stem0 = await page.locator('.editor').getAttribute('data-photo');
+  await page.keyboard.press('p');
+  await page.waitForFunction((prev) => document.querySelector('.editor')?.getAttribute('data-photo') !== prev, stem0, { timeout: 15_000 });
+  const stem1 = await page.locator('.editor').getAttribute('data-photo');
+  await page.keyboard.press('x');
+  await page.waitForFunction((prev) => document.querySelector('.editor')?.getAttribute('data-photo') !== prev, stem1, { timeout: 15_000 });
+  const stem2 = await page.locator('.editor').getAttribute('data-photo');
+  const toastText = await page.locator('.ftoast').first().textContent().catch(() => '');
+
+  // 胶片条左侧筛选胶囊联动
+  const filmFilterVisible = await page.locator('[data-editor-filter="filmstrip"]').isVisible();
+  await page.locator('[data-editor-filter="filmstrip"] [data-editor-pick="keep"]').click();
+  await page.waitForFunction((want) => document.querySelector('.editor')?.getAttribute('data-photo') === want, stem0, { timeout: 15_000 });
+  const keepFilmCells = await page.locator('.ipad-filmstrip .cell').count();
+  const keepPosText = (await page.locator('.editor .nav .t small').textContent())?.trim() ?? '';
+
+  await page.locator('[data-editor-filter="filmstrip"] [data-editor-pick="reject"]').click();
+  await page.waitForFunction((want) => document.querySelector('.editor')?.getAttribute('data-photo') === want, stem1, { timeout: 15_000 });
+  const rejectAttr = await page.locator('.ipad-filmstrip .cell').first().getAttribute('data-pick');
+
+  await page.locator('[data-editor-filter="filmstrip"] [data-editor-pick="all"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.ipad-filmstrip .cell').length === 3, null, { timeout: 15_000 });
+
+  // 挑片不污染 rev
+  const revsAfterCull = await page.evaluate(() => (window.__gxrEdits?.() ?? []).map((e) => e.rev ?? 0));
+
+  // 桌面工具栏一级「边框」入口：点击直开边框，选 leica 后 frame 亮 .edited、more 不亮
+  const deskTools = await page.evaluate(() =>
+    [...document.querySelectorAll('.editor .toolbar .tbtn')].map((b) => ({
+      tool: b.dataset.tool,
+      label: b.querySelector('.tlab')?.textContent?.trim() ?? '',
+    })),
+  );
+  const deskToolbarOverflow = await page.evaluate(() => {
+    const tb = document.querySelector('.editor .toolbar');
+    return tb ? tb.scrollWidth > tb.clientWidth + 1 : null;
+  });
+  await page.locator('.editor .toolbar .tbtn[data-tool="frame"]').click();
+  await page.waitForSelector('.panel.frame .rc[data-style="leica"]', { state: 'visible', timeout: 15_000 });
+  await page.locator('.panel.frame .rc[data-style="leica"]').click();
+  await page.waitForFunction(() => document.querySelector('.editor .toolbar .tbtn[data-tool="frame"]')?.classList.contains('edited'), null, { timeout: 15_000 });
+  const moreEdited = await page.evaluate(() => document.querySelector('.editor .toolbar .tbtn[data-tool="more"]')?.classList.contains('edited') ?? false);
+
+  // 返回网格：挑片模式自动关闭，显示「导出保留 1」与挑片角标
+  await page.getByRole('button', { name: '照片', exact: true }).click();
+  await page.waitForSelector('.app[data-screen="grid"]', { timeout: 15_000 });
+  const exportKeepText = (await page.locator('[data-act="export-keep"]').textContent())?.trim() ?? '';
+  const gridKeepBadge = await page.locator('.gscroll .cell[data-pick="keep"] .pick-bdg.pick-keep').count();
+  const gridRejectBadge = await page.locator('.gscroll .cell[data-pick="reject"] .pick-bdg.pick-reject').count();
+
+  // 等草稿防抖落盘后刷新：验证非阻塞恢复条可恢复 pick 且未改像素的图 rev 仍为 0
+  await page.waitForTimeout(600);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitBoot(page);
+  await importGrid(page, manifest.photos);
+  await page.waitForSelector('.draftbar[data-state="draft-restore"]', { timeout: 15_000 });
+  await page.locator('.draftbar [data-act="restore-drafts"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.gscroll .cell[data-pick="keep"]').length === 1 && document.querySelectorAll('.gscroll .cell[data-pick="reject"]').length === 1, null, { timeout: 15_000 });
+  const restoredKeep = await page.locator('.gscroll .cell[data-pick="keep"]').count();
+  const restoredReject = await page.locator('.gscroll .cell[data-pick="reject"]').count();
+
+  out.facts.desk = {
+    hasStartCull,
+    hasExportKeepBefore,
+    bannerOn,
+    advancedDistinct: stem0 !== stem1 && stem1 !== stem2 && stem0 !== stem2,
+    rejectToastHasCardNote: Boolean(toastText && toastText.includes('存储卡')),
+    filmFilterVisible,
+    keepFilmCells,
+    keepPosText,
+    rejectAttr,
+    revsAfterCull,
+    deskTools,
+    deskToolbarOverflow,
+    moreEdited,
+    exportKeepText,
+    gridKeepBadge,
+    gridRejectBadge,
+    restoredKeep,
+    restoredReject,
+  };
+  await deskCtx.close();
+
+  // 2) 手机竖屏 390×844：顶栏零溢出 + 5 键工具栏零溢出零换行 + 手机紧凑筛选条
+  const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: 'zh-CN' });
+  const pPage = await phoneCtx.newPage();
+  pPage.on('pageerror', (e) => out.pageErrors.push(`phone: ${e.message}`));
+  await pPage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  await waitBoot(pPage);
+  await pPage.evaluate(() => localStorage.clear());
+  await importGrid(pPage, manifest.photos);
+  await pPage.locator('.gscroll .cell').first().click();
+  await pPage.waitForSelector('.app[data-screen="editor"]', { timeout: 30_000 });
+  const phoneGeo = await pPage.evaluate(() => {
+    const nav = document.querySelector('.editor > .nav');
+    const tb = document.querySelector('.editor > .toolbar');
+    const btns = [...document.querySelectorAll('.editor > .toolbar .tbtn')].map((b) => {
+      const r = b.getBoundingClientRect();
+      const lab = b.querySelector('.tlab')?.getBoundingClientRect();
+      return { tool: b.dataset.tool, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, right: Math.round(r.right * 10) / 10, labH: lab ? Math.round(lab.height * 10) / 10 : 0 };
+    });
+    const save = document.querySelector('.editor > .toolbar .save-btn')?.getBoundingClientRect();
+    return {
+      layout: document.querySelector('.app')?.dataset.layout ?? null,
+      navOverflow: nav ? nav.scrollWidth > nav.clientWidth + 1 : null,
+      navH: nav ? Math.round(nav.getBoundingClientRect().height) : null,
+      tbOverflow: tb ? tb.scrollWidth > tb.clientWidth + 1 : null,
+      saveRight: save ? Math.round(save.right * 10) / 10 : null,
+      btns,
+    };
+  });
+  // 点顶栏保留键 -> 手机紧凑筛选条自动出现
+  await pPage.locator('.editor .nav [data-act="pick-keep"]').click();
+  await pPage.waitForSelector('[data-editor-filter="phone"]:not([hidden])', { timeout: 10_000 });
+  const phoneFilterShown = await pPage.locator('[data-editor-filter="phone"]').isVisible();
+  // 点一级边框键直开边框带
+  await pPage.locator('.editor .toolbar .tbtn[data-tool="frame"]').click();
+  await pPage.waitForSelector('.panel.frame .rc[data-style="leica"]', { state: 'visible', timeout: 15_000 });
+  const phoneFrameOpened = await pPage.locator('.editor .toolbar .tbtn[data-tool="frame"]').evaluate((b) => b.classList.contains('on'));
+  out.facts.phone = { phoneGeo, phoneFilterShown, phoneFrameOpened };
+  await phoneCtx.close();
+
+  out.ok = true;
+} catch (err) {
+  out.error = err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : String(err);
+} finally {
+  writeFileSync(manifest.out, JSON.stringify(out, null, 2));
+  await browser.close();
+}
+console.log(out.ok ? 'ok' : 'fail');

@@ -5,8 +5,8 @@ import { button, el, icon } from './dom';
 import type { HistWidget } from './editor_hist';
 import { NO_GPU_DETAIL, NO_GPU_RAW_DETAIL, NO_GPU_TITLE } from './editor_media';
 import { currentRecipeLabel } from './editor_nav';
+import { combinedView } from './cull_state';
 import { NO_PREVIEW_TEXT } from './gpu_loss';
-import { formatView } from './grid_filter';
 import { IpadDock } from './ipad_dock';
 import { isIpadLayout, watchViewportLayout, type LayoutMode, type LayoutWatch } from './layout';
 import type { LutView } from './lut_view';
@@ -267,7 +267,7 @@ export function createEditorIpadBridge(opts: {
   const syncDockRail = (recipeSub: 'recipe' | 'lut'): void => {
     const recipe = currentRecipeLabel(opts.api, opts.photo);
     const lut = opts.photo.lut ? opts.api.lutBook().get(opts.photo.lut)?.name ?? null : null;
-    const shown = formatView(opts.api.photos(), opts.api.session()).visible;
+    const shown = combinedView(opts.api.photos(), opts.api.session()).visible;
     const step = dockPhotoPosition(
       shown.map((item) => item.id),
       opts.photo.id,

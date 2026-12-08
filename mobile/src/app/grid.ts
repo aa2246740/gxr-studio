@@ -8,7 +8,7 @@ import { draftRestoreBar, restorableDraftCount } from './draft_bar';
 import { isComputer } from '../lib/save_mode';
 import { cardRemovedDialog, cardText, confirmClear, fillCell, needsClearConfirm, rovingTabs, unreadableSheet, zeroCellMap } from './grid_cell';
 import { GridContextMenu } from './grid_context_menu';
-import { formatBar, formatView, paintFormatBar, setFormatFilter, type FormatFilter } from './grid_filter';
+import { combinedView, setFormatFilterAndNotify, setPickFilter } from './cull_state'; import { createCullEmptyState, createGridCullBar, launchGridCull, type GridCullBarHandle } from './cull_ui'; import type { FormatFilter } from './grid_filter';
 import { arrowTarget, gridOrder, rangeBetween, rowBox } from './grid_nav';
 import { modKey, setGridMode, type GridMode } from './keys';
 import { classifyLayout, gridColumns, isIpadLayout, viewportDims } from './layout';
@@ -36,7 +36,7 @@ export class GridView {
   private readonly selected = new Set<string>();
   private sheet: HTMLElement | null = null;
   private datLine: HTMLElement | null = null;
-  private fmtBar: HTMLElement | null = null; // 「全部 · DNG · JPG」（grid_filter.ts），两种都有才显示
+  private fmtBar: GridCullBarHandle | null = null; // 格式 + 挑片筛选与「开始挑片 / 导出保留」
   private fmtSig = '';
   /** 「选照片…」（04d）：选要套用的照片，底栏是剪贴板和「套用到 N 张」。 */
   private picking = false;
@@ -154,9 +154,10 @@ export class GridView {
       return;
     }
     const photo = this.api.photo(id);
-    const view = formatView(this.api.photos(), this.api.session());
+    const allPhotos = this.api.photos();
+    const view = combinedView(allPhotos, this.api.session());
     const photos = view.visible;
-    if (!photo || photos.length !== this.laidOutMs.size || this.fmtSig !== `${view.filter}:${view.counts.dng}:${view.counts.jpg}`) {
+    if (!photo || photos.length !== this.laidOutMs.size || this.fmtSig !== view.sig) {
       this.relayout();
       return;
     }
@@ -165,6 +166,7 @@ export class GridView {
       this.relayout();
       return;
     }
+    this.fmtBar?.sync(view, { allPhotos, selecting: this.selecting });
     this.subtitle(photos, this.groupCountTotal);
     const cell = this.cellNodes.get(id);
     if (cell) this.fill(cell, photo);
@@ -238,8 +240,8 @@ export class GridView {
 
     this.bar = el('div', 'dock');
     this.bar.hidden = true;
-    this.fmtBar = formatBar((filter) => this.pickFormat(filter));
-    screen.append(nav, this.datLine, this.fmtBar, this.scroller, this.bar);
+    this.fmtBar = createGridCullBar({ onFormat: (f) => this.pickFormat(f), onPick: (f) => { this.api.dropPending(); setPickFilter(f, this.api.session()); if (this.scroller) this.scroller.scrollTop = 0; this.relayout(); }, onStartCull: () => launchGridCull(this.api), onExportKeep: (ids) => this.api.exportPhotos(ids) });
+    screen.append(nav, this.datLine, this.fmtBar.el, this.scroller, this.bar);
     this.host.append(screen);
     this.mountContextMenu();
     this.watchSize();
@@ -304,10 +306,11 @@ export class GridView {
 
   private relayout(): void {
     if (!this.scroller || !this.inner) return;
-    const view = formatView(this.api.photos(), this.api.session());
-    const photos = view.visible; // 筛选后的照片：分组、方向键、Shift 点选、全选、套用都只看它们
-    this.fmtSig = `${view.filter}:${view.counts.dng}:${view.counts.jpg}`;
-    if (this.fmtBar) paintFormatBar(this.fmtBar, view);
+    const allPhotos = this.api.photos();
+    const view = combinedView(allPhotos, this.api.session());
+    const photos = view.visible; // 格式+挑片筛选后的照片：分组、方向键、Shift 点选、全选、套用都只看它们
+    this.fmtSig = view.sig;
+    this.fmtBar?.sync(view, { allPhotos, selecting: this.selecting });
     this.indexById.clear();
     this.laidOutMs.clear();
     photos.forEach((photo, idx) => {
@@ -350,7 +353,7 @@ export class GridView {
     for (const item of this.host.querySelectorAll<HTMLButtonElement>('[data-order]')) {
       item.classList.toggle('on', item.dataset.order === this.api.order());
     }
-    this.renderWindow();
+    if (photos.length === 0 && allPhotos.length > 0 && view.pickFilter !== 'all') { zeroCellMap(this.cellNodes); this.cellNodes.clear(); this.sig = ''; this.inner.style.height = 'auto'; this.inner.replaceChildren(createCullEmptyState(view.pickFilter, () => { setPickFilter('all', this.api.session()); this.relayout(); })); } else this.renderWindow();
     this.selectionBar();
     this.paintPasteBar();
   }
@@ -501,12 +504,9 @@ export class GridView {
     else if (openable(photo)) this.api.open(id);
   }
 
-  /** 点了「全部 · DNG · JPG」：回到顶上重排；藏起来的照片在 relayout 里退出勾选。 */
   private pickFormat(filter: FormatFilter): void {
-    this.api.dropPending();
-    setFormatFilter(filter, this.api.session());
-    if (this.scroller) this.scroller.scrollTop = 0;
-    this.relayout();
+    this.api.dropPending(); setFormatFilterAndNotify(filter, this.api.session());
+    if (this.scroller) this.scroller.scrollTop = 0; this.relayout();
   }
 
   private toggleSelect(on: boolean): void {
@@ -521,9 +521,8 @@ export class GridView {
     if (choose) choose.textContent = on ? '取消' : '选择';
     this.sig = '';
     this.renderWindow();
-    this.selectionBar();
-    this.paintPasteBar();
-    this.paintTitle();
+    this.fmtBar?.sync(combinedView(this.api.photos(), this.api.session()), { allPhotos: this.api.photos(), selecting: this.selecting });
+    this.selectionBar(); this.paintPasteBar(); this.paintTitle();
   }
 
   private selectionBar(): void {

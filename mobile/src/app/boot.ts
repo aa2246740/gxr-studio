@@ -6,7 +6,7 @@ import './export.css';
 import './lut_deck.css';
 import './paste.css';
 import './frame.css';
-import './ipad.css'; import './shell.css'; import './grid_polish.css';
+import './ipad.css'; import './shell.css'; import './grid_polish.css'; import './cull.css';
 import type { Engine, RawLayout, Scene } from '../../../frontend/src/index';
 import { classify, sortIds } from '../lib/group';
 import { loadGap, loadOrder, saveGap, saveOrder } from '../lib/prefs';
@@ -41,7 +41,7 @@ import { Prebaker } from './prebake';
 import { renderHelp, renderStart } from './start';
 import type { GapMinutes, Order } from '../lib/group';
 import { isIpadLayout, watchViewportLayout, type LayoutMode } from './layout';
-import { formatView, swipeTarget } from './grid_filter';
+import { swipeTarget } from './grid_filter'; import { armSingleAutoOpen, cancelSingleAutoOpen, combinedView, resetCullSession, setCullMode, tryAutoOpenSingle } from './cull_state';
 import { installKeys } from './keys';
 
 class App implements AppApi {
@@ -148,7 +148,7 @@ class App implements AppApi {
       if (this.recipeBook.generationId() !== generation) {
         generation = this.recipeBook.generationId(); lookCache.clear(); clearEditedThumbs(true);
       }
-      if (this.screen === 'grid') this.grid?.refresh();
+      if (this.screen === 'grid') { this.grid?.refresh(); this.checkAutoOpen(); }
     });
     let lutTokens = new Map<string, string>();
     this.lutBookStore.onChange(() => {
@@ -232,7 +232,7 @@ class App implements AppApi {
 
   /** 切屏、换照片、清空：在路上的分包加载作废，开着的加载失败提示关掉。 */
   private navigate(): number {
-    this.nav += 1;
+    this.nav += 1; cancelSingleAutoOpen();
     clearChunkError(this.shell);
     return this.nav;
   }
@@ -246,21 +246,10 @@ class App implements AppApi {
   book(): Book { return this.recipeBook; }
   lutBook(): LutBook { return this.lutBookStore; }
 
-  lutGpu(): LutGpu {
-    return this.lutGpuQueue;
-  }
-
-  pickLut(): void {
-    this.lutPicker.click();
-  }
-
-  pickDat(): void {
-    this.picker.click();
-  }
-
-  pickCalib(): void {
-    this.calibPicker.click();
-  }
+  lutGpu(): LutGpu { return this.lutGpuQueue; }
+  pickLut(): void { this.lutPicker.click(); }
+  pickDat(): void { this.picker.click(); }
+  pickCalib(): void { this.calibPicker.click(); }
 
   showCalib(): void {
     this.navigate();
@@ -417,7 +406,7 @@ class App implements AppApi {
   }
 
   back(): void {
-    this.warm = null;
+    this.warm = null; setCullMode(false, this.generation);
     if (this.byId.size) this.showGrid(true, this.screen === 'editor' ? this.editing?.id : undefined); else this.showStart(); // 回到原来的位置和刚看的那张
   }
 
@@ -441,7 +430,7 @@ class App implements AppApi {
   }
 
   swipe(id: string, dir: -1 | 1): void {
-    const next = swipeTarget(formatView(this.ordered(), this.generation).visible.filter((photo) => openable(photo)), id, dir); // 只在网格的筛选里换；这张不在筛选里就不换
+    const next = swipeTarget(combinedView(this.ordered(), this.generation).visible.filter((photo) => openable(photo)), id, dir); // 只在联合筛选里换；这张不在筛选里就不换
     if (next) this.open(next);
   }
 
@@ -467,7 +456,7 @@ class App implements AppApi {
     clearEditedThumbs(); this.byId.clear();
     this.recipeBook.clearSessionCamFiles();
     this.ignoredCount = 0;
-    this.warm = null; markExplicitClear(); this.showStart();
+    this.warm = null; resetCullSession(this.generation); markExplicitClear(); this.showStart();
   }
   onExported(ids: readonly string[]): void {
     if (this.screen === 'grid') for (const id of ids) this.grid?.update(id);
@@ -633,13 +622,17 @@ class App implements AppApi {
       classified.datCount,
       classified.binIndex !== null ? files[classified.binIndex] : null,
     );
+    const wasEmpty = this.screen === 'start' && (this.byId.size as number) === 0 && this.intake.waiting() === 0;
     this.intake.take(files);
     // 重新选了照片：没有剩下没读完的，就不再算卡被拔出。
     this.cardIsOut = [...this.byId.values()].some((photo) => unread(photo));
     // 只选了相机配方文件（06d 的按钮）：留在这一屏，配方那边自己会刷新。
     if (!classified.photos.length) return;
-    if (this.byId.size) this.showGrid(this.screen !== 'grid');
-    else this.showStart();
+    const afterIds = [...this.byId.keys()];
+    if (afterIds.length) {
+      this.showGrid(this.screen !== 'grid');
+      if (wasEmpty && classified.photos.length === 1 && afterIds.length === 1) { armSingleAutoOpen(this.generation, afterIds[0]); this.checkAutoOpen(); } else cancelSingleAutoOpen();
+    } else this.showStart();
   }
 
   /** 等过同名比对的那几张都落定了：另外留下了的说一句。网格上就地刷新；开着编辑器就不动（回到网格时会重新挂）。 */
@@ -733,8 +726,9 @@ class App implements AppApi {
     if (reload && this.editorMod) this.mountEditor(this.editorMod, photo);
     if (this.screen === 'grid') this.grid?.update(photo.id);
     if (photo.status === 'bad' && this.screen === 'grid') this.grid?.showUnreadable(photo.id);
-    this.prewarmEditor();
+    this.prewarmEditor(); this.checkAutoOpen();
   }
+  private checkAutoOpen(): void { tryAutoOpenSingle({ session: this.generation, screen: this.screen, photos: this.ordered(), waiting: this.intake.waiting(), datBusy: this.recipeBook.datBusy, datError: Boolean(this.recipeBook.datError), open: (id) => this.open(id) }); }
 
   /**
    * 读的时候文件句柄失效：卡被拔出了。还在排队的、这次读失败的标成读不了；

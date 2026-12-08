@@ -13,10 +13,11 @@ import { adoptedSelectionOf, DEFAULT_CARD, namesOnly, recipeUnitOf, shelf, shelv
 import { NOTHING_COPIED, ONLY_SOURCE } from '../lib/paste_text';
 import { isComputer } from '../lib/save_mode';
 import { calibDetail, camFilesRowState, showCalibSheet } from './calib_ui';
+import { combinedView, onCullChange } from './cull_state';
+import { createCullBanner, createEditorFilterBar, mountEditorCullControls } from './cull_ui';
 import { fullViewButtonState } from './dock_state';
 import { button, el, icon, ICON } from './dom';
 import { arrowsOwned, sheetOpen } from './keys';
-import { formatView } from './grid_filter';
 import { DIPTYCH_BADGE, DIPTYCH_NOTE } from './layout';
 import { openExportOptions } from './export_ui';
 import { closeHdrNote, syncHdrNoteIndicator } from './hdr_note';
@@ -335,12 +336,20 @@ export function mountEditorNav(
     }
   };
   syncHead();
-  // 「第几张 / 共几张」按网格的筛选数（grid_filter.ts）；这张不在筛选里时照旧用传进来的数。
-  const shown = formatView(api.photos(), api.session()).visible;
-  const at = shown.findIndex((item) => item.id === photo.id);
-  const [pos, count] = at >= 0 ? [at + 1, shown.length] : [index + 1, total];
-  const posText = photo.copy ? `${photoName(photo)} · ${pos} / ${count}` : `${pos} / ${count}`; // 同名另外留下的那张写上「名字 (2)」
+  // 「第几张 / 共几张」按网格与胶片条共用的联合筛选数；这张不在筛选里时照旧用传进来的数。
+  const computePosText = (): string => {
+    const shown = combinedView(api.photos(), api.session()).visible;
+    const at = shown.findIndex((item) => item.id === photo.id);
+    const [pos, count] = at >= 0 ? [at + 1, shown.length] : [index + 1, total];
+    return photo.copy ? `${photoName(photo)} · ${pos} / ${count}` : `${pos} / ${count}`; // 同名另外留下的那张写上「名字 (2)」
+  };
+  let posText = computePosText();
   const posEl = el('small', 'num', posText);
+  let holdingNow = false;
+  const syncPos = (): void => {
+    posText = computePosText();
+    if (!holdingNow) posEl.textContent = posText;
+  };
   title.append(recipeEl, posEl);
 
   const right = el('div', 'nav-r');
@@ -434,20 +443,40 @@ export function mountEditorNav(
 
   right.append(histGroup, hdrWrap, more);
   nav.append(back, title, right);
+  const cullCtrl = mountEditorCullControls(shell, right, hdrWrap, api, photo, () => refresh());
+  const cullBanner = createCullBanner(api);
+  const phoneFilter = createEditorFilterBar(api, () => photo.id, {
+    compact: false,
+    onChanged: (switchToId) => {
+      if (switchToId && switchToId !== photo.id) api.open(switchToId);
+      else refresh();
+    },
+  });
   const setIpadLayout = (ipad: boolean) => {
+    const screen = nav.parentElement;
+    const stage = screen?.querySelector<HTMLElement>(':scope > .stage') ?? null;
+    if (stage && cullBanner.el.parentElement !== stage) stage.append(cullBanner.el);
     if (ipad) {
       if (fullViewBtn.parentElement !== right) right.insertBefore(fullViewBtn, hdrWrap);
+      phoneFilter.el.remove();
     } else {
       fullViewBtn.remove();
+      if (screen && phoneFilter.el.parentElement !== screen) nav.after(phoneFilter.el);
+      phoneFilter.sync();
     }
   };
 
   const refresh = () => {
     syncHead();
+    syncPos();
     syncHdr();
+    cullCtrl.sync();
+    cullBanner.sync();
+    phoneFilter.sync();
     hooks?.onRefresh?.();
   };
   const setHolding = (on: boolean) => {
+    holdingNow = on;
     posEl.textContent = on ? '原图' : posText;
     posEl.classList.toggle('holding', on);
   };
@@ -464,6 +493,10 @@ export function mountEditorNav(
   const offCam = onCameraRecipe((id) => {
     if (id === photo.id) refresh();
   });
+  const offCull = onCullChange(() => {
+    syncPos();
+    hooks?.onRefresh?.();
+  });
 
   return {
     el: nav,
@@ -479,6 +512,10 @@ export function mountEditorNav(
       offHdr();
       offBook();
       offCam();
+      offCull();
+      cullCtrl.destroy();
+      cullBanner.destroy();
+      phoneFilter.destroy();
     },
   };
 }

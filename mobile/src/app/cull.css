@@ -1,0 +1,351 @@
+/* 挑片闭环、双端联动筛选、触屏长按防存图/到点反馈与 5 键一级边框工具栏样式。 */
+
+/* 1) 触屏防系统存图双保险 + iPad 450ms 到点松手前视觉反馈 */
+.gscroll .cell {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out;
+}
+.gscroll .cell canvas {
+  -webkit-touch-callout: none;
+  pointer-events: none;
+}
+.gscroll .cell[data-press-ready="1"] {
+  transform: scale(0.95);
+  box-shadow: inset 0 0 0 2px var(--accent-text);
+}
+
+/* 2) 网格与胶片条挑片角标 + 淘汰降暗 */
+.cell[data-pick="reject"] canvas {
+  opacity: 0.4;
+}
+.cell .pick-bdg {
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 3;
+}
+.cell .pick-bdg .ico {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.6;
+}
+.cell .pick-bdg.pick-keep {
+  background: rgba(29, 158, 92, 0.92);
+  color: #fff;
+}
+.cell .pick-bdg.pick-reject {
+  background: rgba(40, 40, 46, 0.88);
+  color: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
+}
+/* 多选模式下避开左上勾选框 .ck */
+.gscroll.sel .cell .pick-bdg {
+  left: 35px;
+}
+/* 同格有「来源」角标时下移避让 */
+.cell:has(.src-bdg) .pick-bdg {
+  top: 24px;
+}
+.gscroll.sel .cell:has(.src-bdg) .pick-bdg {
+  top: 5px;
+}
+.ipad-filmstrip .cell .pick-bdg {
+  left: 4px;
+  top: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+.ipad-filmstrip .cell .pick-bdg .ico {
+  width: 10px;
+  height: 10px;
+}
+
+/* 3) 网格顶部筛选与挑片条 */
+.grid-cull-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--surface-titlebar);
+  border-bottom: 1px solid var(--line-subtle);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.grid-cull-bar::-webkit-scrollbar {
+  display: none;
+}
+.grid-cull-bar[hidden],
+.grid-cull-filters[hidden],
+.grid-cull-acts[hidden] {
+  display: none;
+}
+.grid-cull-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.grid-cull-bar .chips {
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+  flex: none;
+}
+.grid-cull-bar .chips[hidden] {
+  display: none;
+}
+.grid-cull-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex: none;
+}
+.cull-act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font: 500 12px/1 var(--font-ui);
+  white-space: nowrap;
+  background: var(--surface-control);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cull-act-btn .ico {
+  width: 14px;
+  height: 14px;
+}
+.cull-act-btn.keep-export {
+  background: rgba(29, 158, 92, 0.18);
+  color: #7ee3ab;
+  box-shadow: inset 0 0 0 1px rgba(29, 158, 92, 0.55);
+}
+.cull-act-btn[hidden] {
+  display: none;
+}
+
+.cull-empty {
+  padding: 48px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
+.cull-empty p {
+  margin: 0;
+  font: 500 15px/22px var(--font-ui);
+  color: var(--text-1);
+}
+.cull-empty small {
+  font: 400 12px/18px var(--font-ui);
+  color: var(--text-2);
+}
+
+/* 4) 编辑器顶栏「保留 / 淘汰」双键（390px 手机竖屏仅显图标，零溢出） */
+.nav-cull {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.nav-cull-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font: 500 12px/1 var(--font-ui);
+  color: var(--text-2);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  white-space: nowrap;
+}
+.nav-cull-btn .ico {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.3;
+}
+.nav-cull-btn.keep.on {
+  background: rgba(29, 158, 92, 0.24);
+  color: #7ee3ab;
+  box-shadow: inset 0 0 0 1px rgba(29, 158, 92, 0.72);
+}
+.nav-cull-btn.reject.on {
+  background: rgba(214, 78, 78, 0.24);
+  color: #ff9c9c;
+  box-shadow: inset 0 0 0 1px rgba(214, 78, 78, 0.72);
+}
+.app:not([data-layout^="ipad"]) .nav-cull-lab {
+  display: none;
+}
+.app:not([data-layout^="ipad"]) .nav-cull-btn {
+  padding: 0;
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+}
+
+/* 5) 挑片模式顶部极轻状态条 */
+.cull-banner {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 4px 10px 4px 12px;
+  border-radius: 999px;
+  background: rgba(20, 20, 24, 0.86);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-1);
+  font: 500 11px/16px var(--font-ui);
+  backdrop-filter: blur(8px);
+}
+.cull-banner[hidden] {
+  display: none;
+}
+.cull-banner-tx {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cull-banner-exit {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font: 500 11px/14px var(--font-ui);
+  color: var(--accent-text);
+  background: rgba(255, 255, 255, 0.08);
+  white-space: nowrap;
+}
+
+/* 6) 胶片条左侧 & 手机端紧凑筛选胶囊 */
+.ipad-filmstrip-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  width: 100%;
+  background: var(--surface-titlebar);
+  border-top: 1px solid var(--line-subtle);
+}
+.ipad-filmstrip-wrap > .ipad-filmstrip {
+  flex: 1;
+  min-width: 0;
+  border-top: 0;
+}
+.film-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  scrollbar-width: none;
+}
+.film-filter[hidden] {
+  display: none;
+}
+.film-filter.compact {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 10px 0 12px;
+  border-right: 1px solid var(--line-subtle);
+  max-width: 240px;
+}
+.film-filter.compact .ff-sep {
+  display: none;
+}
+.film-filter.phone-strip {
+  padding: 4px 10px;
+  background: var(--surface-titlebar);
+  border-bottom: 1px solid var(--line-subtle);
+  overflow-x: auto;
+}
+.film-filter.phone-strip::-webkit-scrollbar {
+  display: none;
+}
+.ff-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.ff-grp[hidden] {
+  display: none;
+}
+.ff-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--line-subtle);
+  flex: none;
+}
+.ff-sep[hidden] {
+  display: none;
+}
+.ff-chip {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font: 500 11px/1 var(--font-ui);
+  white-space: nowrap;
+  color: var(--text-2);
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.ff-chip.on {
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--accent-text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* 7) 5 键一级边框工具栏防折行自适应（390px 手机竖屏 / 手机横屏 / iPad 11" 360px 面板 / iPad 竖屏） */
+.toolbar {
+  padding-left: 8px;
+  padding-right: 8px;
+  gap: 6px;
+}
+.toolbar .tbtn {
+  min-width: 0;
+  padding: 0 2px;
+}
+.toolbar .tbtn .tlab {
+  font-size: 10.5px;
+}
+.toolbar .save-btn {
+  padding: 0 12px;
+}
+.app[data-layout="ipad-landscape"] .screen.editor > .toolbar .tbtn .tlab {
+  font-size: 10.5px;
+}
+.app[data-layout="ipad-landscape"] .screen.editor > .toolbar .save-btn {
+  padding: 0 12px;
+  font-size: 14px;
+}
+.app[data-layout="ipad-portrait"] .screen.editor > .toolbar .tbtn,
+.app[data-layout^="ipad"] .screen.editor[data-collapsed="1"] > .toolbar .tbtn {
+  width: 80px;
+}

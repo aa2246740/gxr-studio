@@ -1,6 +1,7 @@
 // 编辑草稿防抖保存控制器与网格非阻塞「发现上次未清空的调整」一键恢复底栏。
 
 import {
+  draftKeyOf,
   findRestorablePhotos,
   removePhotoDrafts,
   restorePhotoDrafts,
@@ -26,6 +27,11 @@ export function registerDraftProvider(getPhotos: () => Iterable<Photo>): void {
     pasteSubscribed = true;
     pasteState.onEdit(() => scheduleDraftSave());
   }
+}
+
+export function markDraftTouched(photo: Photo): void {
+  const key = draftKeyOf(photo);
+  if (key) touchedKeys.add(key);
 }
 
 export function scheduleDraftSave(): void {

@@ -10,6 +10,7 @@ import {
   RightClickDefer,
   type ContextMenuRow,
 } from './context_menu';
+import { setPhotosPick } from './cull_state';
 import { inTextField, sheetOpen } from './keys';
 import { openable, photoName, type AppApi, type Photo } from './model';
 import { pasteState, rangeOf } from './paste_state';
@@ -61,10 +62,10 @@ export class GridContextMenu {
   private pressStart = { x: 0, y: 0 };
   /** iPad 触屏长按到点时暂存，等本次手势 pointerup 后的下一个宏任务再 showPopover，避免被 light-dismiss 立即关闭。 */
   private pendingTouchPopover: { id: string; pointerId: number; x: number; y: number } | null = null;
+  private pressReadyCell: HTMLElement | null = null;
   private touchOpenTimer = 0;
   private suppressClickId: string | null = null;
   private suppressTimer = 0;
-  private blockNextTouchCtxUntil = 0;
   private destroyed = false;
 
   constructor(hooks: GridContextHooks) {
@@ -239,6 +240,12 @@ export class GridContextMenu {
   };
 
   private readonly onPointerMove = (ev: PointerEvent): void => {
+    if (this.pendingTouchPopover && ev.pointerId === this.pendingTouchPopover.pointerId) {
+      const dx = ev.clientX - this.pendingTouchPopover.x;
+      const dy = ev.clientY - this.pendingTouchPopover.y;
+      if (dx * dx + dy * dy > LONG_PRESS_SLOP_PX * LONG_PRESS_SLOP_PX * 4) this.clearPendingTouchPopover();
+      return;
+    }
     if (this.pressPointerId === null || ev.pointerId !== this.pressPointerId) return;
     const dx = ev.clientX - this.pressStart.x;
     const dy = ev.clientY - this.pressStart.y;
@@ -262,11 +269,11 @@ export class GridContextMenu {
       this.cancelLongPress();
       if (!targetId || pid === null || this.destroyed || sheetOpen()) return;
       this.armSuppress(targetId);
-      this.blockNextTouchCtxUntil = Date.now() + 800;
       const layout = this.hooks.shell.dataset.layout ?? '';
       if (layout.startsWith('ipad')) {
-        // popover="auto" 若在手指松开前 showPopover，随后的 pointerup 会触发 light-dismiss 立即关闭；延迟到松手后打开。
+        // popover="auto" 若在手指松开前 showPopover，随后的 pointerup 会触发 light-dismiss 立即关闭；延迟到松手后打开，先给格子缩放反馈。
         this.pendingTouchPopover = { id: targetId, pointerId: pid, x, y };
+        this.setPressReady(targetId);
       } else {
         this.openPhoneSheet(targetId);
       }
@@ -277,10 +284,10 @@ export class GridContextMenu {
     const pending = this.pendingTouchPopover;
     if (!pending || ev.pointerId !== pending.pointerId) return;
     this.pendingTouchPopover = null;
+    this.setPressReady(null);
     if (this.destroyed) return;
-    // 长按超过 450ms 后才松手时续期防误触与系统菜单抑制，确保松手补发的 click 仍被吞掉。
+    // 长按超过 450ms 后才松手时续期防误触，确保松手补发的 click 仍被吞掉。
     this.armSuppress(pending.id);
-    this.blockNextTouchCtxUntil = Date.now() + 800;
     if (this.touchOpenTimer) window.clearTimeout(this.touchOpenTimer);
     this.touchOpenTimer = window.setTimeout(() => {
       this.touchOpenTimer = 0;
@@ -295,8 +302,24 @@ export class GridContextMenu {
     }
   };
 
+  private setPressReady(id: string | null): void {
+    if (this.pressReadyCell) {
+      delete this.pressReadyCell.dataset.pressReady;
+      this.pressReadyCell = null;
+    }
+    if (!id) return;
+    for (const cell of this.hooks.scroller.querySelectorAll<HTMLElement>('.cell')) {
+      if (cell.dataset.id === id) {
+        cell.dataset.pressReady = '1';
+        this.pressReadyCell = cell;
+        break;
+      }
+    }
+  }
+
   private clearPendingTouchPopover(): void {
     this.pendingTouchPopover = null;
+    this.setPressReady(null);
     if (this.touchOpenTimer) {
       window.clearTimeout(this.touchOpenTimer);
       this.touchOpenTimer = 0;
@@ -332,10 +355,9 @@ export class GridContextMenu {
     const hit = this.cellIdOf(ev.target);
     if (!hit) return;
     if (this.lastPointerType === 'touch') {
-      if (Date.now() <= this.blockNextTouchCtxUntil) {
-        ev.preventDefault();
-        ev.stopPropagation();
-      }
+      // 触屏落在照片格上的 contextmenu 一律拦截，避免部分浏览器在 450ms 定时器前提前弹出存图/下载菜单。
+      ev.preventDefault();
+      ev.stopPropagation();
       return;
     }
     if (!allowMouseContextMenu(this.hooks.shell, this.lastPointerType)) return;
@@ -422,6 +444,30 @@ export class GridContextMenu {
         run: () => this.hooks.applyGroup(group),
       });
     }
+    rows.push({ kind: 'sep' });
+    const targetPhotos = targetIds.map((id) => api.photo(id)).filter((p): p is Photo => Boolean(p));
+    const allKeep = targetPhotos.length > 0 && targetPhotos.every((p) => p.pick === 'keep');
+    const allReject = targetPhotos.length > 0 && targetPhotos.every((p) => p.pick === 'reject');
+    rows.push({
+      kind: 'item',
+      act: 'grid-menu-pick-keep',
+      label: allKeep ? (multi ? `取消保留这 ${targetPhotos.length} 张` : '取消保留') : multi ? `保留这 ${targetPhotos.length} 张` : '标记保留',
+      disabled: targetPhotos.length === 0,
+      run: () => {
+        setPhotosPick(targetPhotos, allKeep ? null : 'keep');
+        this.hooks.afterChange();
+      },
+    });
+    rows.push({
+      kind: 'item',
+      act: 'grid-menu-pick-reject',
+      label: allReject ? (multi ? `取消淘汰这 ${targetPhotos.length} 张` : '取消淘汰') : multi ? `淘汰这 ${targetPhotos.length} 张` : '标记淘汰',
+      disabled: targetPhotos.length === 0,
+      run: () => {
+        setPhotosPick(targetPhotos, allReject ? null : 'reject');
+        this.hooks.afterChange();
+      },
+    });
     rows.push({ kind: 'sep' });
     if (isTouch && !selecting) {
       rows.push({

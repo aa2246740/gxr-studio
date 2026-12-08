@@ -56,12 +56,23 @@ async function waitBookDat(page, generation) {
 async function waitGridLoaded(page) {
   await page.waitForFunction(
     () => {
+      if (document.querySelector('.app')?.dataset.screen === 'editor') return Boolean(document.querySelector('.editor')?.dataset.photo);
       const sub = document.querySelector('.nav small');
       return Boolean(sub && !sub.textContent.includes('正在读取') && document.querySelector('.cell'));
     },
     null,
     { timeout: 120_000 },
   );
+}
+
+async function ensureGrid(page) {
+  await waitGridLoaded(page);
+  await page.waitForTimeout(150);
+  if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen === 'editor')) {
+    await page.getByRole('button', { name: '照片', exact: true }).click();
+    await page.waitForSelector('.app[data-screen="grid"]', { timeout: 30_000 });
+  }
+  await page.waitForSelector('.gscroll .cell', { timeout: 30_000 });
 }
 
 async function readStart(page) {
@@ -76,7 +87,11 @@ async function readStart(page) {
 
 async function openPhoto(page, stem) {
   const id = stem.toLowerCase();
-  await page.locator(`.cell[data-id="${id}"]`).evaluate((node) => node.click());
+  await page.evaluate((targetId) => {
+    if (document.querySelector('.app')?.dataset.screen !== 'editor') {
+      document.querySelector(`.cell[data-id="${targetId}"]`)?.click();
+    }
+  }, id);
   await page.waitForFunction((want) => document.querySelector('.editor')?.dataset.photo === want, stem, { timeout: 120_000 });
   await page.waitForFunction((want) => document.querySelector('.app')?.dataset.settled === want, stem, { timeout: 120_000 });
 }
@@ -201,7 +216,7 @@ async function runForgetAndReplace() {
     // Pick photos + g266 DAT+BIN together (verifying picking together still works)
     await page.locator('input.filepick:not(.calibpick)').setInputFiles([...manifest.realPair, ...manifest.g266]);
     await waitBookDat(page, 266);
-    await waitGridLoaded(page);
+    await ensureGrid(page);
 
     // Open 更多 → 校准与配方文件 (contains 相机配方文件 card next to calibration card)
     await page.getByRole('button', { name: '更多' }).click();
@@ -227,7 +242,7 @@ async function runForgetAndReplace() {
 
     // Re-enter grid and tap 「忘掉」
     await page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.realPair);
-    await waitGridLoaded(page);
+    await ensureGrid(page);
     await page.getByRole('button', { name: '更多' }).click();
     await page.locator('.ms .lrow', { hasText: '校准与配方文件' }).click();
     await page.waitForSelector('.calib-sheet .camfiles [data-act="camfiles-forget"]', { timeout: 15_000 });
@@ -586,6 +601,7 @@ const CALIB_ROW = '.ms .lrow';
 
 /** 网格「更多」里通往「校准与配方文件」那一行的标题和小字；读完收起。 */
 async function readCalibRow(page) {
+  await ensureGrid(page);
   await page.getByRole('button', { name: '更多' }).click();
   const row = page.locator(CALIB_ROW, { hasText: '校准与配方文件' });
   const found = (await row.count()) === 1;

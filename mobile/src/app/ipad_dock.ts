@@ -2,6 +2,7 @@
 // 裁剪、边框、时间戳模式下自动收起成 36px 细栏（data-dock-compact="1"），悬停或点按展开键以零重排浮层方式弹出（data-dock-peek="1"）。
 
 import { isComputer } from '../lib/save_mode';
+import { createEditorFilterBar, type EditorFilterBarHandle } from './cull_ui';
 import type { DockPhotoStep } from './dock_state';
 import { button, el, icon } from './dom';
 import { FilmstripView } from './filmstrip';
@@ -47,6 +48,7 @@ export class IpadDock {
   private readonly recipeChev: SVGSVGElement;
   private readonly lutBtn: HTMLButtonElement;
   private readonly filmstrip: FilmstripView;
+  private readonly filmFilter: EditorFilterBarHandle;
   private readonly rail: HTMLElement;
   private readonly peekBtn: HTMLButtonElement;
   private readonly peekLabel: HTMLElement;
@@ -108,7 +110,16 @@ export class IpadDock {
     this.rstrip.append(vseg, this.stripHost);
 
     this.filmstrip = new FilmstripView(api, currentPhotoId);
-    this.body.append(this.rstrip, this.filmstrip.el());
+    this.filmFilter = createEditorFilterBar(api, () => currentPhotoId, {
+      compact: true,
+      onChanged: (switchToId) => {
+        if (switchToId && switchToId !== currentPhotoId) api.open(switchToId);
+        else this.filmstrip.refresh();
+      },
+    });
+    const filmWrap = el('div', 'ipad-filmstrip-wrap');
+    filmWrap.append(this.filmFilter.el, this.filmstrip.el());
+    this.body.append(this.rstrip, filmWrap);
 
     this.rail = el('div', 'dock-rail');
     this.rail.dataset.dockRail = '1';
@@ -251,6 +262,7 @@ export class IpadDock {
     this.root.removeEventListener('pointerleave', this.onPointerLeave);
     this.root.removeEventListener('focusout', this.onFocusOut);
     this.clearScreenDataset();
+    this.filmFilter.destroy();
     this.filmstrip.destroy();
     if (liveDock === this) liveDock = null;
   }
