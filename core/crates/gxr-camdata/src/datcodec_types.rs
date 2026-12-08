@@ -271,7 +271,10 @@ pub const PROFILES: &[Profile] = &[
         max_engine: 98304,
         mount_knobs_from_50mm: true,
         library_generation: Some(178),
-        library_sha256: &["1a4810446475633e55771df28d5080ed28769a8850ef68cbde41be75acbad1d2"],
+        library_sha256: &[
+            "1a4810446475633e55771df28d5080ed28769a8850ef68cbde41be75acbad1d2",
+            "f4eb8e9e600badcf6cc084dd52f35dc4abb6d76534ec641fcadb52d4d3182207",
+        ],
         xdata: true,
         ..Profile::simple(267, 98304, true)
     },

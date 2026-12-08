@@ -34,12 +34,17 @@ test('camfiles: describeCamFilesMismatch distinguishes library gen, catalog id, 
 
   const kubikTag = parseRecipeTag('GXR1 0ccc86c19b 50 68 879999999-');
   const kubikBaseTag = parseRecipeTag('GXR1 0ccc86c19b 50 01 A99999999-');
+  const forteTag = parseRecipeTag('GXR1 e401e454a6 50 71 AA9999999-');
   const g176Tag = parseRecipeTag('GXR1 d25d2f0a68 50 01');
   const futureTag = parseRecipeTag('GXR1 deadbeef01 50 06 A99999999-');
+
+  assert.equal(forteTag?.name, 'Forte Chrm');
+  assert.equal(forteTag?.levels?.contrast, 1);
 
   // Same-library firmware update (g262 DAT + KUBIK lib serving g266 KUBIK photo): valid, not a mismatch.
   assert.equal(describeCamFilesMismatch(kubikTag, { generation: 262, libraryCatalogId: '0ccc86c19b' }), null);
   assert.equal(describeCamFilesMismatch(kubikTag, { generation: 266, libraryCatalogId: '0ccc86c19b' }), null);
+  assert.equal(describeCamFilesMismatch(forteTag, { generation: 267, libraryCatalogId: 'e401e454a6' }), null);
   // No tag on photo: never a mismatch.
   assert.equal(describeCamFilesMismatch(null, { generation: 158, libraryCatalogId: null }), null);
 
@@ -48,9 +53,11 @@ test('camfiles: describeCamFilesMismatch distinguishes library gen, catalog id, 
   assert.equal(describeCamFilesMismatch(kubikTag, { generation: 176, libraryCatalogId: 'd25d2f0a68' })?.reason, 'library_generation');
   assert.equal(describeCamFilesMismatch(g176Tag, { generation: 266, libraryCatalogId: '0ccc86c19b' })?.reason, 'library_generation');
 
-  // Same library_generation (178) but different catalog_identity: non-KUBIK g185 / g250 vs KUBIK photo (both K-KINO and GRPos).
+  // Same library_generation (178) but different catalog_identity: non-KUBIK g185 / g250 vs KUBIK photo, and KUBIK vs FORTE.
   assert.equal(describeCamFilesMismatch(kubikTag, { generation: 185, libraryCatalogId: '6a3a5a3c02' })?.reason, 'catalog_identity');
   assert.equal(describeCamFilesMismatch(kubikBaseTag, { generation: 250, libraryCatalogId: '6adf847602' })?.reason, 'catalog_identity');
+  assert.equal(describeCamFilesMismatch(forteTag, { generation: 267, libraryCatalogId: '0ccc86c19b' })?.reason, 'catalog_identity');
+  assert.equal(describeCamFilesMismatch(kubikTag, { generation: 267, libraryCatalogId: 'e401e454a6' })?.reason, 'catalog_identity');
 
   // Unknown / future catalog identity.
   assert.equal(describeCamFilesMismatch(futureTag, { generation: 266, libraryCatalogId: '0ccc86c19b' })?.reason, 'unknown_catalog');

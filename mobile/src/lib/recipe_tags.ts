@@ -28,6 +28,7 @@ export const TAG_CATALOG_GENERATIONS: Readonly<Record<string, number>> = {
   '6a3a5a3c02': 178,
   '6adf847602': 178,
   '0ccc86c19b': 178,
+  e401e454a6: 178,
 };
 
 /** DAT 代数 → 库代数，与桌面 `src/gxr_studio/camdata/datcodec.py:PROFILES[gen].library_generation` 保持一致。 */
@@ -53,6 +54,7 @@ const G178_RECORDS = [
   'Y2K Plady', 'Agfa LeBox', 'Acros', 'Tri-X 400',
 ];
 const KUBIK_RECORDS = ['K-0815', 'K-PACIFIC', 'K-KINO'];
+const FORTE_RECORDS = ['Forte Chrm'];
 const G178_DESCRIPTORS: ReadonlyArray<readonly [string, number]> = G178_RECORDS.flatMap((name) => [
   [name, 1] as const,
   [name, 2] as const,
@@ -66,6 +68,14 @@ const KUBIK_DESCRIPTORS: ReadonlyArray<readonly [string, number]> = [
     [name, 4] as const,
   ]),
 ];
+const FORTE_DESCRIPTORS: ReadonlyArray<readonly [string, number]> = [
+  ...KUBIK_DESCRIPTORS,
+  ...FORTE_RECORDS.flatMap((name) => [
+    [name, 1] as const,
+    [name, 2] as const,
+    [name, 4] as const,
+  ]),
+];
 
 /** 封存目录描述符表，与桌面 `src/gxr_studio/camdata/catalog_names.py:CATALOG_DESCRIPTORS` 保持一致。 */
 export const CATALOG_DESCRIPTORS: Readonly<Record<string, ReadonlyArray<readonly [string, number]>>> = {
@@ -73,6 +83,7 @@ export const CATALOG_DESCRIPTORS: Readonly<Record<string, ReadonlyArray<readonly
   '6a3a5a3c02': G178_DESCRIPTORS,
   '6adf847602': G178_DESCRIPTORS,
   '0ccc86c19b': KUBIK_DESCRIPTORS,
+  e401e454a6: FORTE_DESCRIPTORS,
 };
 
 export interface CatalogTarget {

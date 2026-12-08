@@ -92,6 +92,7 @@ class Profile:
 
 _R6_LIB_23 = "b16465e77931be7f7bd570b3e6105556ac8a0e5f0c2f98c27f0467c56483bb34"
 _R6_LIB_KUBIK = "1a4810446475633e55771df28d5080ed28769a8850ef68cbde41be75acbad1d2"
+_R6_LIB_FORTE = "f4eb8e9e600badcf6cc084dd52f35dc4abb6d76534ec641fcadb52d4d3182207"
 
 
 def _r6(generation: int, *libs: str) -> Profile:
@@ -128,7 +129,7 @@ PROFILES = {
     260: _r6(260, _R6_LIB_KUBIK),
     262: _r6(262, _R6_LIB_KUBIK),
     266: _r6(266, _R6_LIB_KUBIK),
-    267: _r6(267, _R6_LIB_KUBIK),
+    267: _r6(267, _R6_LIB_KUBIK, _R6_LIB_FORTE),
 }
 
 
