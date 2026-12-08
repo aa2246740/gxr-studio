@@ -7,6 +7,10 @@ export const THEME_COLORS: Readonly<Record<ThemeMode, string>> = {
   dark: '#030304',
   light: '#f3f3f4',
 };
+export const STATUS_BAR_STYLES: Readonly<Record<ThemeMode, string>> = {
+  dark: 'black-translucent',
+  light: 'default',
+};
 
 const watchers = new Set<(mode: ThemeMode) => void>();
 
@@ -40,6 +44,8 @@ export function applyTheme(mode: ThemeMode, doc: Document | undefined = globalTh
   }
   const meta = doc.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta) meta.content = THEME_COLORS[next];
+  const statusBar = doc.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (statusBar) statusBar.content = STATUS_BAR_STYLES[next];
   return next;
 }
 

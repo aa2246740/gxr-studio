@@ -348,18 +348,10 @@ async function walk(browser, label, options, inits) {
   });
   await step('rememberedCalib', async () => {
     await b.page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.photos.slice(0, 2));
-    await b.page.waitForFunction(() => {
-      const scr = document.querySelector('.app')?.dataset.screen;
-      if (scr === 'editor') return true;
-      const sub = document.querySelector('.nav small');
-      return scr === 'grid' && sub && !sub.textContent.includes('正在读取') && document.querySelectorAll('.cell').length >= 1;
-    }, null, { timeout: 180_000 });
-    // 单张 DNG+JPG 导入会触发自动进大图，点「照片」返回网格后再打开网格「更多」表（保持 1 张 1 组基线）。
-    await b.page.waitForTimeout(400);
-    if ((await b.page.locator('.app').getAttribute('data-screen')) === 'editor') {
-      await b.page.getByRole('button', { name: '照片', exact: true }).first().click();
-      await b.page.waitForSelector('.app[data-screen="grid"]', { timeout: 15_000 });
-    }
+    // manifest.photos.slice(0, 2) 为同一张照片的 DNG+JPG，会确定性触发单张自动进大图；直接等待进入 editor 再返回网格（消除固定 sleep 竞态，保持 1 张 1 组基线）。
+    await b.page.waitForSelector('.app[data-screen="editor"]', { timeout: 180_000 });
+    await b.page.getByRole('button', { name: '照片', exact: true }).first().click();
+    await b.page.waitForSelector('.app[data-screen="grid"]', { timeout: 15_000 });
     await waitGrid(b.page, 1);
     await b.page.getByRole('button', { name: '更多', exact: true }).first().click();
     await b.page.waitForSelector('.ms .lrow', { timeout: 10_000 });

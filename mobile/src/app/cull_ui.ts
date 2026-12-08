@@ -41,9 +41,10 @@ const KEEP_ICON = 'M5 13l4 4L19 7';
 const REJECT_ICON = 'M6.5 6.5l11 11M17.5 6.5l-11 11';
 const PLAY_CULL_ICON = 'M4.5 5.5h15v13h-15zM10 9.6l5 2.4-5 2.4z';
 
-/** 自动跳张后短暂屏蔽指针连点，避免手抖误标下一张（键盘仍由 ev.repeat 保护）。 */
+/** 自动跳张后短暂屏蔽同一会话内的指针连点，避免手抖误标下一张（键盘仍由 ev.repeat 保护；跨张会重建控件，不能在 destroy 中清零）。 */
 const AUTO_ADVANCE_GUARD_MS = 300;
 let lastAdvanceAt = 0;
+let lastAdvanceSession = -1;
 
 const FMT_LIST: readonly FormatFilter[] = ['all', 'dng', 'jpg'];
 
@@ -88,7 +89,7 @@ export function createGridCullBar(hooks: {
 
   const pickBar = el('div', 'chips pick-filter');
   pickBar.setAttribute('role', 'group');
-  pickBar.setAttribute('aria-label', '按挑片状态筛选');
+  pickBar.setAttribute('aria-label', '按选片状态筛选');
   pickBar.title = CULL_LOCAL_NOTE;
   pickBar.hidden = true;
   for (const filter of PICK_FILTERS) {
@@ -223,7 +224,7 @@ export function createEditorFilterBar(
 
   const pickGrp = el('div', 'ff-grp');
   pickGrp.setAttribute('role', 'group');
-  pickGrp.setAttribute('aria-label', '按挑片状态筛选');
+  pickGrp.setAttribute('aria-label', '按选片状态筛选');
   pickGrp.title = CULL_LOCAL_NOTE;
   const pickBtns = new Map<PickFilter, HTMLButtonElement>();
   for (const f of PICK_FILTERS) {
@@ -307,7 +308,7 @@ export function mountEditorCullControls(
 ): EditorCullHandle {
   const grp = el('div', 'nav-cull');
   grp.setAttribute('role', 'group');
-  grp.setAttribute('aria-label', '挑片标记（仅本次筛选，不修改存储卡）');
+  grp.setAttribute('aria-label', '选片标记（仅本次筛选，不修改存储卡）');
 
   const keepBtn = button('nav-cull-btn keep', '');
   keepBtn.dataset.act = 'pick-keep';
@@ -324,8 +325,8 @@ export function mountEditorCullControls(
   rejectBtn.append(icon(REJECT_ICON), el('span', 'nav-cull-lab', '排除'));
 
   const applyPick = (want: 'keep' | 'reject' | null, fromPointer = false): void => {
-    if (fromPointer && Date.now() - lastAdvanceAt < AUTO_ADVANCE_GUARD_MS) return;
     const session = api.session();
+    if (fromPointer && lastAdvanceSession === session && Date.now() - lastAdvanceAt < AUTO_ADVANCE_GUARD_MS) return;
     const beforeOpen = combinedView(api.photos(), session).visible.filter((p) => openable(p));
     const next: PickStatus = want === null ? null : togglePick(photo.pick, want);
     const changed = setPhotoPick(photo, next);
@@ -339,7 +340,10 @@ export function mountEditorCullControls(
     sync();
     onSyncNav();
     if (targetId && targetId !== photo.id) {
-      if (autoAdvance) lastAdvanceAt = Date.now();
+      if (autoAdvance) {
+        lastAdvanceAt = Date.now();
+        lastAdvanceSession = session;
+      }
       api.open(targetId);
     } else if (autoAdvance) {
       showToast(shell, '选片已完成当前列表最后一张', 2200);
@@ -348,8 +352,9 @@ export function mountEditorCullControls(
     }
   };
 
-  keepBtn.addEventListener('click', () => applyPick('keep', true));
-  rejectBtn.addEventListener('click', () => applyPick('reject', true));
+  // ev.detail > 0 仅拦真实指针连点，不拦焦点按钮上的 Enter / Space 键盘激活（detail === 0）。
+  keepBtn.addEventListener('click', (ev) => applyPick('keep', ev.detail > 0));
+  rejectBtn.addEventListener('click', (ev) => applyPick('reject', ev.detail > 0));
   grp.append(rejectBtn, keepBtn);
   navRight.insertBefore(grp, insertBeforeEl);
 

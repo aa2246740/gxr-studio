@@ -40,6 +40,7 @@ const {
   loadTheme,
   normalizeTheme,
   saveTheme,
+  STATUS_BAR_STYLES,
   THEME_COLORS,
   THEME_STORAGE_KEY,
   toggleTheme,
@@ -334,6 +335,11 @@ test('static guards: touch contextmenu unconditionally prevented on grid cells a
   assert.equal(/transition[^;]*\ball\b/.test(leicaCss), false, 'leica_theme.css must declare explicit transition properties');
   assert.ok(leicaCss.includes('prefers-reduced-motion'), 'leica_theme.css must respect prefers-reduced-motion');
   assert.ok(leicaCss.includes(':root[data-theme="light"]'), 'leica_theme.css must provide light gallery theme');
+  assert.ok(leicaCss.includes('.switch:checked::after'), 'switch checked knob must override contrast');
+  assert.ok(leicaCss.includes('.ftoast.nogpu-toast'), 'phone landscape nogpu-toast must reset transform/width');
+  assert.ok(leicaCss.includes('.save-btn:not(.export-demoted)'), 'save-btn must preserve export-demoted state');
+  const indexHtml = readFileSync(new URL('../../mobile/index.html', import.meta.url), 'utf8');
+  assert.ok(indexHtml.includes('<script src="/theme-init.js"></script>'), 'index.html must load sync external theme-init.js');
 });
 
 test('cull copy: confirmed order and labels (全部 / 未选 / 保留 / 排除)', () => {
@@ -359,9 +365,14 @@ test('theme: defaults to dark, toggles/persists light, updates theme-color, and 
     removeItem: (k) => { map.delete(k); },
   };
   const fakeMeta = { content: '' };
+  const fakeStatus = { content: '' };
   const fakeDoc = {
     documentElement: { dataset: {}, style: { colorScheme: '' } },
-    querySelector: (sel) => (sel === 'meta[name="theme-color"]' ? fakeMeta : null),
+    querySelector: (sel) => {
+      if (sel === 'meta[name="theme-color"]') return fakeMeta;
+      if (sel === 'meta[name="apple-mobile-web-app-status-bar-style"]') return fakeStatus;
+      return null;
+    },
   };
   try {
     Object.defineProperty(globalThis, 'localStorage', { value: fakeStorage, configurable: true, writable: true });
@@ -371,6 +382,7 @@ test('theme: defaults to dark, toggles/persists light, updates theme-color, and 
     assert.equal(initTheme(fakeDoc), 'dark');
     assert.equal(fakeDoc.documentElement.dataset.theme, 'dark');
     assert.equal(fakeMeta.content, THEME_COLORS.dark);
+    assert.equal(fakeStatus.content, STATUS_BAR_STYLES.dark);
 
     const seen = [];
     const off = watchTheme((m) => seen.push(m));
@@ -379,7 +391,9 @@ test('theme: defaults to dark, toggles/persists light, updates theme-color, and 
     assert.equal(fakeDoc.documentElement.dataset.theme, 'light');
     assert.equal(fakeDoc.documentElement.style.colorScheme, 'light');
     assert.equal(fakeMeta.content, THEME_COLORS.light);
+    assert.equal(fakeStatus.content, STATUS_BAR_STYLES.light);
     assert.equal(saveTheme('dark', fakeDoc), 'dark');
+    assert.equal(fakeStatus.content, STATUS_BAR_STYLES.dark);
     off();
     assert.equal(applyTheme('light', fakeDoc), 'light');
     assert.deepEqual(seen, ['light', 'dark']);
