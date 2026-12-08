@@ -82,6 +82,16 @@ async function measureLandscapePanel(page, visibleH) {
     const bandBody = document.querySelector('.editor .band-body');
     const se = document.scrollingElement || document.documentElement;
     const editor = document.querySelector('.screen.editor');
+    const toolsWrap = document.querySelector('.editor .toolbar .toolbar-tools');
+    const savedScroll = toolsWrap ? toolsWrap.scrollLeft : 0;
+    const toolChecks = tools.map((t) => {
+      if (toolsWrap && toolsWrap.scrollWidth > toolsWrap.clientWidth + 1) {
+        t.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+      }
+      const r = rect(t);
+      return { inView: inView(r), hit: hitOk(t) };
+    });
+    if (toolsWrap) toolsWrap.scrollLeft = savedScroll;
     return {
       layout: document.querySelector('.app')?.getAttribute('data-layout') ?? null,
       collapsed: editor?.getAttribute('data-collapsed') ?? null,
@@ -91,8 +101,8 @@ async function measureLandscapePanel(page, visibleH) {
       save: rect(save),
       saveInView: inView(rect(save)),
       saveHit: hitOk(save),
-      toolsInView: tools.length === 4 && tools.every((t) => inView(rect(t))),
-      toolsHit: tools.length === 4 && tools.every((t) => hitOk(t)),
+      toolsInView: tools.length === 5 && toolChecks.every((c) => c.inView),
+      toolsHit: tools.length === 5 && toolChecks.every((c) => c.hit),
       photo,
       // 照片只要求在排版视口里：Safari 盖住的那一截谁也躲不开，这里查的是自己的面板和条不盖照片。
       photoInView: Boolean(photo && photo.x >= -0.5 && photo.y >= -0.5 && photo.right <= vw + 0.5 && photo.bottom <= window.innerHeight + 0.5),

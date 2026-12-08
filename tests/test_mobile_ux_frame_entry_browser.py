@@ -123,7 +123,12 @@ def test_mobile_ux_frame_entry(tmp_path: Path) -> None:
 
     p_none = pp["noneState"]
     check(p_none["layout"] == "phone-portrait", f"phone portrait layout: {p_none}")
-    check(p_none["fourthTool"] == {"tool": "more", "label": "更多"}, f"4th tab must stay 更多: {p_none['fourthTool']}")
+    check(
+        p_none["toolCount"] == 5
+        and p_none["frameTool"] == {"tool": "frame", "label": "边框"}
+        and p_none["lastTool"] == {"tool": "more", "label": "更多"},
+        f"5-tab bar must include 边框 and end with 更多: {p_none}",
+    )
     check(p_none["bandH"] == 128, f"phone portrait frame(none) band height={p_none['bandH']}, want 128")
     check(p_none["counts"] == {"ratio": 0, "logo": 0, "stamp": 0} and p_none["optsVisible"] is False, f"none hides quick & opts: {p_none}")
 
@@ -218,7 +223,9 @@ def test_mobile_ux_frame_entry(tmp_path: Path) -> None:
     pl = report["surfaces"]["phone"]["landscape"]
     check(
         pl["leica"]["layout"] == "phone-landscape"
-        and pl["leica"]["fourthTool"] == {"tool": "more", "label": "更多"}
+        and pl["leica"]["toolCount"] == 5
+        and pl["leica"]["frameTool"] == {"tool": "frame", "label": "边框"}
+        and pl["leica"]["lastTool"] == {"tool": "more", "label": "更多"}
         and pl["leica"]["counts"] == {"ratio": 1, "logo": 1, "stamp": 0}
         and pl["leica"]["containerOverflow"] is False
         and pl["leica"]["ratio"]["insideContainer"]
@@ -251,7 +258,9 @@ def test_mobile_ux_frame_entry(tmp_path: Path) -> None:
     _check_menus(pc["menus"], "computer")
     check(
         pc["noneState"]["layout"] == "ipad-landscape"
-        and pc["noneState"]["fourthTool"] == {"tool": "more", "label": "更多"}
+        and pc["noneState"]["toolCount"] == 5
+        and pc["noneState"]["frameTool"] == {"tool": "frame", "label": "边框"}
+        and pc["noneState"]["lastTool"] == {"tool": "more", "label": "更多"}
         and pc["noneState"]["dockCompact"] == "1"
         and pc["noneState"]["counts"] == {"ratio": 0, "logo": 0, "stamp": 1}
         and pc["noneState"]["optsVisible"] is False,

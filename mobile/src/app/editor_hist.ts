@@ -80,7 +80,8 @@ export function editedFlagsOf(photo: Photo): EditedFlags {
     recipe: photo.choice !== null || photo.lut !== null,
     adjust: Object.values(photo.knobs).some((v) => v !== 0) || curveJson(photo.curve) !== null,
     crop: hasCrop || photo.geometry.straighten !== 0,
-    more: photo.border.style !== 'none' || photo.stamp.enabled,
+    frame: photo.border.style !== 'none',
+    more: photo.stamp.enabled,
   };
 }
 

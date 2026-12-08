@@ -7,6 +7,7 @@ import { copyrightFromTiff, mergeCopyright, type PhotoMeta } from '../lib/exif';
 import type { FrameMetaResult, FrameSpec, StampSpec } from '../lib/frame_spec';
 import type { GapMinutes, Order } from '../lib/group';
 import type { CurveMap } from '../lib/export_request';
+import type { PickStatus } from '../lib/cull';
 import type { Frame } from '../lib/photo_size';
 import { parseRecipeTag } from '../lib/recipe_tags';
 import {
@@ -97,6 +98,8 @@ export interface Photo {
   rev: number;
   /** 最近一次成功交出（下载或共享）时的编辑版本；后续再修改会使 rev 前进而自动取消「已导出」标记。 */
   exportedRev?: number | null;
+  /** 本地挑片标记（保留 / 淘汰 / null 待定）；仅用于本次 Studio 筛选与导出，不修改 rev 也不改存储卡。 */
+  pick?: PickStatus;
   /** 选中的配方。和调整一样是这张照片这次的编辑状态；换片、重新选同一张都留着。 */
   choice: Choice | null;
   /** 显式关闭拍摄配方采用（如套用了仅含 LUT 的剪贴板，对应桌面 sidecar recipe: null）。 */

@@ -1,0 +1,93 @@
+"""挑片闭环、单张直进大图、胶片条与网格联动筛选、工具栏一级边框与触屏长按拦截端到端测试。"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from support.export_pipeline_cases import check
+from test_mobile_ui_browser import MODULES, PKG, RUNTIME, _drive, _need
+
+pytestmark = pytest.mark.browser_serial
+
+REPO = Path(__file__).resolve().parents[1]
+DRIVER = REPO / "tests" / "support" / "mobile_cull_filter_frame_browser.mjs"
+
+
+def _synth_jpg(path: Path, tint: tuple[int, int, int]) -> None:
+    ys, xs = np.mgrid[0:600, 0:900]
+    rgb = np.zeros((600, 900, 3), dtype=np.uint8)
+    rgb[..., 0] = np.clip(tint[0] + (xs * 120 // 900), 0, 255).astype(np.uint8)
+    rgb[..., 1] = np.clip(tint[1] + (ys * 120 // 600), 0, 255).astype(np.uint8)
+    rgb[..., 2] = np.clip(tint[2] + 50, 0, 255).astype(np.uint8)
+    Image.fromarray(rgb).save(path, quality=88)
+
+
+def test_mobile_cull_filter_frame_and_touch_browser(tmp_path: Path) -> None:
+    _need(PKG.is_file(), "wasm package is missing; run make core-wasm")
+    _need(MODULES.is_dir(), "mobile/node_modules is missing")
+    _need(shutil.which("node") is not None, "node is required")
+    _need(RUNTIME.is_file(), "pinned Playwright runtime is missing")
+
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    photos: list[str] = []
+    for idx, tint in enumerate(((30, 50, 90), (80, 40, 60), (45, 85, 50)), start=1):
+        p = folder / f"R999400{idx}.JPG"
+        _synth_jpg(p, tint)
+        photos.append(str(p))
+
+    out = tmp_path / "cull-report.json"
+    manifest = tmp_path / "cull-manifest.json"
+    manifest.write_text(json.dumps({"photos": photos, "out": str(out)}), encoding="utf-8")
+
+    result = _drive(DRIVER, manifest, tmp_path, "", timeout=300)
+    if result.returncode != 0 or not out.is_file():
+        pytest.fail(f"cull browser driver failed\n{result.stdout[-1200:]}\n{result.stderr[-1200:]}", pytrace=False)
+
+    report: dict[str, Any] = json.loads(out.read_text(encoding="utf-8"))
+    check(report.get("error") is None, f"driver error: {report.get('error')}")
+    check(report["pageErrors"] == [], f"no page errors: {report['pageErrors']}")
+    check(report["ok"] is True, "driver finished ok")
+
+    facts = report["facts"]
+    check(facts["singleAutoOpen"] == {"entered": True, "stayedGrid": True}, f"singleAutoOpen: {facts['singleAutoOpen']}")
+    check(
+        facts["touchCheck"] == {"earlyPrevented": True, "readyWhileHeld": True, "clearedOnUp": True, "menuOpen": True},
+        f"touchCheck: {facts['touchCheck']}",
+    )
+
+    desk = facts["desk"]
+    check(desk["hasStartCull"] is True and desk["hasExportKeepBefore"] is False, f"grid initial cull acts: {desk}")
+    check(desk["bannerOn"] is True and desk["advancedDistinct"] is True, f"cull auto-advance: {desk}")
+    check(desk["rejectToastHasCardNote"] is True, f"grid first reject toast card note missing: {desk}")
+    check(desk["editorRejectToastRepeated"] is False, f"reject toast should not repeat in same session: {desk}")
+    check(desk["filmFilterVisible"] is True and desk["keepFilmCells"] == 1 and desk["keepPosText"] == "1 / 1", f"filmstrip keep filter: {desk}")
+    check(desk["rejectAttr"] == "reject", f"filmstrip reject attr: {desk}")
+    check(desk["revsAfterCull"] == [0, 0, 0], f"pick must not bump rev: {desk['revsAfterCull']}")
+    check(
+        [t["tool"] for t in desk["deskTools"]] == ["adjust", "crop", "frame", "recipe", "more"],
+        f"desktop 5-tool order: {desk['deskTools']}",
+    )
+    check(desk["deskToolbarOverflow"] is False and desk["moreEdited"] is False, f"desktop toolbar overflow/dot: {desk}")
+    check(desk["exportKeepText"] == "导出保留 1" and desk["gridKeepBadge"] == 1 and desk["gridRejectBadge"] == 1, f"grid badges/export: {desk}")
+    check(desk["restoredKeep"] == 1 and desk["restoredReject"] == 1, f"draft restore pick: {desk}")
+
+    phone = facts["phone"]
+    geo = phone["phoneGeo"]
+    check(geo["layout"] == "phone-portrait", f"phone layout: {geo}")
+    check(geo["navOverflow"] is False and geo["tbOverflow"] is False, f"phone 390px overflow: {geo}")
+    check(geo["saveRight"] is not None and geo["saveRight"] <= 390.5, f"phone save-btn inside 390px: {geo}")
+    check([b["tool"] for b in geo["btns"]] == ["recipe", "adjust", "crop", "frame", "more"], f"phone 5-tool order: {geo['btns']}")
+    check(all(b["w"] >= 44 and b["h"] >= 44 and b["labH"] <= 18 for b in geo["btns"]), f"phone 5-tool hit target/single-line: {geo['btns']}")
+    check(phone["phoneFilterShown"] is True and phone["phoneFrameOpened"] is True, f"phone filter & frame: {phone}")
+    lgeo = phone["phoneLandGeo"]
+    check(lgeo["tbOverflow"] is False and lgeo["wrapScrollable"] is True, f"phone landscape toolbar scroll: {lgeo}")
+    check(all(b["w"] >= 44 and b["h"] >= 44 and b["labH"] <= 18 for b in lgeo["btns"]), f"phone landscape 5-tool hit target: {lgeo['btns']}")
+    check(phone["phoneLandMoreOpened"] is True, f"phone landscape more sheet open: {phone}")

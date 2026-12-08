@@ -2,6 +2,7 @@
 
 import { groupsPresent } from '../lib/paste';
 import { isComputer, saveWord } from '../lib/save_mode';
+import { paintPickBadge } from './cull_ui';
 import { button, el, icon } from './dom';
 import { displayThumbOf } from './edited_thumbs';
 import { badgeKind } from './grid_filter';
@@ -147,6 +148,7 @@ export function fillCell(
   }
   paintFormatBadge(cell, photo);
   paintSourceBadge(cell, isSource);
+  paintPickBadge(cell, photo);
   // 04e：带着编辑（配方/LUT、调整/曲线、拉直、裁剪、边框、时间戳任一组）的照片右下角有铅笔，按现在的编辑状态挂上或拿掉。
   const edited = groupsPresent(photo).length > 0;
   const mark = cell.querySelector('.edt');

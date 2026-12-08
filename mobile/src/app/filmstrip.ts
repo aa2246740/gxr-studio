@@ -2,10 +2,11 @@
 // 每张右上角挂和网格一样的 DNG / JPG 角标（grid_cell.ts 的 paintFormatBadge）。
 
 import { groupByGap, type TimeGroup } from '../lib/group';
+import { combinedView, onCullChange } from './cull_state';
+import { paintPickBadge } from './cull_ui';
 import { button, el } from './dom';
 import { displayThumbOf } from './edited_thumbs';
 import { paintExportedBadge, paintFormatBadge } from './grid_cell';
-import { formatView } from './grid_filter';
 import { photoMs, type AppApi, type Photo } from './model';
 
 export interface FilmstripGroupEntry {
@@ -41,6 +42,8 @@ export class FilmstripView {
   private cells = new Map<string, { btn: HTMLButtonElement; canvas: HTMLCanvasElement | null }>();
   private scrollRaf = 0;
   private built = false;
+  private offCull: (() => void) | null = null;
+  private lastSig = '';
 
   /** 先不画：只有 iPad 版式才 setActive(true)，手机竖屏和横屏不为它建任何缩略图。 */
   constructor(api: AppApi, currentId: string) {
@@ -61,8 +64,13 @@ export class FilmstripView {
     if (on) {
       this.built = true;
       this.render();
+      this.offCull ??= onCullChange(() => {
+        if (this.built) this.refresh();
+      });
     } else {
       this.built = false;
+      this.offCull?.();
+      this.offCull = null;
       this.clear();
     }
   }
@@ -121,8 +129,25 @@ export class FilmstripView {
     ctx.drawImage(bmp, 0, 0);
   }
 
+  /** 筛选或挑片状态变化时原地刷新：列表变了才重绘缩略图，否则只刷角标。 */
+  refresh(): void {
+    if (!this.built) return;
+    const view = combinedView(this.api.photos(), this.api.session());
+    const idSig = view.visible.map((p) => p.id).join(',');
+    if (idSig !== this.lastSig) {
+      this.render();
+      return;
+    }
+    for (const [id, entry] of this.cells) {
+      const photo = this.api.photo(id);
+      if (photo) paintPickBadge(entry.btn, photo);
+    }
+  }
+
   destroy(): void {
     this.built = false;
+    this.offCull?.();
+    this.offCull = null;
     this.clear();
   }
 
@@ -139,7 +164,8 @@ export class FilmstripView {
   }
 
   private render(): void {
-    const photos = formatView(this.api.photos(), this.api.session()).visible; // 和网格一样只排筛选留下的照片
+    const photos = combinedView(this.api.photos(), this.api.session()).visible; // 和网格一样只排格式+挑片筛选留下的照片
+    this.lastSig = photos.map((p) => p.id).join(',');
     const groups = groupByGap(
       photos.map((photo) => ({ id: photo.id, ms: photoMs(photo) })),
       this.api.gap(),
@@ -185,6 +211,7 @@ export class FilmstripView {
       if (active) btn.setAttribute('aria-current', 'true');
       const canvas = this.drawThumb(btn, photo);
       paintFormatBadge(btn, photo); // 和网格同一个右上角 DNG / JPG 角标
+      paintPickBadge(btn, photo);
       paintExportedBadge(btn, photo);
       btn.addEventListener('click', () => {
         if (id !== this.currentId) this.api.open(id);
