@@ -19,16 +19,16 @@ export interface EditedFlags {
 }
 
 const TOOL_ICONS: Record<BarTool, string> = {
-  // 胶片 / 色彩配方
-  recipe: 'M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6zM8 4v16M16 4v16M4 9h4M4 15h4M16 9h4M16 15h4',
-  // 三道调色滑块
-  adjust: 'M4 7h6M14 7h6M12 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM4 12h10M18 12h2M16 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM4 17h4M12 17h8M10 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
-  // 裁剪框
-  crop: 'M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2',
-  // 相框 / 边框
-  frame: 'M3 4h18v16H3zM6.5 7.5h11v7.5h-11z',
+  // 光学镜头双环（配方）
+  recipe: 'M12 19.2a7.2 7.2 0 1 0 0-14.4 7.2 7.2 0 0 0 0 14.4zM12 14.3a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6z',
+  // 极简双轨滑块（调整）
+  adjust: 'M4 8h3M11 8h9M9 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 16h9M17 16h3M15 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  // 精密裁剪角（裁剪）
+  crop: 'M7.5 3.5v13H20.5M3.5 7.5h13V20.5',
+  // 极简署名画框（边框）
+  frame: 'M4 4h16v16H4zM7.5 7.2h9v7h-9z',
   // 更多（三点）
-  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  more: 'M6 12h.01M12 12h.01M18 12h.01',
 };
 
 /** 电脑和 iPad 的顺序：调整 · 裁剪 · 边框 · 配方参数 · 更多。手机照旧是 TOOL_SPECS 的顺序。 */
@@ -86,7 +86,7 @@ export class EditorBar {
         btn.setAttribute('aria-haspopup', 'dialog');
       }
       const ico = icon(TOOL_ICONS[spec.id]);
-      if (spec.id === 'more') ico.setAttribute('stroke-width', '2.5');
+      if (spec.id === 'more') ico.setAttribute('stroke-width', '2.2');
       btn.append(ico, el('span', 'tlab', spec.label));
       btn.addEventListener('click', () => hooks.onTool(spec.id));
       this.buttons.set(spec.id, btn);

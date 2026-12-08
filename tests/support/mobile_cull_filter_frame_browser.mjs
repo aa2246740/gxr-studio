@@ -58,11 +58,19 @@ try {
   const stayedGrid = await page.evaluate(() => document.querySelector('.app')?.dataset.screen === 'grid');
   out.facts.singleAutoOpen = { entered: Boolean(soloStem), stayedGrid };
 
-  // 清空后导入 3 张：落网格、显示「开始挑片」
+  // 清空后导入 3 张：落网格、显示「选片」；并验证默认暗房 + 切换浅灰画廊
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitBoot(page);
   await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitBoot(page);
+  const initialTheme = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
+  await page.locator('[data-act="theme-toggle"]').click();
+  const toggledTheme = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
   await importGrid(page, manifest.photos);
+  const gridThemeAfterToggle = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
+  await page.locator('[data-act="theme-toggle"]').click();
+  const gridThemeRestored = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
   const hasStartCull = await page.locator('[data-act="start-cull"]').isVisible();
   const hasExportKeepBefore = await page.locator('[data-act="export-keep"]').isVisible();
 
@@ -152,6 +160,9 @@ try {
   await page.getByRole('button', { name: '照片', exact: true }).click();
   await page.waitForSelector('.app[data-screen="grid"]', { timeout: 15_000 });
   const exportKeepText = (await page.locator('[data-act="export-keep"]').textContent())?.trim() ?? '';
+  const pickFilterLabels = await page.evaluate(() =>
+    [...document.querySelectorAll('.grid-cull-bar .chip[data-pick-filter]')].map((b) => b.textContent?.trim() ?? ''),
+  );
   const gridKeepBadge = await page.locator('.gscroll .cell[data-pick="keep"] .pick-bdg.pick-keep').count();
   const gridRejectBadge = await page.locator('.gscroll .cell[data-pick="reject"] .pick-bdg.pick-reject').count();
 
@@ -169,6 +180,8 @@ try {
   out.facts.desk = {
     hasStartCull,
     hasExportKeepBefore,
+    themeFlow: [initialTheme, toggledTheme, gridThemeAfterToggle, gridThemeRestored],
+    pickFilterLabels,
     bannerOn,
     advancedDistinct: stem0 !== stem1 && stem1 !== stem2 && stem0 !== stem2,
     rejectToastHasCardNote: Boolean(gridRejectToast.includes('存储卡')),

@@ -38,8 +38,12 @@ import { openable, type AppApi, type Photo } from './model';
 import { showToast } from './toast';
 
 const KEEP_ICON = 'M5 13l4 4L19 7';
-const REJECT_ICON = 'M6 6l12 12M18 6L6 18';
-const PLAY_CULL_ICON = 'M4 5h16v14H4zM9 9.5l6 2.5-6 2.5z';
+const REJECT_ICON = 'M6.5 6.5l11 11M17.5 6.5l-11 11';
+const PLAY_CULL_ICON = 'M4.5 5.5h15v13h-15zM10 9.6l5 2.4-5 2.4z';
+
+/** 自动跳张后短暂屏蔽指针连点，避免手抖误标下一张（键盘仍由 ev.repeat 保护）。 */
+const AUTO_ADVANCE_GUARD_MS = 300;
+let lastAdvanceAt = 0;
 
 const FMT_LIST: readonly FormatFilter[] = ['all', 'dng', 'jpg'];
 
@@ -58,7 +62,7 @@ export function paintPickBadge(cell: HTMLElement, photo: Pick<Photo, 'pick'>): v
   const badge = el('span', `pick-bdg pick-${status}`);
   badge.dataset.kind = status;
   badge.setAttribute('aria-hidden', 'true');
-  badge.title = status === 'keep' ? `已保留（${CULL_LOCAL_NOTE}）` : `已淘汰（${CULL_LOCAL_NOTE}）`;
+  badge.title = status === 'keep' ? `已保留（${CULL_LOCAL_NOTE}）` : `已排除（${CULL_LOCAL_NOTE}）`;
   badge.append(icon(status === 'keep' ? KEEP_ICON : REJECT_ICON));
   cell.append(badge);
 }
@@ -106,8 +110,8 @@ export function createGridCullBar(hooks: {
 
   const startBtn = button('cull-act-btn start-cull', '');
   startBtn.dataset.act = 'start-cull';
-  startBtn.title = `进入大图快速挑片（${CULL_LOCAL_NOTE}）`;
-  const startLabel = el('span', '', '开始挑片');
+  startBtn.title = `进入大图快速选片（${CULL_LOCAL_NOTE}）`;
+  const startLabel = el('span', '', '选片');
   startBtn.append(icon(PLAY_CULL_ICON), startLabel);
   startBtn.addEventListener('click', () => hooks.onStartCull());
   startBtn.hidden = true;
@@ -132,12 +136,12 @@ export function createGridCullBar(hooks: {
       const canCull = !opts.selecting && summary.canCull;
       startBtn.hidden = !canCull;
       if (canCull) {
-        startLabel.textContent = summary.resume ? '继续挑片' : '开始挑片';
+        startLabel.textContent = summary.resume ? '继续选片' : '选片';
       }
       lastKeepIds = summary.keepIds;
       exportKeepBtn.hidden = opts.selecting || lastKeepIds.length === 0;
       if (!exportKeepBtn.hidden) {
-        exportKeepBtn.textContent = `导出保留 ${lastKeepIds.length}`;
+        exportKeepBtn.textContent = `导出 ${lastKeepIds.length}`;
         exportKeepBtn.title =
           lastKeepIds.length < view.picks.keep
             ? `仅导出当前筛选格式下可打开的 ${lastKeepIds.length} 张保留照片（未就绪或损坏照片已跳过）`
@@ -309,15 +313,18 @@ export function mountEditorCullControls(
   keepBtn.dataset.act = 'pick-keep';
   keepBtn.setAttribute('aria-label', '保留');
   keepBtn.title = isComputer() ? `保留（P）· ${CULL_LOCAL_NOTE}` : `保留 · ${CULL_LOCAL_NOTE}`;
-  keepBtn.append(icon(KEEP_ICON), el('span', 'nav-cull-lab', '保留'));
+  const keepRing = el('span', 'keep-ring');
+  keepRing.setAttribute('aria-hidden', 'true');
+  keepBtn.append(keepRing, el('span', 'nav-cull-lab', '保留'));
 
   const rejectBtn = button('nav-cull-btn reject', '');
   rejectBtn.dataset.act = 'pick-reject';
-  rejectBtn.setAttribute('aria-label', '淘汰');
-  rejectBtn.title = isComputer() ? `淘汰（X）· ${CULL_LOCAL_NOTE}` : `淘汰 · ${CULL_LOCAL_NOTE}`;
-  rejectBtn.append(icon(REJECT_ICON), el('span', 'nav-cull-lab', '淘汰'));
+  rejectBtn.setAttribute('aria-label', '排除');
+  rejectBtn.title = isComputer() ? `排除（X）· ${CULL_LOCAL_NOTE}` : `排除 · ${CULL_LOCAL_NOTE}`;
+  rejectBtn.append(icon(REJECT_ICON), el('span', 'nav-cull-lab', '排除'));
 
-  const applyPick = (want: 'keep' | 'reject' | null): void => {
+  const applyPick = (want: 'keep' | 'reject' | null, fromPointer = false): void => {
+    if (fromPointer && Date.now() - lastAdvanceAt < AUTO_ADVANCE_GUARD_MS) return;
     const session = api.session();
     const beforeOpen = combinedView(api.photos(), session).visible.filter((p) => openable(p));
     const next: PickStatus = want === null ? null : togglePick(photo.pick, want);
@@ -332,17 +339,18 @@ export function mountEditorCullControls(
     sync();
     onSyncNav();
     if (targetId && targetId !== photo.id) {
+      if (autoAdvance) lastAdvanceAt = Date.now();
       api.open(targetId);
     } else if (autoAdvance) {
-      showToast(shell, '挑片已完成当前列表最后一张', 2200);
+      showToast(shell, '选片已完成当前列表最后一张', 2200);
     } else if (afterOpen.length === 0) {
       showToast(shell, '当前筛选下没有更多照片', 2200);
     }
   };
 
-  keepBtn.addEventListener('click', () => applyPick('keep'));
-  rejectBtn.addEventListener('click', () => applyPick('reject'));
-  grp.append(keepBtn, rejectBtn);
+  keepBtn.addEventListener('click', () => applyPick('keep', true));
+  rejectBtn.addEventListener('click', () => applyPick('reject', true));
+  grp.append(rejectBtn, keepBtn);
   navRight.insertBefore(grp, insertBeforeEl);
 
   const sync = (): void => {
@@ -390,7 +398,7 @@ export function createCullBanner(api: AppApi): { el: HTMLElement; sync(): void; 
   bar.hidden = true;
 
   const text = el('span', 'cull-banner-tx', '');
-  const exit = button('cull-banner-exit', '退出挑片');
+  const exit = button('cull-banner-exit', '退出选片');
   exit.dataset.act = 'exit-cull';
   exit.addEventListener('click', () => setCullMode(false, api.session()));
   bar.append(text, exit);
@@ -402,8 +410,8 @@ export function createCullBanner(api: AppApi): { el: HTMLElement; sync(): void; 
     if (!on) return;
     const view = combinedView(api.photos(), session);
     const done = view.picks.keep + view.picks.reject;
-    const hint = isComputer() ? 'P 保留 · X 淘汰 · U 待定 · 自动下一张' : '标完自动下一张 · 不删卡';
-    text.textContent = `挑片中 ${done}/${view.picks.all}（留 ${view.picks.keep} · 汰 ${view.picks.reject}）· ${hint}`;
+    const hint = isComputer() ? 'P 保留 · X 排除 · U 未选 · 自动下一张' : '标完自动下一张 · 不删卡';
+    text.textContent = `选片中 ${done}/${view.picks.all}（留 ${view.picks.keep} · 排 ${view.picks.reject}）· ${hint}`;
   };
   sync();
   const off = onCullChange(sync);

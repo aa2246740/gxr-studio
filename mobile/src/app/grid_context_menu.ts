@@ -462,7 +462,7 @@ export class GridContextMenu {
     rows.push({
       kind: 'item',
       act: 'grid-menu-pick-reject',
-      label: allReject ? (multi ? `取消淘汰这 ${targetPhotos.length} 张` : '取消淘汰') : multi ? `淘汰这 ${targetPhotos.length} 张` : '标记淘汰',
+      label: allReject ? (multi ? `取消排除这 ${targetPhotos.length} 张` : '取消排除') : multi ? `排除这 ${targetPhotos.length} 张` : '标记排除',
       disabled: targetPhotos.length === 0,
       run: () => {
         const next = allReject ? null : 'reject';

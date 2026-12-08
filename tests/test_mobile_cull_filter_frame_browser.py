@@ -65,6 +65,8 @@ def test_mobile_cull_filter_frame_and_touch_browser(tmp_path: Path) -> None:
 
     desk = facts["desk"]
     check(desk["hasStartCull"] is True and desk["hasExportKeepBefore"] is False, f"grid initial cull acts: {desk}")
+    check(desk["themeFlow"] == ["dark", "light", "light", "dark"], f"theme toggle flow: {desk['themeFlow']}")
+    check(desk["pickFilterLabels"] == ["全部 3", "未选 1", "保留 1", "排除 1"], f"pick filter labels: {desk['pickFilterLabels']}")
     check(desk["bannerOn"] is True and desk["advancedDistinct"] is True, f"cull auto-advance: {desk}")
     check(desk["rejectToastHasCardNote"] is True, f"grid first reject toast card note missing: {desk}")
     check(desk["editorRejectToastRepeated"] is False, f"reject toast should not repeat in same session: {desk}")
@@ -76,7 +78,7 @@ def test_mobile_cull_filter_frame_and_touch_browser(tmp_path: Path) -> None:
         f"desktop 5-tool order: {desk['deskTools']}",
     )
     check(desk["deskToolbarOverflow"] is False and desk["moreEdited"] is False, f"desktop toolbar overflow/dot: {desk}")
-    check(desk["exportKeepText"] == "导出保留 1" and desk["gridKeepBadge"] == 1 and desk["gridRejectBadge"] == 1, f"grid badges/export: {desk}")
+    check(desk["exportKeepText"] == "导出 1" and desk["gridKeepBadge"] == 1 and desk["gridRejectBadge"] == 1, f"grid badges/export: {desk}")
     check(desk["restoredKeep"] == 1 and desk["restoredReject"] == 1, f"draft restore pick: {desk}")
 
     phone = facts["phone"]

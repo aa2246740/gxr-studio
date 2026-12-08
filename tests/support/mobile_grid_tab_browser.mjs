@@ -50,7 +50,11 @@ async function grid(browser, label, options) {
       cells: await page.locator('.gscroll .cell').count(),
       tabbable: await page.locator('.gscroll .cell:not([tabindex="-1"])').count(),
     };
-    await page.locator('.nav .nb.bold').focus();
+    // 从 .gscroll 前最后一个可见的顶栏/选片栏按钮出发，保留键盘 Tab 可达「选片」按钮的无障碍顺序。
+    const startSel = (await page.locator('[data-act="start-cull"]').isVisible().catch(() => false))
+      ? '[data-act="start-cull"]'
+      : '.nav .nb.bold';
+    await page.locator(startSel).focus();
     await page.keyboard.press('Tab');
     step.first = await where(page);
     await page.keyboard.press('Tab');

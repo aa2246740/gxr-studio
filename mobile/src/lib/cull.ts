@@ -11,24 +11,24 @@ export interface PickCounts {
   reject: number;
 }
 
-export const PICK_FILTERS: readonly PickFilter[] = ['all', 'keep', 'unpicked', 'reject'];
+export const PICK_FILTERS: readonly PickFilter[] = ['all', 'unpicked', 'keep', 'reject'];
 
 export const PICK_FILTER_TEXT: Readonly<Record<PickFilter, string>> = {
   all: '全部',
+  unpicked: '未选',
   keep: '保留',
-  unpicked: '未标',
-  reject: '淘汰',
+  reject: '排除',
 };
 
 export const PICK_FILTER_SHORT: Readonly<Record<PickFilter, string>> = {
   all: '全部',
-  keep: '留',
   unpicked: '未',
-  reject: '汰',
+  keep: '留',
+  reject: '排',
 };
 
 export const CULL_LOCAL_NOTE = '仅用于本次 Studio 筛选与导出，不会修改或删除存储卡文件。';
-export const REJECT_HINT_TOAST = '已标为淘汰，仅用于本次筛选，不会删除存储卡文件';
+export const REJECT_HINT_TOAST = '已标为排除，仅用于本次筛选，不会删除存储卡文件';
 
 /** 归一化外部或草稿里的挑片状态，非法值一律归为待定 null。 */
 export function normalizePick(raw: unknown): PickStatus {

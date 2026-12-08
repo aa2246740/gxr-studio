@@ -5,16 +5,17 @@ import { FONT_LICENCE_LABELS, FONT_LICENCES } from '../lib/font_assets';
 import { button, el, icon, ICON } from './dom';
 import { getReloadNote } from './app_lifecycle';
 import { FOLDER_PICK_LABEL, folderPickNote, pickFolder } from './file_drop';
+import { createThemeToggle } from './theme_ui';
 import './folder_pick.css';
 
 // 电脑上不画手机：同样的线条画一台笔记本（屏幕加底座），卡和箭头不变。
 const PHONE_SHAPE =
-  '<rect x="250" y="16" width="110" height="148" rx="22" fill="#202020" stroke="#6e6e6e" stroke-width="3"/>' +
-  '<rect x="258" y="24" width="94" height="132" rx="16" fill="#161616"/>';
+  '<rect x="250" y="16" width="110" height="148" rx="22" fill="var(--hero-shell)" stroke="var(--hero-stroke)" stroke-width="2"/>' +
+  '<rect x="258" y="24" width="94" height="132" rx="16" fill="var(--hero-screen)"/>';
 const LAPTOP_SHAPE =
-  '<rect x="244" y="34" width="152" height="100" rx="10" fill="#202020" stroke="#6e6e6e" stroke-width="3"/>' +
-  '<rect x="253" y="43" width="134" height="82" rx="4" fill="#161616"/>' +
-  '<path d="M228 140h184l-8 12a6 6 0 0 1-5 3H241a6 6 0 0 1-5-3z" fill="#202020" stroke="#6e6e6e" stroke-width="3" stroke-linejoin="round"/>';
+  '<rect x="244" y="34" width="152" height="100" rx="10" fill="var(--hero-shell)" stroke="var(--hero-stroke)" stroke-width="2"/>' +
+  '<rect x="253" y="43" width="134" height="82" rx="4" fill="var(--hero-screen)"/>' +
+  '<path d="M228 140h184l-8 12a6 6 0 0 1-5 3H241a6 6 0 0 1-5-3z" fill="var(--hero-shell)" stroke="var(--hero-stroke)" stroke-width="2" stroke-linejoin="round"/>';
 
 function hero(): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -23,9 +24,10 @@ function hero(): SVGSVGElement {
   if (isComputerDevice()) svg.dataset.device = 'computer';
   svg.innerHTML =
     (isComputerDevice() ? LAPTOP_SHAPE : PHONE_SHAPE) +
-    '<path d="M70 28h52l18 18v78a6 6 0 0 1-6 6H70a6 6 0 0 1-6-6V34a6 6 0 0 1 6-6z" fill="#2b2b2b" stroke="#b3b3b3" stroke-width="3"/>' +
-    '<path d="M168 90h48M202 78l14 12-14 12" fill="none" stroke="#6aa6ff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>' +
-    '<text x="96" y="92" text-anchor="middle" fill="#ececec" font-size="16" font-family="-apple-system,sans-serif" font-weight="700">GXR</text>';
+    '<path d="M70 28h52l18 18v78a6 6 0 0 1-6 6H70a6 6 0 0 1-6-6V34a6 6 0 0 1 6-6z" fill="var(--hero-card)" stroke="var(--hero-stroke)" stroke-width="2"/>' +
+    '<circle cx="80" cy="44" r="3.5" fill="var(--leica-red)"/>' +
+    '<path d="M168 90h48M203 79l13 11-13 11" fill="none" stroke="var(--text-2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<text x="102" y="92" text-anchor="middle" fill="var(--text-1)" font-size="14" letter-spacing="2" font-family="-apple-system,sans-serif" font-weight="500">GXR</text>';
   return svg;
 }
 
@@ -128,7 +130,7 @@ export function renderStart(host: HTMLElement, api: AppApi): void {
   const brand = el('b', 'wm');
   brand.append(el('span', 'mark'), document.createTextNode('GXR Studio'));
   title.append(brand);
-  nav.append(el('span', 'nb'), title, el('span', 'nb'));
+  nav.append(el('span', 'nb'), title, createThemeToggle());
 
   const body = el('div', 'start');
   screen.append(nav, body);

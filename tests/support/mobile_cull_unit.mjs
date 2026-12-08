@@ -26,11 +26,25 @@ const {
   keepPhotoIds,
   nextAfterPick,
   normalizePick,
+  PICK_FILTER_SHORT,
+  PICK_FILTER_TEXT,
+  PICK_FILTERS,
   pickCounts,
   REJECT_HINT_TOAST,
   shouldAutoOpenSingle,
   togglePick,
 } = await import('../../mobile/src/lib/cull.ts');
+const {
+  applyTheme,
+  initTheme,
+  loadTheme,
+  normalizeTheme,
+  saveTheme,
+  THEME_COLORS,
+  THEME_STORAGE_KEY,
+  toggleTheme,
+  watchTheme,
+} = await import('../../mobile/src/lib/theme.ts');
 const {
   applyDraftToPhoto,
   buildDraftEntry,
@@ -315,4 +329,74 @@ test('static guards: touch contextmenu unconditionally prevented on grid cells a
   const barSrc = readFileSync(new URL('../../mobile/src/app/editor_bar.ts', import.meta.url), 'utf8');
   assert.ok(barSrc.includes("'frame'"), 'frame must be a BarTool');
   assert.ok(barSrc.includes("{ id: 'frame', label: '边框', isTab: true }"));
+
+  const leicaCss = readFileSync(new URL('../../mobile/src/app/leica_theme.css', import.meta.url), 'utf8');
+  assert.equal(/transition[^;]*\ball\b/.test(leicaCss), false, 'leica_theme.css must declare explicit transition properties');
+  assert.ok(leicaCss.includes('prefers-reduced-motion'), 'leica_theme.css must respect prefers-reduced-motion');
+  assert.ok(leicaCss.includes(':root[data-theme="light"]'), 'leica_theme.css must provide light gallery theme');
+});
+
+test('cull copy: confirmed order and labels (全部 / 未选 / 保留 / 排除)', () => {
+  assert.deepEqual([...PICK_FILTERS], ['all', 'unpicked', 'keep', 'reject']);
+  assert.deepEqual(
+    PICK_FILTERS.map((f) => PICK_FILTER_TEXT[f]),
+    ['全部', '未选', '保留', '排除'],
+  );
+  assert.deepEqual(
+    PICK_FILTERS.map((f) => PICK_FILTER_SHORT[f]),
+    ['全部', '未', '留', '排'],
+  );
+  assert.ok(REJECT_HINT_TOAST.includes('排除') && REJECT_HINT_TOAST.includes('存储卡'));
+  assert.equal(REJECT_HINT_TOAST.includes('淘汰'), false);
+});
+
+test('theme: defaults to dark, toggles/persists light, updates theme-color, and tolerates broken storage', () => {
+  const prevStorage = globalThis.localStorage;
+  const map = new Map();
+  const fakeStorage = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: (k) => { map.delete(k); },
+  };
+  const fakeMeta = { content: '' };
+  const fakeDoc = {
+    documentElement: { dataset: {}, style: { colorScheme: '' } },
+    querySelector: (sel) => (sel === 'meta[name="theme-color"]' ? fakeMeta : null),
+  };
+  try {
+    Object.defineProperty(globalThis, 'localStorage', { value: fakeStorage, configurable: true, writable: true });
+    assert.equal(normalizeTheme('weird'), 'dark');
+    assert.equal(normalizeTheme('light'), 'light');
+    assert.equal(loadTheme(), 'dark');
+    assert.equal(initTheme(fakeDoc), 'dark');
+    assert.equal(fakeDoc.documentElement.dataset.theme, 'dark');
+    assert.equal(fakeMeta.content, THEME_COLORS.dark);
+
+    const seen = [];
+    const off = watchTheme((m) => seen.push(m));
+    assert.equal(toggleTheme(fakeDoc), 'light');
+    assert.equal(map.get(THEME_STORAGE_KEY), 'light');
+    assert.equal(fakeDoc.documentElement.dataset.theme, 'light');
+    assert.equal(fakeDoc.documentElement.style.colorScheme, 'light');
+    assert.equal(fakeMeta.content, THEME_COLORS.light);
+    assert.equal(saveTheme('dark', fakeDoc), 'dark');
+    off();
+    assert.equal(applyTheme('light', fakeDoc), 'light');
+    assert.deepEqual(seen, ['light', 'dark']);
+
+    // 模拟隐私模式 localStorage 抛错
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem() { throw new Error('blocked'); },
+        setItem() { throw new Error('quota'); },
+      },
+      configurable: true,
+      writable: true,
+    });
+    assert.equal(loadTheme(), 'dark');
+    assert.equal(saveTheme('light', fakeDoc), 'light');
+    assert.equal(fakeDoc.documentElement.dataset.theme, 'light');
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', { value: prevStorage, configurable: true, writable: true });
+  }
 });

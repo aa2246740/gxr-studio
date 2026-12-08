@@ -1,0 +1,740 @@
+/* 徕卡暗房（默认）与浅灰画廊双主题视觉系统（PR 1：纯视觉 token、导角、1.25px 细线与点状红标，不改布局高度）。 */
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --leica-red: #e2191c;
+  --leica-red-soft: rgba(226, 25, 28, 0.14);
+  --gray-1000: #000000;
+  --gray-950: #050506;
+  --gray-925: #030304;
+  --gray-900: #111113;
+  --gray-875: #141416;
+  --gray-850: #18181b;
+  --gray-800: #222226;
+  --gray-750: #2a2a2f;
+  --gray-700: #36363c;
+  --gray-600: rgba(255, 255, 255, 0.16);
+  --gray-500: rgba(255, 255, 255, 0.30);
+  --gray-400: rgba(255, 255, 255, 0.44);
+  --gray-300: rgba(255, 255, 255, 0.58);
+  --gray-200: rgba(255, 255, 255, 0.78);
+  --gray-100: #f2f2f4;
+  --surface-titlebar: rgba(12, 12, 14, 0.88);
+  --surface-app: #030304;
+  --surface-panel: #101012;
+  --surface-raised: #17171a;
+  --surface-control: rgba(255, 255, 255, 0.055);
+  --surface-selected: rgba(255, 255, 255, 0.13);
+  --surface-overlay: rgba(20, 20, 22, 0.90);
+  --surface-island: rgba(20, 20, 22, 0.84);
+  --scrim: rgba(0, 0, 0, 0.62);
+  --stage: #030304;
+  --line-subtle: rgba(255, 255, 255, 0.065);
+  --line: rgba(255, 255, 255, 0.105);
+  --line-strong: rgba(255, 255, 255, 0.20);
+  --bevel-top: inset 0 0.5px 0 rgba(255, 255, 255, 0.09);
+  --text-1: rgba(255, 255, 255, 0.92);
+  --text-2: rgba(255, 255, 255, 0.56);
+  --text-3: rgba(255, 255, 255, 0.34);
+  --text-on-accent: #09090a;
+  --accent: #f0f0f2;
+  --accent-text: rgba(255, 255, 255, 0.90);
+  --accent-weak: rgba(255, 255, 255, 0.09);
+  --thumb-bg: #f2f2f4;
+  --track-fill: rgba(255, 255, 255, 0.74);
+  --hero-shell: #141416;
+  --hero-screen: #08080a;
+  --hero-card: #1d1d21;
+  --hero-stroke: rgba(255, 255, 255, 0.34);
+  --shadow-island: 0 8px 24px rgba(0, 0, 0, 0.44), var(--bevel-top);
+  --shadow-handle: 0 1px 4px rgba(0, 0, 0, 0.52), 0 0 0 0.5px rgba(0, 0, 0, 0.35);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.64), 0 0 0 0.5px rgba(255, 255, 255, 0.11), var(--bevel-top);
+  --font-ui: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+  --font-num: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --ease-leica: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --leica-red: #d91619;
+  --leica-red-soft: rgba(217, 22, 25, 0.10);
+  --gray-1000: #ffffff;
+  --gray-950: #f6f6f7;
+  --gray-925: #f3f3f4;
+  --gray-900: #ffffff;
+  --gray-875: #e9e9ec;
+  --gray-850: #ffffff;
+  --gray-800: rgba(0, 0, 0, 0.055);
+  --gray-750: rgba(0, 0, 0, 0.09);
+  --gray-700: rgba(0, 0, 0, 0.14);
+  --gray-600: rgba(0, 0, 0, 0.13);
+  --gray-500: rgba(0, 0, 0, 0.28);
+  --gray-400: rgba(0, 0, 0, 0.44);
+  --gray-300: rgba(0, 0, 0, 0.58);
+  --gray-200: rgba(0, 0, 0, 0.78);
+  --gray-100: #161618;
+  --surface-titlebar: rgba(243, 243, 244, 0.88);
+  --surface-app: #f3f3f4;
+  --surface-panel: #f8f8f9;
+  --surface-raised: #ffffff;
+  --surface-control: rgba(0, 0, 0, 0.042);
+  --surface-selected: #ffffff;
+  --surface-overlay: rgba(255, 255, 255, 0.92);
+  --surface-island: rgba(255, 255, 255, 0.86);
+  --scrim: rgba(16, 16, 20, 0.32);
+  --stage: #ececee;
+  --line-subtle: rgba(0, 0, 0, 0.06);
+  --line: rgba(0, 0, 0, 0.095);
+  --line-strong: rgba(0, 0, 0, 0.19);
+  --bevel-top: inset 0 0.5px 0 rgba(255, 255, 255, 0.92);
+  --text-1: rgba(16, 16, 18, 0.92);
+  --text-2: rgba(16, 16, 18, 0.56);
+  --text-3: rgba(16, 16, 18, 0.36);
+  --text-on-accent: #f8f8f9;
+  --accent: #161618;
+  --accent-text: rgba(16, 16, 18, 0.90);
+  --accent-weak: rgba(0, 0, 0, 0.06);
+  --warn-text: #9b6400;
+  --warn-bg: rgba(204, 136, 10, 0.12);
+  --warn-line: rgba(204, 136, 10, 0.28);
+  --danger-text: #c62828;
+  --danger-bg: rgba(198, 40, 40, 0.09);
+  --ok-text: #1b7e43;
+  --thumb-bg: #161618;
+  --track-fill: rgba(16, 16, 18, 0.70);
+  --hero-shell: #ffffff;
+  --hero-screen: #ececef;
+  --hero-card: #ffffff;
+  --hero-stroke: rgba(16, 16, 18, 0.28);
+  --shadow-island: 0 4px 18px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-handle: 0 1px 4px rgba(0, 0, 0, 0.24), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  --shadow-dialog: 0 18px 48px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.09);
+}
+
+html,
+body {
+  background: var(--surface-app);
+  transition: background-color 220ms var(--ease-leica), color 220ms var(--ease-leica);
+}
+
+/* 1.25–1.3px 光学细线图标 */
+.app .ico {
+  stroke-width: 1.3;
+}
+
+/* 顶栏与导航：毛玻璃与极细底线 */
+.app .nav {
+  background: var(--surface-titlebar);
+  border-bottom: 0.5px solid var(--line-subtle);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+.app .nav .t b {
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.app .nb {
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 400;
+  transition: color 140ms var(--ease-leica), opacity 140ms var(--ease-leica);
+}
+.app .nb:hover,
+.app .nb.bold,
+.app .nb.plain {
+  color: var(--text-1);
+}
+.app .nb.bold {
+  font-weight: 500;
+}
+.app .theme-toggle {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--text-2);
+}
+.app .theme-toggle:hover {
+  color: var(--text-1);
+}
+.app .theme-toggle .ico {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.3;
+}
+
+/* 品牌标识：● GXR Studio（纯净徕卡红点替代旧灰方块） */
+.app .wm {
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+}
+.app .wm .mark {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--leica-red);
+  box-shadow: none;
+  flex: none;
+}
+.app .wm .mark::after {
+  display: none;
+}
+
+/* 开始页：克制留白与哑白/哑黑胶囊主按钮 */
+.app .start h1 {
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+.app .start-status {
+  color: var(--text-2);
+  font-weight: 400;
+}
+.app .btn {
+  border-radius: 999px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  transition: background-color 150ms var(--ease-leica), opacity 140ms var(--ease-leica), transform 120ms var(--ease-leica);
+}
+.app .btn.lg {
+  border-radius: 999px;
+  font-size: 15px;
+}
+.app .btn.primary {
+  background: var(--accent);
+  color: var(--text-on-accent);
+  box-shadow: none;
+}
+.app .btn.primary:hover {
+  opacity: 0.9;
+}
+.app .btn:active {
+  transform: scale(0.98);
+}
+.app .lnk {
+  color: var(--text-2);
+  font-weight: 400;
+}
+.app .lnk:hover {
+  color: var(--text-1);
+}
+.app .fbtn {
+  border-radius: 999px;
+  font-weight: 500;
+}
+.app .fbtn.fill {
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+/* HDR 胶囊：去掉亮蓝块，改为极细 hairline 玻璃胶囊 + 柔点 */
+.app .hdr-toggle {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  color: var(--text-3);
+  background: transparent;
+  box-shadow: inset 0 0 0 0.5px transparent;
+  gap: 5px;
+  transition: color 140ms var(--ease-leica), background-color 140ms var(--ease-leica), box-shadow 140ms var(--ease-leica);
+}
+.app .hdr-toggle.on,
+.app .hdr-toggle[aria-checked="true"],
+.app .hdr-toggle[aria-pressed="true"] {
+  background: var(--surface-control);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 0.5px var(--line-strong);
+}
+.app .hdr-toggle.on::after,
+.app .hdr-toggle[aria-checked="true"]::after,
+.app .hdr-toggle[aria-pressed="true"]::after {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-1);
+  opacity: 0.78;
+  order: -1;
+}
+.app .nav .prog i {
+  background: var(--leica-red);
+}
+
+/* 舞台背景跟随主题（暗房真黑 / 浅灰画廊） */
+.app .screen.editor,
+.app .screen.editor .stage,
+.app[data-layout^="ipad"] .screen.editor .stage {
+  background: var(--stage);
+}
+:root[data-theme="light"] .app .cell.skel {
+  background: linear-gradient(110deg, #e5e5e8 25%, #efeff1 50%, #e5e5e8 75%);
+  background-size: 200% 100%;
+}
+
+/* 网格与胶片条：6px 精密导角 + 红点保留角标 + 极细 × 排除角标 */
+.app .gscroll .cells {
+  gap: 6px;
+  padding: 3px 8px;
+}
+.app .gscroll .cell {
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--gray-875);
+}
+.app .cell.on .ck {
+  background: var(--leica-red);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.92);
+}
+.app .cell.on::after {
+  box-shadow: inset 0 0 0 2px var(--text-1);
+}
+.app .cell .fmt {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.76);
+  padding: 0 2px;
+}
+.app .cell[data-pick="reject"] canvas {
+  filter: saturate(0.15) brightness(0.42);
+  opacity: 0.74;
+}
+:root[data-theme="light"] .app .cell[data-pick="reject"] canvas {
+  filter: saturate(0.15) brightness(0.92);
+  opacity: 0.36;
+}
+/* 保留角标：左下角 7.5px 徕卡红点（保留 DOM 兼容测试选择器） */
+.app .cell .pick-bdg.pick-keep {
+  top: auto;
+  bottom: 8px;
+  left: 8px;
+  width: 7.5px;
+  height: 7.5px;
+  border-radius: 50%;
+  background: var(--leica-red);
+  box-shadow: 0 0 0 1.3px rgba(255, 255, 255, 0.86), 0 1px 4px rgba(0, 0, 0, 0.52);
+}
+.app .cell .pick-bdg.pick-keep .ico {
+  display: none;
+}
+/* 排除角标：左下角无底板极细 × */
+.app .cell .pick-bdg.pick-reject {
+  top: auto;
+  bottom: 6px;
+  left: 6px;
+  width: 14px;
+  height: 14px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: rgba(255, 255, 255, 0.76);
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.68));
+}
+:root[data-theme="light"] .app .cell .pick-bdg.pick-reject {
+  color: rgba(20, 20, 22, 0.68);
+  filter: none;
+}
+.app .cell .pick-bdg.pick-reject .ico {
+  width: 11px;
+  height: 11px;
+  stroke-width: 1.5;
+}
+/* 仅当左下 .bl 非空（如半格角标）时避让到左上 */
+.app .cell:has(.bl:not(:empty)) .pick-bdg {
+  bottom: auto;
+  top: 7px;
+}
+.app .gscroll.sel .cell .pick-bdg {
+  left: 8px;
+}
+.app .gscroll.sel .cell:has(.bl:not(:empty)) .pick-bdg {
+  left: 35px;
+}
+.app .cell:has(.src-bdg) .pick-bdg {
+  top: auto;
+}
+.app .ipad-filmstrip .cell {
+  border-radius: 5px;
+  overflow: hidden;
+}
+.app .ipad-filmstrip .cell.on {
+  box-shadow: 0 0 0 1.5px var(--surface-titlebar), 0 0 0 2.7px var(--text-1);
+}
+.app .ipad-filmstrip .cell .pick-bdg.pick-keep {
+  left: 5px;
+  bottom: 5px;
+  width: 5.5px;
+  height: 5.5px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
+}
+.app .ipad-filmstrip .cell .pick-bdg.pick-reject {
+  left: 4px;
+  bottom: 4px;
+  width: 11px;
+  height: 11px;
+}
+.app .cell .exp {
+  background: rgba(16, 16, 18, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22);
+}
+.app .cell .exp .ico {
+  stroke-width: 1.6;
+}
+
+/* 网格筛选与选片条：去厚边框，下方 4px 徕卡红点锚定 */
+.app .grid-cull-bar {
+  background: var(--surface-titlebar);
+  border-bottom: 0.5px solid var(--line-subtle);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.app .grid-cull-bar .chip {
+  min-height: 30px;
+  height: 30px;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  transition: color 140ms var(--ease-leica);
+}
+.app .grid-cull-bar .chip:hover {
+  color: var(--text-2);
+}
+/* 格式筛选与选片筛选并存时加一条极细竖分隔线 */
+.app .grid-cull-filters .chips:not([hidden]) + .chips:not([hidden]) {
+  position: relative;
+  padding-left: 12px;
+  margin-left: 4px;
+}
+.app .grid-cull-filters .chips:not([hidden]) + .chips:not([hidden])::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0.5px;
+  height: 14px;
+  margin-top: -7px;
+  background: var(--line-strong);
+}
+.app .grid-cull-bar .chip.on,
+:root[data-theme="light"] .app .grid-cull-bar .chip.on {
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-1);
+  font-weight: 500;
+}
+.app .grid-cull-bar .chip.on::after {
+  content: "";
+  position: absolute;
+  top: auto;
+  right: auto;
+  left: 50%;
+  bottom: 1px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--leica-red);
+}
+.app .cull-act-btn {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 11.5px;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  background: var(--surface-control);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  transition: background-color 140ms var(--ease-leica), opacity 140ms var(--ease-leica);
+}
+.app .cull-act-btn:hover {
+  background: var(--surface-selected);
+}
+.app .cull-act-btn.keep-export {
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font-weight: 500;
+  box-shadow: none;
+}
+.app .cull-act-btn.keep-export:hover {
+  opacity: 0.88;
+}
+.app .cull-act-btn.keep-export::before {
+  content: "";
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: var(--leica-red);
+  flex: none;
+}
+
+/* 编辑器选片双键：玻璃微亮 + 6.5px 红点，彻底告别红绿厚块 */
+.app .nav-cull {
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  gap: 2px;
+}
+.app .nav-cull-btn {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--text-2);
+  background: transparent;
+  box-shadow: none;
+  gap: 5px;
+  transition: background-color 140ms var(--ease-leica), color 140ms var(--ease-leica), box-shadow 140ms var(--ease-leica);
+}
+.app .nav-cull-btn .ico {
+  width: 11.5px;
+  height: 11.5px;
+  stroke-width: 1.4;
+}
+.app .nav-cull-btn .keep-ring {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  border: 1.2px solid currentColor;
+  flex: none;
+  transition: background-color 150ms var(--ease-leica), border-color 150ms var(--ease-leica);
+}
+.app .nav-cull-btn.keep.on {
+  background: var(--surface-selected);
+  color: var(--text-1);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 0.5px var(--line-strong);
+}
+.app .nav-cull-btn.keep.on .keep-ring {
+  background: var(--leica-red);
+  border-color: var(--leica-red);
+}
+.app .nav-cull-btn.reject.on {
+  background: var(--surface-selected);
+  color: var(--text-1);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 0.5px var(--line-strong);
+}
+.app:not([data-layout^="ipad"]) .nav-cull-btn {
+  padding: 0;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+}
+.app .cull-banner {
+  background: var(--surface-island);
+  box-shadow: var(--shadow-island), inset 0 0 0 0.5px var(--line);
+  color: var(--text-1);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.app .cull-banner-exit {
+  color: var(--text-1);
+  background: var(--surface-selected);
+}
+
+/* 配方卡：Leica LUX 内缝白框 + 下方微红点 */
+.app .rc .th {
+  border-radius: 7px;
+  background: var(--gray-875);
+}
+.app .rc.on .th {
+  box-shadow: 0 0 0 1.5px var(--surface-app), 0 0 0 2.7px var(--text-1);
+}
+.app .rc .nm {
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+.app .rc.on .nm {
+  color: var(--text-1);
+  font-weight: 500;
+  position: relative;
+}
+.app .rc.on .nm::after {
+  content: "";
+  display: inline-block;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: var(--leica-red);
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+/* 通用胶囊、编辑指示红点与面板工具栏 */
+.app .chip.on {
+  background-color: var(--surface-selected);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 0.75px var(--line-strong);
+}
+:root[data-theme="light"] .app .chip.on {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), inset 0 0 0 0.5px var(--line);
+}
+.app .chip.edited::after,
+.app .mode-btn.dot::after,
+.app .toolbar .tbtn.edited::after,
+.app .panel.adjust[data-mode="expanded"] .adj-acts .curves-btn.edited::after {
+  width: 4.5px;
+  height: 4.5px;
+  background: var(--leica-red);
+}
+.app .toolbar .tbtn {
+  color: var(--text-3);
+  transition: color 140ms var(--ease-leica), background-color 140ms var(--ease-leica);
+}
+.app .toolbar .tbtn:hover {
+  color: var(--text-2);
+}
+.app .toolbar .tbtn.on {
+  color: var(--text-1);
+  background: var(--surface-selected);
+}
+.app .toolbar .tbtn .ico {
+  stroke-width: 1.25;
+}
+.app .toolbar .tbtn[data-tool="more"] .ico {
+  stroke-width: 2.4;
+}
+.app .toolbar .save-btn {
+  background: var(--accent);
+  color: var(--text-on-accent);
+  border-radius: 999px;
+  font-weight: 500;
+}
+.app .toolbar .save-preset-toggle {
+  background: var(--surface-selected);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+}
+
+/* 纤细双向滑块（保持 44px 触屏命中区） */
+.app .slider input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--gray-600) var(--a, 0%),
+    var(--track-fill) var(--a, 0%),
+    var(--track-fill) var(--b, 50%),
+    var(--gray-600) var(--b, 50%)
+  );
+}
+.app .slider input[type="range"]::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  margin-top: -8px;
+  background: var(--thumb-bg);
+  box-shadow: var(--shadow-handle);
+}
+.app .panel.adjust[data-mode="expanded"] .arow input[type="range"]::-moz-range-track {
+  height: 2px;
+  background: linear-gradient(
+    to right,
+    var(--gray-600) var(--a, 0%),
+    var(--track-fill) var(--a, 0%),
+    var(--track-fill) var(--b, 50%),
+    var(--gray-600) var(--b, 50%)
+  );
+}
+.app .panel.adjust[data-mode="expanded"] .arow input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  background: var(--thumb-bg);
+  box-shadow: var(--shadow-handle);
+}
+@media (hover: hover) and (pointer: fine) {
+  .app .slider input[type="range"]::-webkit-slider-thumb {
+    width: 13px;
+    height: 13px;
+    margin-top: -5.5px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .arow input[type="range"]::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+  }
+}
+
+/* 弹出表、直方图、浮标与 ◐ 对比按钮 */
+.app .ms,
+.app .card {
+  border-radius: 16px;
+}
+.app .ms {
+  background: var(--surface-overlay);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  box-shadow: var(--shadow-dialog);
+}
+.app .hist {
+  background: var(--surface-island);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+}
+.app .scrub-pill,
+.app .ftoast {
+  background: var(--surface-island);
+  color: var(--text-1);
+  box-shadow: var(--shadow-island), inset 0 0 0 0.5px var(--line);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+.app .ftoast {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.app .screen.editor .stage .compare-hold .compare-dot {
+  background: var(--surface-island);
+  color: var(--text-1);
+  box-shadow: var(--shadow-island), inset 0 0 0 0.5px var(--line);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.app .film-filter .ff-chip.on {
+  background: var(--surface-selected);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 0.5px var(--line-strong);
+}
+/* 横屏手机避开 21px Home 横条安全区 */
+.app[data-layout="phone-landscape"] .screen.editor .stage .compare-hold {
+  bottom: calc(8px + var(--safe-bottom));
+}
+
+/* 减少动态偏好 */
+@media (prefers-reduced-motion: reduce) {
+  html,
+  body,
+  .app .nb,
+  .app .btn,
+  .app .hdr-toggle,
+  .app .cull-act-btn,
+  .app .nav-cull-btn,
+  .app .nav-cull-btn .keep-ring,
+  .app .toolbar .tbtn,
+  .app .grid-cull-bar .chip {
+    transition-duration: 0.01ms !important;
+  }
+}
