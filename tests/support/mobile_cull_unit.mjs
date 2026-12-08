@@ -19,6 +19,7 @@ registerHooks({
 
 const {
   CULL_LOCAL_NOTE,
+  cullBarSummary,
   filterByPick,
   firstCullPhotoId,
   hasAnyPick,
@@ -26,6 +27,7 @@ const {
   nextAfterPick,
   normalizePick,
   pickCounts,
+  REJECT_HINT_TOAST,
   shouldAutoOpenSingle,
   togglePick,
 } = await import('../../mobile/src/lib/cull.ts');
@@ -211,10 +213,104 @@ test('edit_drafts: draft with pixel edit + pick bumps rev once and restores both
   assert.equal(reloaded.rev, 1);
 });
 
+test('edit_drafts: picking or unpicking a rev=0 photo preserves unrestored pixel edits and keeps restore available', () => {
+  const storage = memStorage();
+  const prev = makePhoto('p3', 'R8052792', { rev: 1 });
+  prev.knobs.exposure_ev = 0.5;
+  syncPhotoDrafts([prev], new Set(), 100, storage);
+  const key = draftKeyOf(prev);
+  assert.ok(key);
+
+  // 重新导入后尚未点「恢复」（rev=0），先标保留并同步：exposure_ev 必须保留且仍可恢复
+  const touched = new Set([key]);
+  const reloaded = makePhoto('p3', 'R8052792', { pick: 'keep' });
+  syncPhotoDrafts([reloaded], touched, 200, storage);
+  const afterKeep = JSON.parse(storage.getItem(EDIT_DRAFTS_KEY))[key];
+  assert.equal(afterKeep.knobs?.exposure_ev, 0.5);
+  assert.equal(afterKeep.pick, 'keep');
+  assert.equal(findRestorablePhotos([reloaded], touched, storage).length, 1);
+
+  // 再取消标记回待定并同步：仅去掉 pick，exposure_ev 仍保留且仍可恢复
+  reloaded.pick = null;
+  syncPhotoDrafts([reloaded], touched, 300, storage);
+  const afterClear = JSON.parse(storage.getItem(EDIT_DRAFTS_KEY))[key];
+  assert.equal(afterClear.knobs?.exposure_ev, 0.5);
+  assert.equal(afterClear.pick, undefined);
+  assert.equal(findRestorablePhotos([reloaded], touched, storage).length, 1);
+
+  // 旧草稿含 exposure_ev + pick='reject'，防抖尚未落盘前用户刚改标或刚取消 pick 就点「恢复」：恢复编辑但不倒退本会话 pick
+  const s2 = memStorage();
+  const prev2 = makePhoto('p4', 'R8052793', { rev: 1, pick: 'reject' });
+  prev2.knobs.exposure_ev = -0.4;
+  syncPhotoDrafts([prev2], new Set(), 100, s2);
+  const k2 = draftKeyOf(prev2);
+
+  const keepNow = makePhoto('p4', 'R8052793', { pick: 'keep' });
+  assert.equal(restorePhotoDrafts([keepNow], new Set([k2]), s2), 1);
+  assert.equal(keepNow.rev, 1);
+  assert.equal(keepNow.knobs.exposure_ev, -0.4);
+  assert.equal(keepNow.pick, 'keep');
+
+  const clearedNow = makePhoto('p4', 'R8052793', { pick: null });
+  assert.equal(restorePhotoDrafts([clearedNow], new Set([k2]), s2), 1);
+  assert.equal(clearedNow.rev, 1);
+  assert.equal(clearedNow.knobs.exposure_ev, -0.4);
+  assert.equal(clearedNow.pick, null);
+
+  // 同键两张纯 pick 草稿批量恢复时，两张都应一致恢复
+  const s3 = memStorage();
+  const pure = makePhoto('p5', 'R8052794', { pick: 'keep' });
+  syncPhotoDrafts([pure], new Set([draftKeyOf(pure)]), 100, s3);
+  const dupA = makePhoto('a', 'R8052794', { jpg: pure.jpg });
+  const dupB = makePhoto('b', 'R8052794', { jpg: pure.jpg });
+  assert.equal(restorePhotoDrafts([dupA, dupB], new Set(), s3), 2);
+  assert.equal(dupA.pick, 'keep');
+  assert.equal(dupB.pick, 'keep');
+});
+
+test('cull: cullBarSummary scopes keepIds and resume state to active format filter and openable photos', () => {
+  const isOpen = (p) => p.ready;
+  const dngKeep = { id: 'd1', fmt: 'dng', pick: 'keep', ready: true };
+  const jpgKeep = { id: 'j1', fmt: 'jpg', pick: 'keep', ready: true };
+  const jpgKeepUnready = { id: 'j2', fmt: 'jpg', pick: 'keep', ready: false };
+  const jpgUnpicked = { id: 'j3', fmt: 'jpg', pick: null, ready: true };
+  const allFmt = [dngKeep, jpgKeep, jpgKeepUnready, jpgUnpicked];
+  const jpgFmt = [jpgKeep, jpgKeepUnready, jpgUnpicked];
+
+  // JPG 格式筛选下导出保留不含 DNG，且跳过未就绪照片
+  const jpgAll = cullBarSummary(jpgFmt, jpgFmt, isOpen);
+  assert.deepEqual(jpgAll.keepIds, ['j1']);
+  assert.equal(jpgAll.canCull, true);
+  assert.equal(jpgAll.resume, true);
+  assert.equal(jpgAll.usedFallback, false);
+
+  // JPG + 仅看「保留」筛选：pool 中没有未标，按钮显示「开始挑片」而非「继续挑片」
+  const jpgOnlyKeep = cullBarSummary(jpgFmt, [jpgKeep], isOpen);
+  assert.deepEqual(jpgOnlyKeep.keepIds, ['j1']);
+  assert.equal(jpgOnlyKeep.resume, false);
+  assert.deepEqual(jpgOnlyKeep.pool.map((p) => p.id), ['j1']);
+
+  // JPG + 仅看「淘汰」（空态）：fallback 到当前格式 JPG，绝不越界拉入 DNG
+  const jpgEmptyReject = cullBarSummary(jpgFmt, [], isOpen);
+  assert.equal(jpgEmptyReject.usedFallback, true);
+  assert.deepEqual(jpgEmptyReject.pool.map((p) => p.id), ['j1', 'j3']);
+  assert.equal(jpgEmptyReject.resume, true);
+
+  // 全部格式才包含 DNG 和 JPG
+  assert.deepEqual(cullBarSummary(allFmt, allFmt, isOpen).keepIds, ['d1', 'j1']);
+  // 当前格式仅 1 张可打开时关闭挑片入口
+  assert.equal(cullBarSummary([dngKeep], [dngKeep], isOpen).canCull, false);
+  assert.ok(REJECT_HINT_TOAST.includes('存储卡'));
+});
+
 test('static guards: touch contextmenu unconditionally prevented on grid cells and frame is first-class tool', () => {
   const ctxSrc = readFileSync(new URL('../../mobile/src/app/grid_context_menu.ts', import.meta.url), 'utf8');
   assert.equal(ctxSrc.includes('blockNextTouchCtxUntil'), false, 'touch contextmenu must not wait for 450ms timer window');
   assert.ok(ctxSrc.includes('dataset.pressReady'), 'iPad long press must set visual ready attribute');
+  assert.ok(ctxSrc.includes('consumeRejectHint'), 'grid reject menu must share first-reject card-safe hint');
+
+  const cssSrc = readFileSync(new URL('../../mobile/src/app/cull.css', import.meta.url), 'utf8');
+  assert.equal(/\.toolbar\s+\.tbtn\s*\{[^}]*min-width\s*:\s*0/.test(cssSrc), false, 'toolbar .tbtn must keep 44pt min-width');
 
   const barSrc = readFileSync(new URL('../../mobile/src/app/editor_bar.ts', import.meta.url), 'utf8');
   assert.ok(barSrc.includes("'frame'"), 'frame must be a BarTool');

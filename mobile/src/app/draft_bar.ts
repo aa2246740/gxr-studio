@@ -1,5 +1,6 @@
 // 编辑草稿防抖保存控制器与网格非阻塞「发现上次未清空的调整」一键恢复底栏。
 
+import { normalizePick } from '../lib/cull';
 import {
   draftKeyOf,
   findRestorablePhotos,
@@ -85,7 +86,10 @@ export function draftRestoreBar(
   const dismiss = button('nb', '忽略');
   dismiss.dataset.act = 'dismiss-drafts';
   dismiss.addEventListener('click', () => {
-    removePhotoDrafts(findRestorablePhotos(getPhotos(), touchedKeys));
+    const live = findRestorablePhotos(getPhotos(), touchedKeys);
+    removePhotoDrafts(live);
+    const keepPicks = live.filter((p) => normalizePick(p.pick) !== null);
+    if (keepPicks.length) syncPhotoDrafts(keepPicks, touchedKeys);
     onChange();
   });
   const restore = button('fbtn fill', '恢复');
@@ -102,7 +106,10 @@ export function draftRestoreBar(
         forgetEditedThumb(p.id);
       }
     }
-    if (restored > 0) showToast(shell, `已恢复 ${restored} 张照片的调整`);
+    if (restored > 0) {
+      if (live.some((p) => p.rev > 0)) flushDraftSave();
+      showToast(shell, `已恢复 ${restored} 张照片的调整`);
+    }
     onChange();
   });
   dock.append(text, dismiss, restore);

@@ -322,15 +322,22 @@
   background: rgba(255, 255, 255, 0.08);
 }
 
-/* 7) 5 键一级边框工具栏防折行自适应（390px 手机竖屏 / 手机横屏 / iPad 11" 360px 面板 / iPad 竖屏） */
+/* 7) 5 键一级边框工具栏防折行自适应：保留 44pt 最小触控热区，窄栏在 .toolbar-tools 内横滑不挤压按钮 */
 .toolbar {
   padding-left: 8px;
   padding-right: 8px;
   gap: 6px;
 }
+.toolbar .toolbar-tools {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.toolbar .toolbar-tools::-webkit-scrollbar {
+  display: none;
+}
 .toolbar .tbtn {
-  min-width: 0;
-  padding: 0 2px;
+  padding: 0 1px;
 }
 .toolbar .tbtn .tlab {
   font-size: 10.5px;
@@ -338,12 +345,30 @@
 .toolbar .save-btn {
   padding: 0 12px;
 }
+.app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]) > .toolbar {
+  padding: 8px 6px 10px;
+  gap: 4px;
+}
+.app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]) > .toolbar .toolbar-tools {
+  gap: 1px;
+}
 .app[data-layout="ipad-landscape"] .screen.editor > .toolbar .tbtn .tlab {
   font-size: 10.5px;
 }
 .app[data-layout="ipad-landscape"] .screen.editor > .toolbar .save-btn {
-  padding: 0 12px;
+  padding: 0 10px;
   font-size: 14px;
+}
+.app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor > .toolbar .save-split button.save-btn {
+  padding: 0 8px;
+  font-size: 13.5px;
+}
+.app[data-layout="phone-landscape"] .screen.editor > .toolbar .toolbar-tools {
+  gap: 0;
+}
+.app[data-layout="phone-landscape"] .screen.editor > .toolbar .tbtn {
+  flex: 0 0 44px;
+  min-width: 44px;
 }
 .app[data-layout="ipad-portrait"] .screen.editor > .toolbar .tbtn,
 .app[data-layout^="ipad"] .screen.editor[data-collapsed="1"] > .toolbar .tbtn {

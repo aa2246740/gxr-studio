@@ -166,7 +166,7 @@ export class GridView {
       this.relayout();
       return;
     }
-    this.fmtBar?.sync(view, { allPhotos, selecting: this.selecting });
+    this.fmtBar?.sync(view, { selecting: this.selecting });
     this.subtitle(photos, this.groupCountTotal);
     const cell = this.cellNodes.get(id);
     if (cell) this.fill(cell, photo);
@@ -310,7 +310,7 @@ export class GridView {
     const view = combinedView(allPhotos, this.api.session());
     const photos = view.visible; // 格式+挑片筛选后的照片：分组、方向键、Shift 点选、全选、套用都只看它们
     this.fmtSig = view.sig;
-    this.fmtBar?.sync(view, { allPhotos, selecting: this.selecting });
+    this.fmtBar?.sync(view, { selecting: this.selecting });
     this.indexById.clear();
     this.laidOutMs.clear();
     photos.forEach((photo, idx) => {
@@ -521,7 +521,7 @@ export class GridView {
     if (choose) choose.textContent = on ? '取消' : '选择';
     this.sig = '';
     this.renderWindow();
-    this.fmtBar?.sync(combinedView(this.api.photos(), this.api.session()), { allPhotos: this.api.photos(), selecting: this.selecting });
+    this.fmtBar?.sync(combinedView(this.api.photos(), this.api.session()), { selecting: this.selecting });
     this.selectionBar(); this.paintPasteBar(); this.paintTitle();
   }
 

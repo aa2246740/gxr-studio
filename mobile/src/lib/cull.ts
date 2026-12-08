@@ -28,6 +28,7 @@ export const PICK_FILTER_SHORT: Readonly<Record<PickFilter, string>> = {
 };
 
 export const CULL_LOCAL_NOTE = '仅用于本次 Studio 筛选与导出，不会修改或删除存储卡文件。';
+export const REJECT_HINT_TOAST = '已标为淘汰，仅用于本次筛选，不会删除存储卡文件';
 
 /** 归一化外部或草稿里的挑片状态，非法值一律归为待定 null。 */
 export function normalizePick(raw: unknown): PickStatus {
@@ -105,6 +106,27 @@ export function nextAfterPick<T extends { id: string; pick?: PickStatus }>(
 /** 提取标记为「保留」的照片 ID 列表（保持输入顺序）。 */
 export function keepPhotoIds<T extends { id: string; pick?: PickStatus }>(photos: readonly T[]): string[] {
   return photos.filter((photo) => photo.pick === 'keep').map((photo) => photo.id);
+}
+
+/** 网格挑片栏汇总：严格以当前格式筛选（fmtVisible）与联合视图（combinedVisible）为准，避免跨格式导出或文案错位。 */
+export function cullBarSummary<T extends { id: string; pick?: PickStatus }>(
+  fmtVisible: readonly T[],
+  combinedVisible: readonly T[],
+  isOpenable: (photo: T) => boolean,
+): { keepIds: string[]; canCull: boolean; resume: boolean; pool: T[]; usedFallback: boolean } {
+  const openFmt = fmtVisible.filter(isOpenable);
+  const openVis = combinedVisible.filter(isOpenable);
+  const usedFallback = openVis.length === 0;
+  const pool = usedFallback ? openFmt : openVis;
+  const fmtCounts = pickCounts(openFmt);
+  const poolCounts = pickCounts(pool);
+  return {
+    keepIds: keepPhotoIds(openFmt),
+    canCull: openFmt.length >= 2,
+    resume: fmtCounts.keep + fmtCounts.reject > 0 && poolCounts.unpicked > 0,
+    pool,
+    usedFallback,
+  };
 }
 
 export interface SingleOpenInput {

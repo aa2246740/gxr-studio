@@ -66,7 +66,8 @@ def test_mobile_cull_filter_frame_and_touch_browser(tmp_path: Path) -> None:
     desk = facts["desk"]
     check(desk["hasStartCull"] is True and desk["hasExportKeepBefore"] is False, f"grid initial cull acts: {desk}")
     check(desk["bannerOn"] is True and desk["advancedDistinct"] is True, f"cull auto-advance: {desk}")
-    check(desk["rejectToastHasCardNote"] is True, f"reject toast card note missing: {desk}")
+    check(desk["rejectToastHasCardNote"] is True, f"grid first reject toast card note missing: {desk}")
+    check(desk["editorRejectToastRepeated"] is False, f"reject toast should not repeat in same session: {desk}")
     check(desk["filmFilterVisible"] is True and desk["keepFilmCells"] == 1 and desk["keepPosText"] == "1 / 1", f"filmstrip keep filter: {desk}")
     check(desk["rejectAttr"] == "reject", f"filmstrip reject attr: {desk}")
     check(desk["revsAfterCull"] == [0, 0, 0], f"pick must not bump rev: {desk['revsAfterCull']}")
@@ -86,3 +87,7 @@ def test_mobile_cull_filter_frame_and_touch_browser(tmp_path: Path) -> None:
     check([b["tool"] for b in geo["btns"]] == ["recipe", "adjust", "crop", "frame", "more"], f"phone 5-tool order: {geo['btns']}")
     check(all(b["w"] >= 44 and b["h"] >= 44 and b["labH"] <= 18 for b in geo["btns"]), f"phone 5-tool hit target/single-line: {geo['btns']}")
     check(phone["phoneFilterShown"] is True and phone["phoneFrameOpened"] is True, f"phone filter & frame: {phone}")
+    lgeo = phone["phoneLandGeo"]
+    check(lgeo["tbOverflow"] is False and lgeo["wrapScrollable"] is True, f"phone landscape toolbar scroll: {lgeo}")
+    check(all(b["w"] >= 44 and b["h"] >= 44 and b["labH"] <= 18 for b in lgeo["btns"]), f"phone landscape 5-tool hit target: {lgeo['btns']}")
+    check(phone["phoneLandMoreOpened"] is True, f"phone landscape more sheet open: {phone}")

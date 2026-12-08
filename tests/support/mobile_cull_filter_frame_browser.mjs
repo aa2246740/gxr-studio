@@ -89,7 +89,19 @@ try {
   await page.keyboard.press('Escape');
   out.facts.touchCheck = touchCheck;
 
-  // 点「开始挑片」进大图：P 保留第 1 张自动跳第 2 张，X 淘汰第 2 张自动跳第 3 张且弹出不删卡提示
+  // 网格右键首次「标记淘汰」应弹出不删卡 toast，且与编辑器共用同一会话去重状态
+  await page.locator('.gscroll .cell').nth(2).click({ button: 'right' });
+  await page.waitForSelector('[data-grid-menu] [data-act="grid-menu-pick-reject"]', { timeout: 10_000 });
+  await page.locator('[data-grid-menu] [data-act="grid-menu-pick-reject"]').click();
+  await page.waitForSelector('.ftoast', { timeout: 10_000 });
+  const gridRejectToast = (await page.locator('.ftoast').first().textContent().catch(() => '')) ?? '';
+  // 取消该张淘汰并清掉 toast DOM，进入编辑器再次按 X 验证不重复弹不删卡提示
+  await page.locator('.gscroll .cell').nth(2).click({ button: 'right' });
+  await page.waitForSelector('[data-grid-menu] [data-act="grid-menu-pick-reject"]', { timeout: 10_000 });
+  await page.locator('[data-grid-menu] [data-act="grid-menu-pick-reject"]').click();
+  await page.evaluate(() => document.querySelectorAll('.ftoast').forEach((n) => n.remove()));
+
+  // 点「开始挑片」进大图：P 保留第 1 张自动跳第 2 张，X 淘汰第 2 张自动跳第 3 张且不重复弹出不删卡提示
   await page.locator('[data-act="start-cull"]').click();
   await page.waitForSelector('.app[data-screen="editor"]', { timeout: 30_000 });
   const bannerOn = await page.locator('[data-cull-banner="1"]').isVisible();
@@ -100,7 +112,7 @@ try {
   await page.keyboard.press('x');
   await page.waitForFunction((prev) => document.querySelector('.editor')?.getAttribute('data-photo') !== prev, stem1, { timeout: 15_000 });
   const stem2 = await page.locator('.editor').getAttribute('data-photo');
-  const toastText = await page.locator('.ftoast').first().textContent().catch(() => '');
+  const toastText = await page.locator('.ftoast').first().textContent({ timeout: 400 }).catch(() => '');
 
   // 胶片条左侧筛选胶囊联动
   const filmFilterVisible = await page.locator('[data-editor-filter="filmstrip"]').isVisible();
@@ -159,7 +171,8 @@ try {
     hasExportKeepBefore,
     bannerOn,
     advancedDistinct: stem0 !== stem1 && stem1 !== stem2 && stem0 !== stem2,
-    rejectToastHasCardNote: Boolean(toastText && toastText.includes('存储卡')),
+    rejectToastHasCardNote: Boolean(gridRejectToast.includes('存储卡')),
+    editorRejectToastRepeated: Boolean(toastText && toastText.includes('存储卡')),
     filmFilterVisible,
     keepFilmCells,
     keepPosText,
@@ -212,7 +225,27 @@ try {
   await pPage.locator('.editor .toolbar .tbtn[data-tool="frame"]').click();
   await pPage.waitForSelector('.panel.frame .rc[data-style="leica"]', { state: 'visible', timeout: 15_000 });
   const phoneFrameOpened = await pPage.locator('.editor .toolbar .tbtn[data-tool="frame"]').evaluate((b) => b.classList.contains('on'));
-  out.facts.phone = { phoneGeo, phoneFilterShown, phoneFrameOpened };
+  // 手机横屏 844×390：右栏 197px 内 .toolbar 零溢出，5 键保持 >= 44pt 最小热区且「更多」可滚入点击
+  await pPage.setViewportSize({ width: 844, height: 390 });
+  await pPage.waitForFunction(() => document.querySelector('.app')?.dataset.layout === 'phone-landscape', null, { timeout: 10_000 });
+  const phoneLandGeo = await pPage.evaluate(() => {
+    const tb = document.querySelector('.editor > .toolbar');
+    const wrap = document.querySelector('.editor > .toolbar .toolbar-tools');
+    const btns = [...document.querySelectorAll('.editor > .toolbar .tbtn')].map((b) => {
+      const r = b.getBoundingClientRect();
+      const lab = b.querySelector('.tlab')?.getBoundingClientRect();
+      return { tool: b.dataset.tool, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, labH: lab ? Math.round(lab.height * 10) / 10 : 0 };
+    });
+    return {
+      tbOverflow: tb ? tb.scrollWidth > tb.clientWidth + 1 : null,
+      wrapScrollable: wrap ? wrap.scrollWidth > wrap.clientWidth + 1 : null,
+      btns,
+    };
+  });
+  await pPage.locator('.editor .toolbar .tbtn[data-tool="more"]').click();
+  await pPage.waitForSelector('.more-sheet', { state: 'visible', timeout: 10_000 });
+  const phoneLandMoreOpened = await pPage.locator('.more-sheet').isVisible();
+  out.facts.phone = { phoneGeo, phoneFilterShown, phoneFrameOpened, phoneLandGeo, phoneLandMoreOpened };
   await phoneCtx.close();
 
   out.ok = true;

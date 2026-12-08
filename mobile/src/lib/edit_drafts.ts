@@ -367,9 +367,13 @@ function writeMap(map: DraftMap, storage?: Storage | null): void {
   }
 }
 
-/** 将一条已校验的草稿应用到尚未编辑（rev === 0 且未标挑片）的照片上；若无有效字段可应用则返回 false。 */
-export function applyDraftToPhoto(photo: DraftPhotoLike, raw: EditDraftEntry): boolean {
-  if (photo.rev !== 0 || normalizePick(photo.pick) !== null) return false;
+/** 将一条已校验的草稿应用到尚未编辑（rev === 0）的照片上；若无有效字段可应用则返回 false。 */
+export function applyDraftToPhoto(
+  photo: DraftPhotoLike,
+  raw: EditDraftEntry,
+  opts?: { applyPick?: boolean },
+): boolean {
+  if (photo.rev !== 0) return false;
   const entry = sanitizeEntry(raw);
   if (!entry) return false;
   const allowRaw = photo.dng !== null && !photo.diptych;
@@ -423,7 +427,7 @@ export function applyDraftToPhoto(photo: DraftPhotoLike, raw: EditDraftEntry): b
   }
   let pickApplied = false;
   const pick = normalizePick(entry.pick);
-  if (pick) {
+  if ((opts?.applyPick ?? true) && pick && normalizePick(photo.pick) === null) {
     photo.pick = pick;
     pickApplied = true;
   }
@@ -434,8 +438,9 @@ export function applyDraftToPhoto(photo: DraftPhotoLike, raw: EditDraftEntry): b
 
 /**
  * 批量同步当前会话里改动过的照片草稿（单次读-改-写）。
- * 关键不变量：未改动过（rev === 0 且不在 touchedKeys 中）的照片既不写也不删，
- * 避免刷新后在用户点击「恢复」之前再次刷新把上次草稿误删。
+ * 关键不变量：
+ * 1. 未改动过（rev === 0、无 pick 且不在 touchedKeys 中）的照片既不写也不删；
+ * 2. 仅改动挑片标记（maxRev === 0）时只把 pick 合并进已有草稿，绝不覆写或误删尚未恢复的像素编辑。
  */
 export function syncPhotoDrafts(
   photos: Iterable<DraftPhotoLike>,
@@ -443,7 +448,7 @@ export function syncPhotoDrafts(
   now = Date.now(),
   storage?: Storage | null,
 ): void {
-  const merged = new Map<string, { entry: EditDraftEntry | null; rev: number }>();
+  const merged = new Map<string, { entry: EditDraftEntry | null; rev: number; maxRev: number }>();
   for (const photo of photos) {
     const key = draftKeyOf(photo);
     if (!key) continue;
@@ -451,15 +456,35 @@ export function syncPhotoDrafts(
     const entry = buildDraftEntry(photo, now);
     const prev = merged.get(key);
     if (!prev) {
-      merged.set(key, { entry, rev: photo.rev });
+      merged.set(key, { entry, rev: photo.rev, maxRev: photo.rev });
     } else if (entry !== null && (prev.entry === null || photo.rev >= prev.rev)) {
-      merged.set(key, { entry, rev: photo.rev });
+      merged.set(key, { entry, rev: photo.rev, maxRev: Math.max(prev.maxRev, photo.rev) });
+    } else if (photo.rev > prev.maxRev) {
+      prev.maxRev = photo.rev;
     }
   }
   if (!merged.size) return;
   const map = readMap(storage);
   let dirty = false;
-  for (const [key, { entry }] of merged) {
+  for (const [key, { entry, maxRev }] of merged) {
+    if (maxRev === 0 && key in map) {
+      const existing = map[key];
+      const nextPick = normalizePick(entry?.pick);
+      const { pick: _oldPick, ...rest } = existing;
+      const candidate: EditDraftEntry = nextPick ? { ...rest, v: 1, at: now, pick: nextPick } : { ...rest, v: 1, at: now };
+      const cleaned = sanitizeEntry(candidate);
+      if (cleaned) {
+        if (normalizePick(existing.pick) !== nextPick) {
+          map[key] = cleaned;
+          dirty = true;
+        }
+        if (nextPick) touchedKeys.add(key);
+      } else {
+        delete map[key];
+        dirty = true;
+      }
+      continue;
+    }
     if (entry) {
       map[key] = entry;
       touchedKeys.add(key);
@@ -494,7 +519,7 @@ export function removePhotoDrafts(
   if (dirty) writeMap(map, storage);
 }
 
-function entryApplicableTo(photo: DraftPhotoLike, entry: EditDraftEntry): boolean {
+function editFieldsApplicableTo(photo: DraftPhotoLike, entry: EditDraftEntry): boolean {
   const allowRaw = photo.dng !== null && !photo.diptych;
   if (allowRaw && (entry.choice || entry.recipeOff)) return true;
   if (entry.lut) return true;
@@ -504,11 +529,10 @@ function entryApplicableTo(photo: DraftPhotoLike, entry: EditDraftEntry): boolea
   if (entry.crop) return true;
   if (entry.border && entry.border.style !== 'none') return true;
   if (entry.stamp && entry.stamp.enabled) return true;
-  if (entry.pick === 'keep' || entry.pick === 'reject') return true;
   return false;
 }
 
-/** 找出当前会话中可恢复草稿的未编辑就绪照片（已在本会话改动或标记过的不再提示）。 */
+/** 找出当前会话中可恢复草稿的未编辑就绪照片；若草稿仍含未恢复的像素编辑，仅标过挑片也不跳过。 */
 export function findRestorablePhotos<T extends DraftPhotoLike>(
   photos: Iterable<T>,
   touchedKeys: ReadonlySet<string>,
@@ -518,29 +542,35 @@ export function findRestorablePhotos<T extends DraftPhotoLike>(
   if (!Object.keys(map).length) return [];
   const out: T[] = [];
   for (const p of photos) {
-    if (p.rev !== 0 || normalizePick(p.pick) !== null || (p.status !== undefined && p.status !== 'ready')) continue;
+    if (p.rev !== 0 || (p.status !== undefined && p.status !== 'ready')) continue;
     const key = draftKeyOf(p);
-    if (!key || touchedKeys.has(key)) continue;
+    if (!key) continue;
     const entry = map[key];
-    if (entry && entryApplicableTo(p, entry)) out.push(p);
+    if (!entry) continue;
+    if (editFieldsApplicableTo(p, entry)) {
+      out.push(p);
+    } else if (normalizePick(p.pick) === null && !touchedKeys.has(key) && normalizePick(entry.pick) !== null) {
+      out.push(p);
+    }
   }
   return out;
 }
 
-/** 按用户确认批量恢复草稿，返回实际恢复的张数。 */
+/** 按用户确认批量恢复草稿，返回实际恢复的张数；已在本会话手动改过挑片的照片保留当前 pick。 */
 export function restorePhotoDrafts(
   photos: Iterable<DraftPhotoLike>,
   touchedKeys: Set<string>,
   storage?: Storage | null,
 ): number {
   const map = readMap(storage);
+  const alreadyTouched = new Set(touchedKeys);
   let count = 0;
   for (const p of photos) {
-    if (p.rev !== 0 || normalizePick(p.pick) !== null) continue;
+    if (p.rev !== 0) continue;
     const key = draftKeyOf(p);
     if (!key) continue;
     const entry = map[key];
-    if (entry && applyDraftToPhoto(p, entry)) {
+    if (entry && applyDraftToPhoto(p, entry, { applyPick: !alreadyTouched.has(key) })) {
       touchedKeys.add(key);
       count += 1;
     }

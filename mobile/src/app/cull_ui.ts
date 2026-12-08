@@ -7,12 +7,13 @@
 
 import {
   CULL_LOCAL_NOTE,
+  cullBarSummary,
   firstCullPhotoId,
-  keepPhotoIds,
   nextAfterPick,
   PICK_FILTER_SHORT,
   PICK_FILTER_TEXT,
   PICK_FILTERS,
+  REJECT_HINT_TOAST,
   togglePick,
   type PickFilter,
   type PickStatus,
@@ -64,10 +65,7 @@ export function paintPickBadge(cell: HTMLElement, photo: Pick<Photo, 'pick'>): v
 
 export interface GridCullBarHandle {
   el: HTMLElement;
-  sync(
-    view: CombinedView<Photo>,
-    opts: { allPhotos: readonly Photo[]; selecting: boolean },
-  ): void;
+  sync(view: CombinedView<Photo>, opts: { selecting: boolean }): void;
 }
 
 /** 网格顶部的格式筛选、挑片筛选、「开始挑片」与「导出保留」合体栏。 */
@@ -130,17 +128,20 @@ export function createGridCullBar(hooks: {
           chip.setAttribute('aria-pressed', String(f === view.pickFilter));
         }
       }
-      const openableAll = opts.allPhotos.filter((p) => openable(p));
-      const canCull = !opts.selecting && openableAll.length >= 2;
+      const summary = cullBarSummary(view.fmt.visible, view.visible, openable);
+      const canCull = !opts.selecting && summary.canCull;
       startBtn.hidden = !canCull;
       if (canCull) {
-        const done = view.totalPicks.keep + view.totalPicks.reject;
-        startLabel.textContent = done > 0 && view.totalPicks.unpicked > 0 ? `继续挑片` : '开始挑片';
+        startLabel.textContent = summary.resume ? '继续挑片' : '开始挑片';
       }
-      lastKeepIds = keepPhotoIds(openableAll);
+      lastKeepIds = summary.keepIds;
       exportKeepBtn.hidden = opts.selecting || lastKeepIds.length === 0;
       if (!exportKeepBtn.hidden) {
         exportKeepBtn.textContent = `导出保留 ${lastKeepIds.length}`;
+        exportKeepBtn.title =
+          lastKeepIds.length < view.picks.keep
+            ? `仅导出当前筛选格式下可打开的 ${lastKeepIds.length} 张保留照片（未就绪或损坏照片已跳过）`
+            : `导出当前筛选格式下保留的 ${lastKeepIds.length} 张照片`;
       }
       acts.hidden = startBtn.hidden && exportKeepBtn.hidden;
       filters.hidden = fmtBar.hidden && pickBar.hidden;
@@ -149,15 +150,14 @@ export function createGridCullBar(hooks: {
   };
 }
 
-/** 网格开启挑片：打开当前筛选列表里的第一张未标照片（全标过则开第一张），并激活自动下一张。 */
+/** 网格开启挑片：在当前格式×挑片联合视图里打开第一张未标照片（空则重置挑片筛选回当前格式全部），并激活自动下一张。 */
 export function launchGridCull(api: AppApi): void {
   const session = api.session();
   const view = combinedView(api.photos(), session);
-  const openVis = view.visible.filter((p) => openable(p));
-  const pool = openVis.length ? openVis : api.photos().filter((p) => openable(p));
-  const target = firstCullPhotoId(pool);
+  const summary = cullBarSummary(view.fmt.visible, view.visible, openable);
+  const target = firstCullPhotoId(summary.pool);
   if (!target) return;
-  if (!openVis.length && view.pickFilter !== 'all') setPickFilter('all', session);
+  if (summary.usedFallback && view.pickFilter !== 'all') setPickFilter('all', session);
   setCullMode(true, session);
   api.open(target);
 }
@@ -321,9 +321,10 @@ export function mountEditorCullControls(
     const session = api.session();
     const beforeOpen = combinedView(api.photos(), session).visible.filter((p) => openable(p));
     const next: PickStatus = want === null ? null : togglePick(photo.pick, want);
-    if (!setPhotoPick(photo, next) && want === null) return;
-    if (next === 'reject' && consumeRejectHint(session)) {
-      showToast(shell, '已标为淘汰，仅用于本次筛选，不会删除存储卡文件', 3200);
+    const changed = setPhotoPick(photo, next);
+    if (!changed && want === null) return;
+    if (changed && next === 'reject' && consumeRejectHint(session)) {
+      showToast(shell, REJECT_HINT_TOAST, 3200);
     }
     const afterOpen = combinedView(api.photos(), session).visible.filter((p) => openable(p));
     const autoAdvance = isCullMode(session) && next !== null;
@@ -400,9 +401,9 @@ export function createCullBanner(api: AppApi): { el: HTMLElement; sync(): void; 
     bar.hidden = !on;
     if (!on) return;
     const view = combinedView(api.photos(), session);
-    const done = view.totalPicks.keep + view.totalPicks.reject;
+    const done = view.picks.keep + view.picks.reject;
     const hint = isComputer() ? 'P 保留 · X 淘汰 · U 待定 · 自动下一张' : '标完自动下一张 · 不删卡';
-    text.textContent = `挑片中 ${done}/${view.totalPicks.all}（留 ${view.totalPicks.keep} · 汰 ${view.totalPicks.reject}）· ${hint}`;
+    text.textContent = `挑片中 ${done}/${view.picks.all}（留 ${view.picks.keep} · 汰 ${view.picks.reject}）· ${hint}`;
   };
   sync();
   const off = onCullChange(sync);

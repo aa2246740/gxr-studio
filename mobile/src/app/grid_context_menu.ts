@@ -1,6 +1,7 @@
 // 网格照片格右键菜单（电脑 + iPad 外接鼠标）、触屏长按菜单（450ms）与网格快捷键执行器。
 // 只在 .gscroll .cell 上拦截 contextmenu，绝不全局屏蔽页面其余区域的浏览器原生右键菜单。
 
+import { REJECT_HINT_TOAST } from '../lib/cull';
 import type { TimeGroup } from '../lib/group';
 import { resolveGridActionTargets } from '../lib/selective_paste';
 import {
@@ -10,7 +11,7 @@ import {
   RightClickDefer,
   type ContextMenuRow,
 } from './context_menu';
-import { setPhotosPick } from './cull_state';
+import { consumeRejectHint, setPhotosPick } from './cull_state';
 import { inTextField, sheetOpen } from './keys';
 import { openable, photoName, type AppApi, type Photo } from './model';
 import { pasteState, rangeOf } from './paste_state';
@@ -464,7 +465,11 @@ export class GridContextMenu {
       label: allReject ? (multi ? `取消淘汰这 ${targetPhotos.length} 张` : '取消淘汰') : multi ? `淘汰这 ${targetPhotos.length} 张` : '标记淘汰',
       disabled: targetPhotos.length === 0,
       run: () => {
-        setPhotosPick(targetPhotos, allReject ? null : 'reject');
+        const next = allReject ? null : 'reject';
+        const changed = setPhotosPick(targetPhotos, next);
+        if (changed > 0 && next === 'reject' && consumeRejectHint(api.session())) {
+          showToast(this.hooks.shell, REJECT_HINT_TOAST, 3200);
+        }
         this.hooks.afterChange();
       },
     });
