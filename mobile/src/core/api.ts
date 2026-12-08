@@ -91,7 +91,7 @@ export interface DatRead {
   library?: ArrayBuffer | null;
 }
 
-/** DAT 字节 → 同一次读入的 GXRFX.BIN。导出只快照 DAT 字节，靠这个找回库。 */
+/** 已提交的 DAT 字节 → 对应 GXRFX.BIN（仅在提交阶段写入；未提交的 readDat 不写，避免同 DAT 换库乱序覆盖）。 */
 const libraries = new Map<string, ArrayBuffer | null>();
 
 function datKey(bytes: ArrayBuffer): string {
@@ -102,7 +102,7 @@ function datKey(bytes: ArrayBuffer): string {
 }
 
 export function rememberLibrary(dat: ArrayBuffer, library: ArrayBuffer | null): void {
-  libraries.set(datKey(dat), library);
+  libraries.set(datKey(dat), library ? library.slice(0) : null);
 }
 
 export function libraryFor(dat: ArrayBuffer | null): ArrayBuffer | null {
@@ -121,7 +121,6 @@ export async function readDat(bytes: ArrayBuffer, library?: ArrayBuffer | null):
   const data = JSON.parse(json) as { summary: string; listing: string };
   const datBytes = buffers[1] ?? new ArrayBuffer(0);
   const libraryBack = buffers[2] ?? null;
-  rememberLibrary(datBytes, libraryBack);
   return {
     summary: data.summary,
     listing: data.listing,

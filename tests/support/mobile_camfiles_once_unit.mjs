@@ -150,6 +150,150 @@ test('book_camfiles: corrupt stored record is tombstoned on restore so next laun
   assert.equal(readDatCalls, 1, 'next launch must not re-parse tombstoned corrupt bytes');
 });
 
+test('book_camfiles: stale out-of-order readDat with same DAT bytes never overwrites remembered library', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { CamFilesController } = await import('../../mobile/src/app/book_camfiles.ts');
+  const { extractLibraryCatalogId } = await import('../../mobile/src/lib/camfiles.ts');
+  const { libraryFor, rememberLibrary } = await import('../../mobile/src/core/api.ts');
+  const { ExportCore } = await import('../../mobile/src/core/export_api.ts');
+
+  const makeLib = (hex) => {
+    const buf = new Uint8Array(96);
+    for (let i = 0; i < 5; i += 1) buf[84 + i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    return buf.buffer;
+  };
+  const sameDat = new Uint8Array([1, 2, 3, 4, 26, 7, 8, 9]).buffer;
+  const kubikLib = makeLib('0ccc86c19b');
+  const forteLib = makeLib('e401e454a6');
+  const makeRead = (bytes, lib) => ({
+    summary: JSON.stringify({ generation: 267 }),
+    listing: JSON.stringify({ units: [] }),
+    entries: new Uint8Array(24 * 552),
+    bytes,
+    library: lib,
+  });
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((r) => { resolve = r; });
+    return { promise, resolve };
+  };
+
+  // 1) restore(KUBIK) 挂起，期间用户换入同 DAT + FORTE 先完成，随后旧 restore 返回：不得覆盖已记住的库。
+  const slowRestore = deferred();
+  const remembered = [];
+  const io = {
+    async readFile(file) { return file._buf.slice(0); },
+    async readDat(bytes, library) {
+      const id = extractLibraryCatalogId(library);
+      if (id === '0ccc86c19b') {
+        await slowRestore.promise;
+      }
+      return makeRead(bytes, library);
+    },
+    rememberLibrary(dat, library) {
+      remembered.push(extractLibraryCatalogId(library));
+      rememberLibrary(dat, library);
+    },
+    async loadCamFiles() {
+      return {
+        dat: sameDat.slice(0),
+        datName: 'GXRCE.DAT',
+        library: kubikLib.slice(0),
+        generation: 267,
+        libraryHash: 'old',
+        catalogId: '0ccc86c19b',
+        savedAt: 1000,
+      };
+    },
+    async camFilesWatermark() { return 1000; },
+  };
+  const ctrl = new CamFilesController(io, { onBump() {}, onChanged() {} });
+  const restorePromise = ctrl.restore();
+  await new Promise((r) => setTimeout(r, 0));
+  const datFile = { name: 'GXRCE.DAT', size: sameDat.byteLength, _buf: sameDat };
+  const forteFile = { name: 'GXRFX.BIN', size: forteLib.byteLength, _buf: forteLib };
+  const kubikFile = { name: 'GXRFX.BIN', size: kubikLib.byteLength, _buf: kubikLib };
+  await ctrl.setDat(datFile, 1, forteFile);
+  assert.equal(ctrl.dat?.libraryCatalogId, 'e401e454a6');
+  assert.deepEqual(remembered, ['e401e454a6']);
+  assert.equal(extractLibraryCatalogId(libraryFor(sameDat)), 'e401e454a6');
+
+  slowRestore.resolve();
+  await restorePromise;
+  assert.equal(ctrl.dat?.libraryCatalogId, 'e401e454a6');
+  assert.deepEqual(remembered, ['e401e454a6'], 'stale restore must not call rememberLibrary');
+  assert.equal(extractLibraryCatalogId(libraryFor(sameDat)), 'e401e454a6');
+
+  // 2) 连续两次 setDat（先 KUBIK 慢返回、后 FORTE 快返回）同样不得覆盖。
+  const slowPick = deferred();
+  const io2 = {
+    async readFile(file) { return file._buf.slice(0); },
+    async readDat(bytes, library) {
+      if (extractLibraryCatalogId(library) === '0ccc86c19b') await slowPick.promise;
+      return makeRead(bytes, library);
+    },
+    rememberLibrary(dat, library) {
+      remembered.push(extractLibraryCatalogId(library));
+      rememberLibrary(dat, library);
+    },
+  };
+  const ctrl2 = new CamFilesController(io2, { onBump() {}, onChanged() {} });
+  const firstPick = ctrl2.setDat(datFile, 1, kubikFile);
+  await new Promise((r) => setTimeout(r, 0));
+  await ctrl2.setDat(datFile, 1, forteFile);
+  slowPick.resolve();
+  await firstPick;
+  assert.equal(ctrl2.dat?.libraryCatalogId, 'e401e454a6');
+  assert.deepEqual(remembered, ['e401e454a6', 'e401e454a6']);
+
+  // 3) ExportCore 显式传入 library（含 null）时优先于全局 libraryFor，即使全局缓存被写入旧库。
+  rememberLibrary(sameDat, kubikLib);
+  const prevWindow = globalThis.window;
+  globalThis.window = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+  try {
+    const captureSetup = async (explicitLibrary) => {
+      const posted = [];
+      const core = new ExportCore(() => {
+        const fake = {
+          onmessage: null,
+          onerror: null,
+          onmessageerror: null,
+          postMessage(msg) {
+            posted.push(msg);
+            if (msg.op === 'run') {
+              queueMicrotask(() => core.stop());
+            }
+          },
+          terminate() {},
+        };
+        return fake;
+      });
+      core.begin({ dat: sameDat.slice(0), library: explicitLibrary, calibIndex: '', calibBlob: null });
+      await core.run({ dng: null, jpg: null, req: '{}' });
+      core.stop();
+      return posted.find((m) => m.op === 'setup');
+    };
+    const forteSetup = await captureSetup(forteLib.slice(0));
+    assert.equal(extractLibraryCatalogId(forteSetup?.setup?.library), 'e401e454a6');
+    const nullSetup = await captureSetup(null);
+    assert.equal(nullSetup?.setup?.library, null);
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+
+  // 4) readDat 不再抢先写 rememberLibrary；export_ui 与 off_image_sheet 的 begin 均显式传 library。
+  const apiSrc = readFileSync(new URL('../../mobile/src/core/api.ts', import.meta.url), 'utf8');
+  const readDatBody = apiSrc.slice(apiSrc.indexOf('export async function readDat('), apiSrc.indexOf('export interface Resolved'));
+  assert.equal(readDatBody.includes('rememberLibrary('), false, 'readDat must not write global libraries before commit');
+  for (const rel of ['../../mobile/src/app/export_ui.ts', '../../mobile/src/app/off_image_sheet.ts']) {
+    const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
+    const at = src.indexOf('core.begin({');
+    assert.ok(at >= 0, rel);
+    assert.ok(src.slice(at, at + 220).includes('library:'), `${rel} must pass explicit library to core.begin`);
+  }
+});
+
 test('book: catalog mismatch makes usableDatFor/shelvesFor null and unitStateFor non-ready for that photo', async () => {
   const { Book } = await import('../../mobile/src/app/book.ts');
   const { datKeyOf } = await import('../../mobile/src/lib/recipes.ts');

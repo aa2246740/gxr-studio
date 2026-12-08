@@ -77,6 +77,7 @@ async function renderPhotoSdr(api: AppApi, photo: Photo, cancelled: () => boolea
   try {
     core.begin({
       dat: dat ? dat.read.bytes.slice(0) : null,
+      library: (dat?.library ?? dat?.read.library)?.slice(0) ?? null,
       calibIndex: pack.calibIndex,
       calibBlob: pack.calibBlob,
       luts,

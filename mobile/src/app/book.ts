@@ -61,6 +61,7 @@ export interface BookIo {
   /** 读文件字节（Worker 里读完转移过来；主线程不调 File.arrayBuffer）。 */
   readFile(file: File): Promise<ArrayBuffer | null>;
   readDat(bytes: ArrayBuffer, library?: ArrayBuffer | null): Promise<DatRead>;
+  rememberLibrary?(dat: ArrayBuffer, library: ArrayBuffer | null): void;
   /** 校准数据 zip：大小检查、读取、核对、存 IndexedDB 都在 Worker 里，主线程不碰整包。 */
   importCalib(file: File, savedAt: number): Promise<CalibRead>;
   restoreCalib(): Promise<CalibRestored>;

@@ -49,6 +49,7 @@ export interface Dat {
 export interface CamFilesIo {
   readFile(file: File): Promise<ArrayBuffer | null>;
   readDat(bytes: ArrayBuffer, library?: ArrayBuffer | null): Promise<DatRead>;
+  rememberLibrary?(dat: ArrayBuffer, library: ArrayBuffer | null): void;
   loadCamFiles?(): Promise<StoredCamFiles | null>;
   saveCamFiles?(files: StoredCamFiles): Promise<boolean>;
   deleteCamFiles?(at: number): Promise<boolean>;
@@ -109,6 +110,7 @@ export class CamFilesController {
     this.pendingBin = null;
     this.dat = dat;
     this.datError = null;
+    this.io?.rememberLibrary?.(dat.read.bytes, dat.library);
     if (savedAt !== null) this.datAppliedAt = Math.max(this.datAppliedAt, savedAt);
     this.host.onBump();
   }
