@@ -18,7 +18,7 @@ import re
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, cast
+from typing import Any, Iterable
 
 from .. import audit
 from ..cards.discovery import Card, CardReader
@@ -191,6 +191,7 @@ class DatInfo:
     generation: int
     size: int
     sha256: str
+    library_sha256: str | None = None
 
 
 def inspect_dat(raw: bytes, library: bytes | None = None) -> DatInfo:
@@ -225,15 +226,34 @@ def inspect_dat(raw: bytes, library: bytes | None = None) -> DatInfo:
         ) from exc
     except Exception as exc:  # noqa: BLE001  畸形输入可能触发任何解析错误，统一当作损坏
         raise IntakeError(422, "dat_invalid", "这份 GXRCE.DAT 读不懂，没有导入。请换一份相机配方文件后再试。") from exc
-    return DatInfo(gen, len(raw), _sha(raw))
+    return DatInfo(gen, len(raw), _sha(raw), _sha(library) if library is not None else None)
+
+
+def existing_source_pair(home: Path) -> tuple[str, str | None] | None:
+    """已导入且完好的相机数据的 `(dat_sha256, library_sha256)`；没有或有问题返回 None。"""
+    try:
+        source = store.verify(home)["source"]
+    except (store.CamdataError, OSError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(source, dict):
+        return None
+    dat_sha = source.get("sha256")
+    if not isinstance(dat_sha, str):
+        return None
+    lib = source.get("library")
+    if lib is None:
+        return dat_sha, None
+    if isinstance(lib, dict):
+        lib_sha = lib.get("sha256")
+        if isinstance(lib_sha, str):
+            return dat_sha, lib_sha
+    return None
 
 
 def existing_source_sha(home: Path) -> str | None:
     """已导入且完好的相机数据的来源 SHA-256；没有或有问题返回 None。"""
-    try:
-        return cast(str, store.verify(home)["source"]["sha256"])
-    except (store.CamdataError, OSError, ValueError, KeyError):
-        return None
+    pair = existing_source_pair(home)
+    return None if pair is None else pair[0]
 
 
 def install_dat(

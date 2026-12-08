@@ -119,6 +119,11 @@ def _discover_r5_bundles() -> list[tuple[str, Path, Path]]:
             _PARENT / "firmware/package_v310b_clut_static_r1/local/test267-REVIEW_PENDING",
             _PARENT / "firmware/package_v310b_kubik_lib_r6/local/test-REVIEW_PENDING",
         ),
+        (
+            "g267_forte",
+            _PARENT / "firmware/package_v310b_forte_lib_r6/local/test267-forte-REVIEW_PENDING",
+            None,
+        ),
     ]
     out: list[tuple[str, Path, Path]] = []
     for label, dat_folder, fx_folder in candidates:

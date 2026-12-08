@@ -330,6 +330,7 @@ export class ExportFlow {
     if (warnings.length) showToast(this.shell, warnings[0], 4200);
     const pack = calibPack(book.pack?.files ?? null);
     const datCopy = dat ? dat.read.bytes.slice(0) : null;
+    const libraryCopy = (dat?.library ?? dat?.read.library)?.slice(0) ?? null;
     const host: BatchHost = {
       run: (item, index) => this.run(item, index),
       stop: () => this.core.stop(),
@@ -360,7 +361,7 @@ export class ExportFlow {
       const packedLogos = logoStore.packLogos(logoIds);
       fonts = f;
       this.core.begin({
-        dat: datCopy,
+        dat: datCopy, library: libraryCopy,
         calibIndex: pack.calibIndex,
         calibBlob: pack.calibBlob,
         luts,

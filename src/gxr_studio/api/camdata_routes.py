@@ -123,7 +123,7 @@ def _install(c: Any, raw: bytes, name: str, origin: dict[Any, Any], library: byt
         info = intake.inspect_dat(raw, library)
         home = c.settings.home_dir
         with c.camdata_lock:
-            unchanged = intake.existing_source_sha(home) == info.sha256
+            unchanged = intake.existing_source_pair(home) == (info.sha256, info.library_sha256)
             removed = 0
             if not unchanged:
                 c.render.replace_data(

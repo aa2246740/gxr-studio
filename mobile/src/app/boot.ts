@@ -11,7 +11,7 @@ import type { Engine, RawLayout, Scene } from '../../../frontend/src/index';
 import { classify, sortIds } from '../lib/group';
 import { loadGap, loadOrder, saveGap, saveOrder } from '../lib/prefs';
 import { formatStats, measureInterval, watchFrames, type PerfStats } from '../ui/perf';
-import { bakeIn, calibCheck, importCalib, loadDefaultCalib, readDat, resolveRecipe, restoreCalib, warmCore } from '../core/api';
+import { bakeIn, calibCheck, importCalib, loadDefaultCalib, readDat, rememberLibrary, resolveRecipe, restoreCalib, warmCore } from '../core/api';
 import { camFilesIo, deletePack, loadWatermark } from '../lib/idb';
 import { installVisibilityTrim, initReloadNote, markExplicitClear, ScreenHistory, syncSessionState } from './app_lifecycle';
 import { Book } from './book';
@@ -94,6 +94,7 @@ class App implements AppApi {
       return reply.ok ? reply.bytes : null;
     },
     readDat,
+    rememberLibrary,
     importCalib,
     restoreCalib,
     bake: bakeIn,

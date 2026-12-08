@@ -212,6 +212,15 @@ def test_lookup_is_bound_to_identity_unit_and_camera_position():
     assert recipe_name("0ccc86c19b", "MT", 70) == "K-KINO"
     assert recipe_name("0ccc86c19b", "50", 63) is None
     assert recipe_name("0ccc86c19b", "28", 71) is None
+    # FORTE 日常库 e401e454a6：在 KUBIK 后追加 Forte Chrm（effect+4：50/28/MT = 71/72/73）
+    assert recipe_name("e401e454a6", "50", 68) == "K-KINO"
+    assert recipe_name("e401e454a6", "50", 71) == "Forte Chrm"
+    assert recipe_name("e401e454a6", "28", 72) == "Forte Chrm"
+    assert recipe_name("e401e454a6", "MT", 73) == "Forte Chrm"
+    assert recipe_name("e401e454a6", "50", 72) is None
+    assert recipe_name("e401e454a6", "28", 73) is None
+    assert recipe_name("e401e454a6", "MT", 71) is None
+    assert recipe_name("e401e454a6", "50", 74) is None
     assert recipe_payload(None) is None
     assert recipe_payload(parse_recipe_tag(TAG))["name"] == "F-CC"  # root 规则 + 现场标签 R8052696-698：28 06 为 F-CC
     assert recipe_payload(parse_recipe_tag(UNKNOWN))["name"] is None
@@ -228,6 +237,7 @@ def test_lookup_is_bound_to_identity_unit_and_camera_position():
         (182, "6a3a5a3c02"),
         (250, "6adf847602"),
         (250, "0ccc86c19b"),
+        (267, "e401e454a6"),
     ),
 )
 def test_all_registered_names_match_the_sealed_catalog(generation, identity):
@@ -235,6 +245,10 @@ def test_all_registered_names_match_the_sealed_catalog(generation, identity):
         from test_g250 import _need_g185_or_g250, _need_kubik_bundle
 
         raw, library, _, _ = _need_kubik_bundle() if identity == "0ccc86c19b" else _need_g185_or_g250(250)
+    elif generation == 267:
+        from test_g267 import _need_g267_forte
+
+        raw, library, _, _ = _need_g267_forte()
     else:
         from g178_support import need_bundle
 

@@ -21,8 +21,15 @@ import pytest
 from gxr_studio import audit
 from gxr_studio.camdata import datcodec as dc
 from gxr_studio.camdata import intake, knob_table, store
+from gxr_studio.camdata.catalog_names import (
+    CATALOG_DESCRIPTORS,
+    CATALOG_GENERATIONS,
+    CATALOG_NAMES,
+    recipe_name,
+    resolve_descriptors,
+)
 from gxr_studio.camdata.engine_bindings import BOUND_ENGINES
-from gxr_studio.camdata.recipe_tags import parse_recipe_tag
+from gxr_studio.camdata.recipe_tags import parse_recipe_tag, recipe_payload
 from gxr_studio.engine import menu as py_menu
 from gxr_studio.render.camera_recipe import recipe_tag_payload, recorded_recipe
 from gxr_studio.render.params import RecipeSel, parse_recipe
@@ -39,7 +46,7 @@ from test_camdata_api import reader as reader
 from test_core_parity_camdata import _assert_parse_matches_python_error, _expected_parse_summary
 from test_core_parity_camera_recipe import _cli_actual, _desktop_expected, _normalize_wasm, _run_wasm_cases
 from test_datcodec import reseal
-from test_g250 import KUBIK_LIB_SHA256, R5_DAT_DRIVER, _browser_prereq, _need_g185_or_g250
+from test_g250 import KUBIK_LIB_SHA256, R5_DAT_DRIVER, _browser_prereq, _need_g185_or_g250, _read_fx_descriptors
 from test_g256 import _stage_bundle
 from test_g260 import _fresh_client
 from test_g266 import G266_DAT_SHA256, _need_g266
@@ -52,6 +59,15 @@ UI_DRIVER = REPO / "tests" / "support" / "g262_look_finetune_ui.mjs"
 
 G267_DAT_SHA256 = "1008af26ada41c0d5906aabf08056156f2bd4b0730f9b087051bf8e2241151c8"
 G267_REL_DIR = "firmware/package_v310b_clut_static_r1/local/test267-REVIEW_PENDING"
+FORTE_LIB_SHA256 = "f4eb8e9e600badcf6cc084dd52f35dc4abb6d76534ec641fcadb52d4d3182207"
+FORTE_CATALOG_ID = "e401e454a6"
+FORTE_REL_DIR = "firmware/package_v310b_forte_lib_r6/local/test267-forte-REVIEW_PENDING"
+FORTE_LIB_BYTES = 53276
+FORTE_RECORD_SPECS = (
+    ("50", 1, 71, "66a7152cdcacab3ac32edf05dac5c8c3a0e5d908a581c57ada7fa6defa7695d2"),
+    ("28", 2, 72, "66a7152cdcacab3ac32edf05dac5c8c3a0e5d908a581c57ada7fa6defa7695d2"),
+    ("MT", 4, 73, "da6d1a4652563a7c0ebf5f4fce0d0401c096a6388efc1e9a31d4efac8eaf1c80"),
+)
 G267_ENGINE_SHA256 = "a1ae063be5c25d3b545137ab923add0c8f142996efb746b4d6d58ca56a43da89"
 G267_RELOCATIONS = [(93684, 102593), (93704, 71676)]
 RESIDENT_BUILD_ID = "18e530aa29a667824828e1b21d1f10b15c9b6eeee4f500d5607436583789457d"
@@ -79,6 +95,21 @@ def _need_g267() -> tuple[bytes, bytes, Path, Path]:
     return raw, library, dat_path, fx_path
 
 
+def _need_g267_forte() -> tuple[bytes, bytes, Path, Path]:
+    parent = samples.sample_parent()
+    dat_path = parent / FORTE_REL_DIR / "GXRCE.DAT"
+    fx_path = parent / FORTE_REL_DIR / "GXRFX.BIN"
+    if not dat_path.is_file():
+        samples.missing("g267 forte 本地 DAT 不在本机")
+    if not fx_path.is_file():
+        samples.missing("forte_lib_r6 本地测试库不在本机")
+    raw, library = dat_path.read_bytes(), fx_path.read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == G267_DAT_SHA256, "g267 DAT 摘要已变化"
+    assert len(library) == FORTE_LIB_BYTES, "forte_lib_r6 库字节数已变化"
+    assert hashlib.sha256(library).hexdigest() == FORTE_LIB_SHA256, "forte_lib_r6 库摘要已变化"
+    return raw, library, dat_path, fx_path
+
+
 # --------------------------------------------------------------------------- 1. 登记表：只多 267，g266 与更早版本原样保留
 
 
@@ -86,8 +117,9 @@ def test_only_g267_is_newly_registered_and_g266_is_unchanged() -> None:
     assert tuple(sorted(dc.PROFILES)) == REGISTERED_GENERATIONS
     assert tuple(sorted(BOUND_ENGINES)) == BOUND_GENERATIONS
     p267, p266 = dc.PROFILES[267], dc.PROFILES[266]
-    assert replace(p267, generation=266) == p266
-    assert p267.library_sha256 == (KUBIK_LIB_SHA256,)
+    assert replace(p267, generation=266, library_sha256=(KUBIK_LIB_SHA256,)) == p266
+    assert p266.library_sha256 == (KUBIK_LIB_SHA256,)
+    assert p267.library_sha256 == (KUBIK_LIB_SHA256, FORTE_LIB_SHA256)
     (desc,) = BOUND_ENGINES[267]
     assert desc.engine_sha256 == G267_ENGINE_SHA256 and desc.relocations == tuple(G267_RELOCATIONS)
     (desc266,) = BOUND_ENGINES[266]
@@ -429,3 +461,166 @@ def test_mobile_browser_reads_g267_card(tmp_path: Path) -> None:
         same_file_redacted(base64.b64decode(phone["extra"]["entry"]), extra_resolved.entry, "g267 K-KINO finetune resolve entry")
         same_redacted(phone["extra"]["levels"], extra_resolved.levels, "g267 K-KINO finetune resolve levels")
         same_redacted(phone["extra"]["sha"], extra_resolved.entry_sha256, "g267 K-KINO finetune resolve sha")
+
+
+# --------------------------------------------------------------------------- 9. g267 + forte_lib_r6（第 27 号 Forte Chrm）
+
+
+def test_g267_forte_library_decode_import_and_rejects(tmp_path: Path, volumes: Path) -> None:
+    raw, kubik_lib, _, _ = _need_g267()
+    raw_forte, forte_lib, _, _ = _need_g267_forte()
+    assert raw_forte == raw
+    raw266, _, _, _ = _need_g266()
+
+    assert forte_lib[84:89].hex() == FORTE_CATALOG_ID
+    assert dc.u32(forte_lib, 36) == 178
+    assert CATALOG_GENERATIONS[FORTE_CATALOG_ID] == 178
+
+    info = intake.inspect_dat(raw, forte_lib)
+    assert info.generation == 267 and info.size == len(raw) and info.sha256 == G267_DAT_SHA256
+    assert info.library_sha256 == FORTE_LIB_SHA256
+
+    dat = dc.parse(raw, forte_lib)
+    assert dat.generation == 267 and dc.pack(dat) == raw and dat.library == forte_lib
+    assert len(dat.recipes) == 69
+
+    descriptors = tuple(_read_fx_descriptors(forte_lib))
+    assert len(descriptors) == 69
+    assert descriptors == CATALOG_DESCRIPTORS[FORTE_CATALOG_ID]
+    assert descriptors[:66] == CATALOG_DESCRIPTORS["0ccc86c19b"]
+
+    for rec, (_unit, mask, _pos, want_sha) in zip(dat.recipes[-3:], FORTE_RECORD_SPECS, strict=True):
+        assert rec.name == "Forte Chrm"
+        assert rec.unit_mask == mask
+        assert rec.base == 6
+        assert len(rec.entry) == 552
+        assert hashlib.sha256(rec.entry).hexdigest() == want_sha
+
+    for index, code in enumerate(("50", "28", "MT")):
+        native = tuple(record[4:36].split(b"\0")[0].decode("ascii")[3:] for record in dat.modules[index].records[:4])
+        extras = tuple(record.name for record in dat.recipes if record.unit_mask >> index & 1)
+        assert CATALOG_NAMES[FORTE_CATALOG_ID][code] == native + extras
+        assert len(CATALOG_NAMES[FORTE_CATALOG_ID][code]) == 27
+        assert CATALOG_NAMES[FORTE_CATALOG_ID][code][-4:] == ("K-0815", "K-PACIFIC", "K-KINO", "Forte Chrm")
+
+    home = tmp_path / "home-267-forte"
+    store.import_from_dat(raw, home, library=forte_lib)
+    cam = CameraData(home)
+    for unit_listing in cam.listing():
+        recipes = unit_listing["recipes"]
+        assert len(recipes) == 27
+        assert [r["name"] for r in recipes[-4:]] == ["K-0815", "K-PACIFIC", "K-KINO", "Forte Chrm"]
+
+    dat_kubik_copy, _ = _stage_bundle(tmp_path, "bundle-267-kubik-upgrade", raw, kubik_lib)
+    dat_copy, _ = _stage_bundle(tmp_path, "bundle-267-forte", raw, forte_lib)
+    with _fresh_client(tmp_path, "file-267-forte", volumes) as file_client:
+        # 复用同一份 GXRCE.DAT 时，从 KUBIK 原地升级到 forte_lib_r6 以及回退都必须触发替换，不能误判 unchanged。
+        r1 = file_client.post("/api/camdata/import-file", json={"path": str(dat_kubik_copy)}).json()
+        assert r1["imported"] is True and r1["unchanged"] is False and "28mm 26 条" in r1["message"]
+        r1_dup = file_client.post("/api/camdata/import-file", json={"path": str(dat_kubik_copy)}).json()
+        assert r1_dup["imported"] is False and r1_dup["unchanged"] is True
+        r2 = file_client.post("/api/camdata/import-file", json={"path": str(dat_copy)}).json()
+        assert r2["imported"] is True and r2["unchanged"] is False and r2["invalidated"]["render_cache"] is True
+        assert "28mm 27 条" in r2["message"]
+        r2_dup = file_client.post("/api/camdata/import-file", json={"path": str(dat_copy)}).json()
+        assert r2_dup["imported"] is False and r2_dup["unchanged"] is True
+        r3 = file_client.post("/api/camdata/import-file", json={"path": str(dat_kubik_copy)}).json()
+        assert r3["imported"] is True and r3["unchanged"] is False and "28mm 26 条" in r3["message"]
+    with _fresh_client(tmp_path, "upload-267-forte", volumes) as upload_client:
+        resp = upload_client.post("/api/camdata/import-upload", content=raw + forte_lib, headers={"X-GXR-Dat-Bytes": str(len(raw))})
+        assert resp.status_code == 200 and resp.json()["imported"] is True and "28mm 27 条" in resp.json()["message"]
+
+    # g266 不得接受 forte_lib_r6；篡改 forte_lib_r6 任意 1 字节也必须被 g267 拒收。
+    tampered_lib = bytearray(forte_lib)
+    tampered_lib[-1] ^= 0x01
+    for label, bad_raw, bad_lib in (
+        ("g266-with-forte", raw266, forte_lib),
+        ("g267-tampered-forte", raw, bytes(tampered_lib)),
+    ):
+        with pytest.raises(intake.IntakeError) as exc_info:
+            intake.inspect_dat(bad_raw, bad_lib)
+        assert exc_info.value.code == "dat_invalid", label
+        require_cli()
+        bad_dat_path, bad_fx_path = _stage_bundle(tmp_path, label, bad_raw, bad_lib)
+        _assert_parse_matches_python_error(bad_dat_path, bad_raw, bad_fx_path)
+
+
+def test_g267_forte_cli_wasm_and_tag_parity(tmp_path: Path) -> None:
+    require_cli()
+    raw, forte_lib, _, _ = _need_g267_forte()
+    dat_path, fx_path = _stage_bundle(tmp_path, "parity-267-forte", raw, forte_lib)
+
+    expected, entries = _expected_parse_summary(raw, forte_lib)
+    code, payload = run_json(
+        ["camdata-parse", "--dat", str(dat_path), "--library", str(fx_path), "--out-dir", str(tmp_path / "entries-267-forte")]
+    )
+    assert error_of(code, payload) is None and payload == expected and len(payload["recipes"]) == 69
+
+    arr = run_npy(["camdata-entries", "--dat", str(dat_path), "--library", str(fx_path)], tmp_path / "entries-267-forte.npy")
+    expected_arr = np.frombuffer(b"".join(entries[(u, s)] for u in range(3) for s in store.SLOTS), dtype=np.uint8).reshape(24, 552)
+    assert np.array_equal(arr, expected_arr)
+
+    dat = dc.parse(raw, forte_lib)
+    assert dat.kv2_block is not None
+    expected_menu = knob_table.read(dat.kv2_block, py_menu.load(), mount_knobs_from_50mm=dc.PROFILES[267].mount_knobs_from_50mm)
+    mcode, mpayload = run_json(["camdata-menu", "--dat", str(dat_path), "--library", str(fx_path)])
+    assert error_of(mcode, mpayload) is None and mpayload == expected_menu
+
+    wasm_dir = tmp_path / "wasm-267-forte"
+    wasm_dir.mkdir()
+    proc = run_area("camdata", [dat_path], wasm_dir)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+    descriptors = _read_fx_descriptors(forte_lib)
+    for unit, _mask, pos, _sha in FORTE_RECORD_SPECS:
+        hit = resolve_descriptors(descriptors, unit, pos)
+        assert hit is not None and hit.name == "Forte Chrm" and hit.effect == pos - 4
+        assert recipe_name(FORTE_CATALOG_ID, unit, pos) == "Forte Chrm"
+
+    home = tmp_path / "home-267-forte-tags"
+    store.import_from_dat(raw, home, library=forte_lib)
+    cam = CameraData(home)
+    tag_cases = [
+        ("forte_50_base", f"GXR1 {FORTE_CATALOG_ID} 50 71 A99999999-", "Forte Chrm", 0),
+        ("forte_50_cont1", f"GXR1 {FORTE_CATALOG_ID} 50 71 AA9999999-", "Forte Chrm", 1),
+        ("forte_28_base", f"GXR1 {FORTE_CATALOG_ID} 28 72 A99999999-", "Forte Chrm", 0),
+        ("forte_28_cont1", f"GXR1 {FORTE_CATALOG_ID} 28 72 AA9999999-", "Forte Chrm", 1),
+        ("forte_mt_base", f"GXR1 {FORTE_CATALOG_ID} MT 73 A99999999-", "Forte Chrm", 0),
+        ("forte_inherited_kino", f"GXR1 {FORTE_CATALOG_ID} 50 68 879999999-", "K-KINO", -2),
+        ("forte_cross_50_72", f"GXR1 {FORTE_CATALOG_ID} 50 72 A99999999-", None, None),
+        ("forte_cross_28_73", f"GXR1 {FORTE_CATALOG_ID} 28 73 A99999999-", None, None),
+        ("forte_cross_mt_71", f"GXR1 {FORTE_CATALOG_ID} MT 71 A99999999-", None, None),
+        ("forte_oob_50_74", f"GXR1 {FORTE_CATALOG_ID} 50 74 A99999999-", None, None),
+        ("forte_oob_mt_74", f"GXR1 {FORTE_CATALOG_ID} MT 74 A99999999-", None, None),
+        ("kubik_rejects_71", "GXR1 0ccc86c19b 50 71 A99999999-", None, None),
+    ]
+    wasm_outputs = _run_wasm_cases(tmp_path, [{"tag": t, "dat": str(dat_path), "library": str(fx_path)} for _, t, _, _ in tag_cases])
+    for (label, tag_text, want_name, want_contrast), wasm_raw in zip(tag_cases, wasm_outputs, strict=True):
+        parsed = parse_recipe_tag(tag_text)
+        assert parsed is not None, label
+        sel = recorded_recipe(parsed, cam)
+        if want_name is None:
+            assert recipe_payload(parsed)["name"] is None and sel is None, label
+        else:
+            assert recipe_payload(parsed)["catalogued"] is True and recipe_tag_payload(parsed, cam)["name"] == want_name, label
+            assert sel is not None and sel.kind == "record" and sel.levels_dict()["contrast"] == want_contrast, label
+            resolved = cam.resolve(sel)
+            assert len(resolved.entry) == 552, label
+            if want_contrast != 0:
+                assert resolved.entry != cam.resolve(replace(sel, levels=())).entry, label
+        desk = _desktop_expected(tag_text, cam)
+        same_redacted(_cli_actual(tag_text, dat_path, fx_path), desk, f"{label} cli vs desktop")
+        same_redacted(_normalize_wasm(wasm_raw), desk, f"{label} wasm vs desktop")
+
+    # 旧 KUBIK 库下遇到 forte_lib_r6 新增位置 71：三端一致返回 recipe=None，不崩溃也不误选。
+    _, kubik_lib, _, _ = _need_g267()
+    kubik_dat_path, kubik_fx_path = _stage_bundle(tmp_path, "parity-267-kubik-vs-forte-tag", raw, kubik_lib)
+    kubik_home = tmp_path / "home-267-kubik-vs-forte-tag"
+    store.import_from_dat(raw, kubik_home, library=kubik_lib)
+    kubik_cam = CameraData(kubik_home)
+    forte_tag = f"GXR1 {FORTE_CATALOG_ID} 50 71 A99999999-"
+    kubik_desk = _desktop_expected(forte_tag, kubik_cam)
+    assert kubik_desk == (True, {"recipe": None})
+    same_redacted(_cli_actual(forte_tag, kubik_dat_path, kubik_fx_path), kubik_desk, "forte tag on kubik cli vs desktop")
+    (kubik_wasm_raw,) = _run_wasm_cases(tmp_path, [{"tag": forte_tag, "dat": str(kubik_dat_path), "library": str(kubik_fx_path)}])
+    same_redacted(_normalize_wasm(kubik_wasm_raw), kubik_desk, "forte tag on kubik wasm vs desktop")

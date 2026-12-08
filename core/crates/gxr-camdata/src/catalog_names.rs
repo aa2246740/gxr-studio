@@ -10,11 +10,12 @@ pub const UNIT_LABELS: [(&str, &str); 3] = [("28", "28mm"), ("50", "50mm"), ("MT
 pub const UNIT_BITS: [(&str, u8); 3] = [("50", 1), ("28", 2), ("MT", 4)];
 
 /// Library generation for each frozen catalog identity; g178/g181/g182/g185/g250 share 178.
-pub const CATALOG_GENERATIONS: [(&str, u32); 4] = [
+pub const CATALOG_GENERATIONS: [(&str, u32); 5] = [
     ("d25d2f0a68", 176),
     ("6a3a5a3c02", 178),
     ("6adf847602", 178),
     ("0ccc86c19b", 178),
+    ("e401e454a6", 178),
 ];
 
 /// Base slots 1..8 in the library RV list.
@@ -45,6 +46,7 @@ const G178_RECORDS: [&str; 19] = [
 ];
 
 const KUBIK_LOOKS: [&str; 3] = ["K-0815", "K-PACIFIC", "K-KINO"];
+const FORTE_LOOKS: [&str; 1] = ["Forte Chrm"];
 
 /// Shared descriptor table order for `d25d2f0a68` (g176): `pos = effect + 4`, 1-based `effect`, unit masks 1/2/4.
 pub const G176_DESCRIPTORS: [(&str, u8); 29] = [
@@ -111,32 +113,25 @@ pub fn catalog_generation(identity: &str) -> Option<u32> {
         .find_map(|&(id, generation)| (id == identity).then_some(generation))
 }
 
+fn expand_triples(groups: &[&[&'static str]]) -> Vec<(&'static str, u8)> {
+    let count: usize = groups.iter().map(|group| group.len()).sum();
+    let mut out = Vec::with_capacity(count * 3);
+    for group in groups {
+        for &name in *group {
+            for mask in [1u8, 2, 4] {
+                out.push((name, mask));
+            }
+        }
+    }
+    out
+}
+
 fn descriptors_for(identity: &str) -> Option<Vec<(&'static str, u8)>> {
     match identity {
         "d25d2f0a68" => Some(G176_DESCRIPTORS.to_vec()),
-        "6a3a5a3c02" | "6adf847602" => {
-            let mut out = Vec::with_capacity(G178_RECORDS.len() * 3);
-            for &name in &G178_RECORDS {
-                for mask in [1u8, 2, 4] {
-                    out.push((name, mask));
-                }
-            }
-            Some(out)
-        }
-        "0ccc86c19b" => {
-            let mut out = Vec::with_capacity((G178_RECORDS.len() + KUBIK_LOOKS.len()) * 3);
-            for &name in &G178_RECORDS {
-                for mask in [1u8, 2, 4] {
-                    out.push((name, mask));
-                }
-            }
-            for &name in &KUBIK_LOOKS {
-                for mask in [1u8, 2, 4] {
-                    out.push((name, mask));
-                }
-            }
-            Some(out)
-        }
+        "6a3a5a3c02" | "6adf847602" => Some(expand_triples(&[&G178_RECORDS])),
+        "0ccc86c19b" => Some(expand_triples(&[&G178_RECORDS, &KUBIK_LOOKS])),
+        "e401e454a6" => Some(expand_triples(&[&G178_RECORDS, &KUBIK_LOOKS, &FORTE_LOOKS])),
         _ => None,
     }
 }
@@ -317,5 +312,41 @@ mod tests {
         assert_eq!(recipe_name(kubik, "28", 69), Some("K-KINO"));
         assert_eq!(recipe_name(kubik, "MT", 70), Some("K-KINO"));
         assert_eq!(recipe_name(kubik, "50", 71), None);
+
+        // FORTE (e401e454a6) extends KUBIK with Forte Chrm at pos 71 (50), 72 (28), 73 (MT).
+        let forte = "e401e454a6";
+        assert_eq!(recipe_name(forte, "50", 62), Some("K-0815"));
+        assert_eq!(recipe_name(forte, "MT", 70), Some("K-KINO"));
+        assert_eq!(
+            resolve_catalog_position(forte, "50", 71),
+            Some(CatalogTarget {
+                kind: "record",
+                slot: None,
+                effect: Some(67),
+                name: "Forte Chrm",
+            })
+        );
+        assert_eq!(
+            resolve_catalog_position(forte, "28", 72),
+            Some(CatalogTarget {
+                kind: "record",
+                slot: None,
+                effect: Some(68),
+                name: "Forte Chrm",
+            })
+        );
+        assert_eq!(
+            resolve_catalog_position(forte, "MT", 73),
+            Some(CatalogTarget {
+                kind: "record",
+                slot: None,
+                effect: Some(69),
+                name: "Forte Chrm",
+            })
+        );
+        assert_eq!(recipe_name(forte, "50", 72), None);
+        assert_eq!(recipe_name(forte, "28", 73), None);
+        assert_eq!(recipe_name(forte, "MT", 71), None);
+        assert_eq!(recipe_name(forte, "50", 74), None);
     }
 }
