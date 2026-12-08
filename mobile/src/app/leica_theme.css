@@ -611,12 +611,12 @@ body {
   font-weight: 500;
 }
 .app .toolbar .save-btn.export-demoted { border-radius: 999px; }
-:root[data-theme="dark"] .app[data-layout^="ipad"] .screen.editor > .toolbar .save-split .save-preset-toggle {
+:root[data-theme="dark"] .app[data-layout^="ipad"] .screen.editor > .toolbar .save-split:not(:has(.save-btn.export-demoted)) .save-preset-toggle {
   border-left-color: rgba(0, 0, 0, 0.16);
 }
-/* 开关旋钮与 --accent 勾选图标高对比（暗房亮白轨配哑黑钮/勾，浅灰哑黑轨配柔白钮/勾） */
+/* 开关旋钮与 --accent 勾选图标高对比（关态沿用 --gray-100 保障 >=3:1，开态用 --text-on-accent 反色） */
 .app .switch::after,
-.app .ms.export .switch::after { background: #ffffff; box-shadow: var(--shadow-handle); }
+.app .ms.export .switch::after { background: var(--gray-100); box-shadow: var(--shadow-handle); }
 .app .switch:checked::after,
 .app .ms.export .switch:checked::after { background: var(--text-on-accent); }
 .app .rc .ckk .ico,
