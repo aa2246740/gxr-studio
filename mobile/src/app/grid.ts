@@ -16,7 +16,7 @@ import { nameOf, openable, photoMs, unread, type AppApi, type Photo } from './mo
 import { labelCopy } from './new_photo';
 import { groupsText, pasteState, rangeOf } from './paste_state';
 import { groupBody, openConfirm, pasteBar, pickBody, PASTE_ICON } from './paste_ui';
-import { clearPastedFlash, isPastedFlashed } from './selective_paste_ui';
+import { clearPastedFlash, isPastedFlashed } from './selective_paste_ui'; import { createThemeToggle } from './theme_ui';
 
 const GAPS: GapMinutes[] = [1, 3, 5, 10];
 /** 去编辑器前网格滚到哪儿了；从编辑器回来时（boot.back → show(focus)）接着用。 */
@@ -207,7 +207,7 @@ export class GridView {
     choose.addEventListener('click', () => (this.picking ? this.selectAll() : this.toggleSelect(!this.selecting)));
     const prog = el('div', 'prog');
     prog.append(el('i'));
-    nav.append(more, titleBox, choose, prog);
+    const navRight = el('div', 'nav-r'); navRight.append(createThemeToggle(), choose); nav.append(more, titleBox, navRight, prog);
 
     // 相机配方文件的一行：选了几个用哪个，或者读不了。
     this.datLine = el('p', 'note datline');

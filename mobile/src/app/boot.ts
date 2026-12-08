@@ -6,10 +6,10 @@ import './export.css';
 import './lut_deck.css';
 import './paste.css';
 import './frame.css';
-import './ipad.css'; import './shell.css'; import './grid_polish.css'; import './cull.css';
+import './ipad.css'; import './shell.css'; import './grid_polish.css'; import './cull.css'; import './leica_theme.css';
 import type { Engine, RawLayout, Scene } from '../../../frontend/src/index';
 import { classify, sortIds } from '../lib/group';
-import { loadGap, loadOrder, saveGap, saveOrder } from '../lib/prefs';
+import { loadGap, loadOrder, saveGap, saveOrder } from '../lib/prefs'; import { initTheme } from '../lib/theme';
 import { formatStats, measureInterval, watchFrames, type PerfStats } from '../ui/perf';
 import { bakeIn, calibCheck, importCalib, loadDefaultCalib, readDat, rememberLibrary, resolveRecipe, restoreCalib, warmCore } from '../core/api';
 import { camFilesIo, deletePack, loadWatermark } from '../lib/idb';
@@ -775,6 +775,7 @@ class App implements AppApi {
 }
 
 export async function bootApp(root: HTMLElement, pageErrors: string[]): Promise<void> {
+  initTheme();
   // 核心 Worker 先连上（只 ping，不拉 WASM），和开始页并行。
   const coreReady = warmCore();
   const dom = createBootDom(root);

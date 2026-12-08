@@ -348,8 +348,13 @@ async function walk(browser, label, options, inits) {
   });
   await step('rememberedCalib', async () => {
     await b.page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.photos.slice(0, 2));
+    // manifest.photos.slice(0, 2) 为同一张照片的 DNG+JPG，会确定性触发单张自动进大图；直接等待进入 editor 再返回网格（消除固定 sleep 竞态，保持 1 张 1 组基线）。
+    await b.page.waitForSelector('.app[data-screen="editor"]', { timeout: 180_000 });
+    await b.page.getByRole('button', { name: '照片', exact: true }).first().click();
+    await b.page.waitForSelector('.app[data-screen="grid"]', { timeout: 15_000 });
     await waitGrid(b.page, 1);
     await b.page.getByRole('button', { name: '更多', exact: true }).first().click();
+    await b.page.waitForSelector('.ms .lrow', { timeout: 10_000 });
     const more = await grab(b.page, '.ms');
     await b.page.locator('.ms .lrow', { hasText: '校准与配方文件' }).click();
     await b.page.waitForSelector('.calib-sheet .calib[data-calib]', { timeout: 10_000 });
