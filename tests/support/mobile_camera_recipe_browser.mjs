@@ -300,10 +300,10 @@ async function runMain(page) {
 
   await openPhoto(page, manifest.jpgOnly);
   await page.locator('.editor .toolbar [data-tool="adjust"]').click();
-  await page.getByRole('button', { name: '全部重置', exact: true }).click();
+  await page.getByRole('button', { name: '还原', exact: true }).click();
   await page.waitForTimeout(150);
   const afterFirstReset = await editStateOf(page, manifest.jpgOnly);
-  await page.getByRole('button', { name: '全部重置', exact: true }).click();
+  await page.getByRole('button', { name: '还原', exact: true }).click();
   await page.waitForTimeout(150);
   const afterSecondReset = await editStateOf(page, manifest.jpgOnly);
   await backToGrid(page);

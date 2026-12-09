@@ -77,7 +77,7 @@ export class EditorBand {
         dragActive = true;
         startX = ev.clientX;
         startY = ev.clientY;
-        moved = Boolean(target && (target.matches('input[type="range"]') || target.closest('.ruler')));
+        moved = Boolean(target && (target.matches('input[type="range"]') || target.closest('.ruler, .dial-wheel')));
         window.addEventListener('pointermove', onMove, true);
         window.addEventListener('pointerup', endBodyDrag, true);
         window.addEventListener('pointercancel', endBodyDrag, true);
@@ -177,20 +177,22 @@ export function positionFloatHist(
   const pvRect = pv.getBoundingClientRect();
   let bottomGap = 0;
   let topGap = 0;
+  let dockOffset = 0;
   if (sRect.width > 0 && sRect.height > 0 && pvRect.width > 0 && pvRect.height > 0) {
+    dockOffset = Math.max(0, Math.round(sRect.bottom - pvRect.bottom));
     const nw = photoSize && photoSize.w > 0 ? photoSize.w : pvRect.width;
     const nh = photoSize && photoSize.h > 0 ? photoSize.h : pvRect.height;
     const scale = Math.min(pvRect.width / nw, pvRect.height / nh);
     const drawH = nh * scale;
     const drawTop = pvRect.top + (pvRect.height - drawH) / 2;
     topGap = Math.max(0, drawTop - sRect.top);
-    bottomGap = Math.max(0, sRect.bottom - (drawTop + drawH));
+    bottomGap = Math.max(0, pvRect.bottom - (drawTop + drawH));
   }
   histFloat.style.left = 'auto';
   histFloat.style.right = '10px';
   if (bottomGap >= 66) {
     histFloat.style.top = 'auto';
-    histFloat.style.bottom = `${Math.max(8, Math.round((bottomGap - 56) / 2))}px`;
+    histFloat.style.bottom = `${dockOffset + Math.max(8, Math.round((bottomGap - 56) / 2))}px`;
     histFloat.dataset.place = 'letterbox-bottom';
   } else if (topGap >= 66) {
     histFloat.style.bottom = 'auto';
@@ -198,7 +200,7 @@ export function positionFloatHist(
     histFloat.dataset.place = 'letterbox-top';
   } else {
     histFloat.style.top = 'auto';
-    histFloat.style.bottom = '10px';
+    histFloat.style.bottom = `${dockOffset + 10}px`;
     histFloat.dataset.place = 'corner-br';
   }
 }

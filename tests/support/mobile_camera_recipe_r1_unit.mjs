@@ -339,7 +339,7 @@ test('P3-4c: AdjustView reset invokes host.refreshCurves directly and CurvesView
     },
     makeNode('div'),
   );
-  const reset = view.panelEl().querySelectorAll('button').find((b) => b.textContent === '全部重置');
+  const reset = view.panelEl().querySelectorAll('button').find((b) => b.textContent === '还原');
   assert.ok(reset);
   reset.click();
   assert.equal(refreshed, 1, '全部重置 must invoke host.refreshCurves() directly');

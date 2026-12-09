@@ -37,6 +37,35 @@ interface GestureLike extends UIEvent {
 }
 
 let live: StageZoom | null = null;
+const zoomWatchers = new Set<(zoomed: boolean, scale: number) => void>();
+
+function emitZoom(zoomed: boolean, scale: number): void {
+  for (const fn of [...zoomWatchers]) {
+    try {
+      fn(zoomed, scale);
+    } catch {
+      /* 单个订阅方异常不阻断其余视图更新。 */
+    }
+  }
+}
+
+/** 订阅当前舞台缩放状态（供底轨 1:1 查焦按钮同步高亮）。 */
+export function onStageZoomChange(fn: (zoomed: boolean, scale: number) => void): () => void {
+  zoomWatchers.add(fn);
+  return () => {
+    zoomWatchers.delete(fn);
+  };
+}
+
+/** 当前活动舞台是否处于放大态。 */
+export function isStageZoomed(): boolean {
+  return live?.isZoomed() ?? false;
+}
+
+/** 在适合画幅与 1:1 查焦之间切换（小图原生倍 <= 1.05 时回退到 2x）。 */
+export function toggleStageActualZoom(): boolean {
+  return live?.toggleActualZoom() ?? false;
+}
 
 /** Esc 用：编辑器在全屏看图（面板收起）时退出全屏，返回是否退出了。没有打开的编辑器或不在全屏时什么都不做。 */
 export function leaveStageFullView(): boolean {
@@ -142,6 +171,19 @@ export class StageZoom {
     return clamp(1 / (fit * dpr), MIN_SCALE, MAX_SCALE);
   }
 
+  /** 在适合与 1:1 查焦间切换（底轨 1:1 按钮与 Z 键共用；若原图已等于或小于显示尺寸则放大到 2x）。 */
+  toggleActualZoom(): boolean {
+    if (this.destroyed || this.hooks.isCropActive()) return false;
+    if (this.isZoomed()) {
+      this.reset();
+      return false;
+    }
+    const c = this.stageCenter();
+    const target = this.actualScale();
+    this.zoomAt(target > 1.05 ? target : 2, c.x, c.y);
+    return this.isZoomed();
+  }
+
   /** 面板收起（全屏看图）时展开，返回是否展开了。 */
   leaveFullView(): boolean {
     if (this.destroyed || !this.fullView()) return false;
@@ -184,7 +226,10 @@ export class StageZoom {
     document.removeEventListener('keydown', this.onKeyDown);
     document.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
-    if (live === this) live = null;
+    if (live === this) {
+      live = null;
+      emitZoom(false, 1);
+    }
   }
 
   private bind(): void {
@@ -207,9 +252,19 @@ export class StageZoom {
     if (!this.held) this.hooks.onHold(false);
   }
 
-  /** 舞台中心（视口坐标）：键盘缩放以它为中心。 */
+  /** 缩放平移裁切框：优先取不含底轨的 .stage-viewport，确保 1:1 放大时画布严密裁在底轨之上且平移边界准确。 */
+  private clipBox(): DOMRect {
+    const parent = this.pv.parentElement;
+    if (parent && parent.classList.contains('stage-viewport')) {
+      const r = parent.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return r;
+    }
+    return this.stage.getBoundingClientRect();
+  }
+
+  /** 照片区中心（视口坐标）：键盘与 1:1 缩放以裁切视口为中心，避开底轨偏移。 */
   private stageCenter(): Pt {
-    const rect = this.stage.getBoundingClientRect();
+    const rect = this.clipBox();
     return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
   }
 
@@ -272,7 +327,10 @@ export class StageZoom {
       return;
     }
     const c = this.stageCenter();
-    if (key === '+' || key === '=') this.zoomAt(this.scale * KEY_STEP, c.x, c.y);
+    if (key === 'z' || key === 'Z') {
+      if (ev.repeat) return;
+      this.toggleActualZoom();
+    } else if (key === '+' || key === '=') this.zoomAt(this.scale * KEY_STEP, c.x, c.y);
     else if (key === '-' || key === '_') this.zoomAt(this.scale / KEY_STEP, c.x, c.y);
     else if (key === '0') this.reset();
     else return;
@@ -302,7 +360,7 @@ export class StageZoom {
   }
 
   private apply(): void {
-    const rect = this.stage.getBoundingClientRect();
+    const rect = this.clipBox();
     const maxX = Math.max(0, (rect.width * (this.scale - 1)) / 2);
     const maxY = Math.max(0, (rect.height * (this.scale - 1)) / 2);
     if (this.scale <= 1.005) {
@@ -311,12 +369,14 @@ export class StageZoom {
       this.ty = 0;
       this.pv.style.transform = '';
       this.stage.dataset.zoom = '1';
+      emitZoom(false, 1);
       return;
     }
     this.tx = clamp(this.tx, -maxX, maxX);
     this.ty = clamp(this.ty, -maxY, maxY);
     this.pv.style.transform = `translate3d(${this.tx.toFixed(1)}px, ${this.ty.toFixed(1)}px, 0) scale(${this.scale.toFixed(4)})`;
     this.stage.dataset.zoom = this.scale.toFixed(2);
+    emitZoom(true, this.scale);
   }
 
   private startPinch(): void {
@@ -379,7 +439,7 @@ export class StageZoom {
       const pts = [...this.pointers.values()];
       const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
       const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
-      const rect = this.stage.getBoundingClientRect();
+      const rect = this.clipBox();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
       const nextScale = clamp(this.pinchScale0 * (dist / this.pinchDist0), MIN_SCALE, MAX_SCALE);

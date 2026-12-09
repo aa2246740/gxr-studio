@@ -172,7 +172,7 @@ function makePhoto() {
 }
 
 function findResetButton(panel) {
-  return panel.querySelectorAll('button').find((b) => b.textContent === '全部重置') ?? null;
+  return panel.querySelectorAll('button').find((b) => b.textContent === '还原') ?? null;
 }
 
 test('全部重置 clears both exposure and curve with one rev bump, clears badge, and is no-op when already clean', () => {

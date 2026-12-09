@@ -265,7 +265,7 @@ export async function verifyKeyboardScrubFadeout(page, tag, check, frame) {
     return { visible: pill?.dataset.visible ?? '', hidden: Boolean(pill?.hidden) };
   });
   check(hidden.visible === '0' && hidden.hidden, `${tag} keyboard adjust scrub pill stuck: ${JSON.stringify(hidden)}`);
-  await page.locator('.editor .panel.adjust button', { hasText: '全部重置' }).first().click().catch(() => {});
+  await page.locator('.editor .panel.adjust button', { hasText: '还原' }).first().click().catch(() => {});
 
   // Crop ruler keyboard ArrowRight also fades cleanly
   await page.locator('.editor .toolbar [data-tool="crop"]').click();

@@ -1,0 +1,205 @@
+/* 徕卡 PR 2：两侧渐隐精密相机刻度拨轮（展开态快捷拨轮卡 + 紧凑态滑块底层刻度 + 裁剪拉直尺渐隐红线）。 */
+
+:root,
+:root[data-theme="dark"] {
+  --dial-tick: rgba(255, 255, 255, 0.20);
+  --dial-tick-maj: rgba(255, 255, 255, 0.62);
+}
+:root[data-theme="light"] {
+  --dial-tick: rgba(16, 16, 18, 0.18);
+  --dial-tick-maj: rgba(16, 16, 18, 0.58);
+}
+
+.app .dial-box {
+  border-radius: 12px;
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 0.5px var(--line-subtle);
+  padding: 8px 10px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.app .dial-box[data-disabled="1"] {
+  opacity: 0.42;
+}
+.app .dial-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+}
+.app .dial-tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: 400 11px/1 var(--font-ui);
+  letter-spacing: 0.03em;
+  height: 24px;
+  min-width: 44px;
+  padding: 0 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  position: relative;
+  touch-action: manipulation;
+  transition: background-color 140ms var(--ease-leica), color 140ms var(--ease-leica);
+}
+.app .dial-tab::before { content: ""; position: absolute; inset: -6px 0; }
+.app .dial-tab:hover { color: var(--text-2); }
+.app .dial-tab.on {
+  background: var(--surface-selected);
+  color: var(--text-1);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 0.5px var(--line);
+}
+.app .dial-tab.edited::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: var(--leica-red);
+}
+.app .dial-readout {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  align-self: center;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  padding: 1px 8px;
+  cursor: pointer;
+  color: var(--text-1);
+}
+.app .dial-readout:disabled { cursor: not-allowed; }
+.app .dial-num {
+  font: 200 22px/1.08 var(--font-num);
+  letter-spacing: -0.02em;
+  color: var(--text-2);
+  transition: color 140ms var(--ease-leica);
+}
+.app .dial-num.nz { color: var(--text-1); font-weight: 300; }
+.app .dial-unit {
+  font: 400 10px/1 var(--font-num);
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+  margin-left: 3px;
+}
+.app .dial-unit[hidden] { display: none; }
+
+.app .dial-wheel {
+  height: 26px;
+  position: relative;
+  overflow: hidden;
+  cursor: ew-resize;
+  touch-action: none;
+  border-radius: 6px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+}
+.app .dial-box[data-disabled="1"] .dial-wheel { cursor: not-allowed; }
+.app .dial-wheel.dragging { cursor: grabbing; }
+.app .dial-wheel:focus-visible {
+  outline: 1.5px solid var(--accent-text);
+  outline-offset: -1px;
+}
+.app .dial-ticks {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  bottom: 2px;
+  width: 512px;
+  margin-left: -256px;
+  pointer-events: none;
+  will-change: transform;
+  background-image:
+    repeating-linear-gradient(to right, var(--dial-tick-maj) 0 1px, transparent 1px 32px),
+    repeating-linear-gradient(to right, var(--dial-tick) 0 0.8px, transparent 0.8px 8px);
+  background-size: 100% 13px, 100% 7px;
+  background-position: center bottom, center bottom;
+  background-repeat: no-repeat;
+}
+.app .dial-pin {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  bottom: 2px;
+  width: 1.5px;
+  margin-left: -0.75px;
+  border-radius: 2px;
+  background: var(--leica-red);
+  pointer-events: none;
+}
+.app .dial-pin::before {
+  content: "";
+  position: absolute;
+  top: -3.5px;
+  left: 50%;
+  width: 3.5px;
+  height: 3.5px;
+  margin-left: -1.75px;
+  border-radius: 50%;
+  background: var(--leica-red);
+}
+
+/* 矮电脑窗口收紧拨轮卡高度，减少展开态滚动 */
+@media (hover: hover) and (pointer: fine) {
+  .app .dial-tab::before { display: none; }
+  .app .dial-box { padding: 7px 9px 6px; gap: 3px; }
+  .app .dial-num { font-size: 20px; }
+  .app .dial-wheel { height: 22px; }
+}
+@media (max-height: 699px) {
+  .app .dial-box { padding: 5px 8px 4px; gap: 2px; }
+  .app .dial-num { font-size: 17px; }
+  .app .dial-wheel { height: 18px; }
+}
+
+/* 紧凑态（手机 / iPad 竖屏）单滑块底层渐隐微刻度：保留原生 <input type="range"> 触控与无障碍 */
+.app .panel.adjust[data-mode="compact"] .big .slider {
+  position: relative;
+}
+.app .panel.adjust[data-mode="compact"] .big .slider::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 6px;
+  height: 8px;
+  pointer-events: none;
+  opacity: 0.72;
+  background-image:
+    repeating-linear-gradient(to right, var(--dial-tick-maj) 0 1px, transparent 1px 32px),
+    repeating-linear-gradient(to right, var(--dial-tick) 0 0.8px, transparent 0.8px 8px);
+  background-size: 100% 8px, 100% 4.5px;
+  background-position: center bottom, center bottom;
+  background-repeat: no-repeat;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
+}
+
+/* 裁剪拉直尺 .ruler 同步两侧渐隐刻度与徕卡红线 */
+.app .panel.crop-panel .ruler {
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 0.5px var(--line-subtle);
+  border-radius: 10px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 12%, #000 88%, transparent 100%);
+}
+.app .panel.crop-panel .ruler::after {
+  background: var(--leica-red);
+  width: 1.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app .dial-tab,
+  .app .dial-num {
+    transition-duration: 0.01ms !important;
+  }
+}

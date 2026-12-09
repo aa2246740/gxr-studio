@@ -471,77 +471,6 @@ body {
   flex: none;
 }
 
-/* 编辑器选片双键：玻璃微亮 + 6.5px 红点，彻底告别红绿厚块 */
-.app .nav-cull {
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--surface-control);
-  box-shadow: inset 0 0 0 0.5px var(--line);
-  gap: 2px;
-}
-.app .nav-cull-btn {
-  height: 24px;
-  min-width: 24px;
-  padding: 0 9px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 400;
-  letter-spacing: 0.02em;
-  color: var(--text-2);
-  background: transparent;
-  box-shadow: none;
-  gap: 5px;
-  transition: background-color 140ms var(--ease-leica), color 140ms var(--ease-leica), box-shadow 140ms var(--ease-leica);
-}
-.app .nav-cull-btn .ico {
-  width: 11.5px;
-  height: 11.5px;
-  stroke-width: 1.4;
-}
-.app .nav-cull-btn .keep-ring {
-  width: 6.5px;
-  height: 6.5px;
-  border-radius: 50%;
-  border: 1.2px solid currentColor;
-  flex: none;
-  transition: background-color 150ms var(--ease-leica), border-color 150ms var(--ease-leica);
-}
-.app .nav-cull-btn.keep.on {
-  background: var(--surface-selected);
-  color: var(--text-1);
-  font-weight: 500;
-  box-shadow: inset 0 0 0 0.5px var(--line-strong);
-}
-.app .nav-cull-btn.keep.on .keep-ring {
-  background: var(--leica-red);
-  border-color: var(--leica-red);
-}
-.app .nav-cull-btn.reject.on {
-  background: var(--surface-selected);
-  color: var(--text-1);
-  font-weight: 500;
-  box-shadow: inset 0 0 0 0.5px var(--line-strong);
-}
-.app:not([data-layout^="ipad"]) .nav-cull-btn {
-  padding: 0;
-  width: 26px;
-  min-width: 26px;
-  height: 26px;
-}
-.app .cull-banner {
-  background: var(--surface-island);
-  box-shadow: var(--shadow-island), inset 0 0 0 0.5px var(--line);
-  color: var(--text-1);
-  font-weight: 400;
-  letter-spacing: 0.02em;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-}
-.app .cull-banner-exit {
-  color: var(--text-1);
-  background: var(--surface-selected);
-}
-
 /* 配方卡：Leica LUX 内缝白框 + 下方微红点 */
 .app .rc .th {
   border-radius: 7px;
@@ -744,8 +673,6 @@ body {
   .app .btn,
   .app .hdr-toggle,
   .app .cull-act-btn,
-  .app .nav-cull-btn,
-  .app .nav-cull-btn .keep-ring,
   .app .toolbar .tbtn,
   .app .grid-cull-bar .chip {
     transition-duration: 0.01ms !important;

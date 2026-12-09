@@ -105,8 +105,8 @@ def test_editor_opens_on_adjust_with_knob_page_sheet_and_restore(tmp_path: Path)
     assert opened is not None, got["error"]
     assert opened["layout"] == "ipad-landscape"
     assert opened["selected"] == ["adjust"] and opened["band"] == "adjust" and opened["adjustKey"] == "exposure_ev", opened
-    assert opened["order"] == ["adjust", "crop", "recipe", "more"], opened
-    assert opened["labels"] == ["调整", "裁剪", "配方参数", "更多"], opened
+    assert opened["order"] == ["adjust", "recipe", "crop", "frame", "more"], opened
+    assert opened["labels"] == ["调整", "配方", "裁剪", "边框", "更多"], opened
     assert got["error"] is None, got["error"]
 
     # 复审 P2：停在「调整」时配方状态就在面板顶上那一行（整页只有这一个），点它开原来那张「配方状态」表。
@@ -116,17 +116,17 @@ def test_editor_opens_on_adjust_with_knob_page_sheet_and_restore(tmp_path: Path)
     assert st["inBand"] is True and st["rowFits"] is True and st["textFits"] is True, st
     assert c["statusSheet"]["title"] == "配方状态" and "校准范围外（推算）：" in c["statusSheet"]["text"], c["statusSheet"]
     assert c["statusAfterSheet"]["selected"] == ["adjust"], c["statusAfterSheet"]
-    assert c["lut"]["labels"][2] == "LUT 设置" and c["lut"]["lutPanel"] is True, c["lut"]
-    assert c["back"]["labels"][2] == "配方参数"
+    assert c["lut"]["labels"][1] == "LUT" and c["lut"]["lutPanel"] is True, c["lut"]
+    assert c["back"]["labels"][1] == "配方"
     assert got["secondPhoto"]["tabs"]["selected"] == ["adjust"]
     ip = got["ipad"]
-    assert ip["opened"]["selected"] == ["adjust"] and ip["opened"]["order"] == ["adjust", "crop", "recipe", "more"], ip
+    assert ip["opened"]["selected"] == ["adjust"] and ip["opened"]["order"] == ["adjust", "recipe", "crop", "frame", "more"], ip
     assert ip["panelW"] == 392, ip  # 有触摸的 iPad 尺寸不变
     ips = ip["statusOnAdjust"]
     assert ips["tool"] == "adjust" and ips["visible"] and ips["count"] == 1 and ips["rowFits"] and ips["textFits"], ips
     ph = got["phone"]
     assert ph["opened"]["layout"] == "phone-portrait" and ph["opened"]["selected"] == ["recipe"], ph["opened"]
-    assert ph["opened"]["order"] == ["recipe", "adjust", "crop", "more"] and ph["opened"]["labels"][0] == "配方"
+    assert ph["opened"]["order"] == ["recipe", "adjust", "crop", "frame", "more"] and ph["opened"]["labels"][0] == "配方"
 
     # 2. 「?」：打开配方参数页之前没弹，第一次打开时弹（LUT 设置那一下不算），Esc 关；再来不弹；点开、「知道了」、点外面。
     assert c["beforeKnobs"]["open"] is False

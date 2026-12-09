@@ -9,6 +9,7 @@ import {
   type ContextMenuRow,
 } from './context_menu';
 import { inTextField, sheetOpen } from './keys';
+import { stageCullMenuRows } from './stage_dock';
 
 export interface StageContextMenuHooks {
   shell: HTMLElement;
@@ -126,6 +127,7 @@ export class StageContextMenu {
         },
       },
       { kind: 'sep' },
+      ...stageCullMenuRows(),
       {
         kind: 'item',
         act: 'stage-menu-compare',

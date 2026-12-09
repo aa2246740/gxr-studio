@@ -111,7 +111,6 @@ export class IpadDock {
 
     this.filmstrip = new FilmstripView(api, currentPhotoId);
     this.filmFilter = createEditorFilterBar(api, () => currentPhotoId, {
-      compact: true,
       onChanged: (switchToId) => {
         if (switchToId && switchToId !== currentPhotoId) api.open(switchToId);
         else this.filmstrip.refresh();

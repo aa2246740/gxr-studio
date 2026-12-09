@@ -451,7 +451,7 @@ async function runCompactLayouts(browser) {
       await openNth(page, 0, true);
       await page.locator('.editor .toolbar [data-tool="adjust"]').click();
       await frames(page, 200);
-      const accessibleReset = await page.getByRole('button', { name: '全部重置', exact: true }).count();
+      const accessibleReset = await page.getByRole('button', { name: '还原', exact: true }).count();
       const dom = await page.evaluate(() => {
         const panel = document.querySelector('.editor .panel.adjust');
         return {
@@ -485,7 +485,7 @@ async function runCompactLayouts(browser) {
       await loadPhotos(page);
       await openNth(page, 0, true);
       await frames(page, 200);
-      const accessibleReset = await page.getByRole('button', { name: '全部重置', exact: true }).count();
+      const accessibleReset = await page.getByRole('button', { name: '还原', exact: true }).count();
       const dom = await page.evaluate(() => {
         const panel = document.querySelector('.editor .panel.adjust');
         return {
