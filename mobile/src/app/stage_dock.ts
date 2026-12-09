@@ -22,15 +22,22 @@ import {
   onCullChange,
   setPhotoPick,
 } from './cull_state';
+import {
+  createDockFilterPopover,
+  dockPosDisplay,
+  enterEditFromCull,
+  openKeepCountInFormat,
+} from './dock_filter_pop';
 import { button, el, icon } from './dom';
 import { inTextField, sheetOpen } from './keys';
 import { openable, type AppApi, type Photo } from './model';
 import { isStageZoomed, onStageZoomChange, toggleStageActualZoom } from './stage_zoom';
-import { showToast } from './toast';
+import { dismissToast, showToast } from './toast';
 
 const REJECT_ICON = 'M6.5 6.5l11 11M17.5 6.5l-11 11';
 const PREV_ICON = 'M14.5 6.5L9 12l5.5 5.5';
 const NEXT_ICON = 'M9.5 6.5L15 12l-5.5 5.5';
+const CHEV_DOWN_ICON = 'M7 10l5 5 5-5';
 
 /** 自动跳张后屏蔽同会话指针连点（跨张会销毁重建控件，留在模块级按 session 隔离）。 */
 export const AUTO_ADVANCE_GUARD_MS = 300;
@@ -216,11 +223,28 @@ export function createStageDock(
   rejectBtn.append(icon(REJECT_ICON), el('span', 'ai-lab', '排除'));
 
   const posEl = el('div', 'ai-pos num', '');
+  const posBtn = button('ai-pos-btn', '');
+  posBtn.dataset.act = 'dock-filter';
+  const posDot = el('span', 'ai-pos-dot');
+  posDot.setAttribute('aria-hidden', 'true');
+  posDot.hidden = true;
   const posTextSpan = el('span', 'ai-pos-tx', '');
+  const posChev = el('span', 'ai-pos-chev');
+  posChev.setAttribute('aria-hidden', 'true');
+  posChev.append(icon(CHEV_DOWN_ICON));
+  posChev.hidden = true;
+  posBtn.append(posDot, posTextSpan, posChev);
   const undoBtn = button('ai-undo', '撤销');
   undoBtn.dataset.act = 'cull-undo';
   undoBtn.hidden = true;
-  posEl.append(posTextSpan, undoBtn);
+  posEl.append(posBtn, undoBtn);
+
+  const filterPop = createDockFilterPopover(shell, api, photo.id);
+  posBtn.addEventListener('click', () => {
+    if (posBtn.disabled || posEl.dataset.undo === '1') return;
+    if (filterPop.isOpen()) filterPop.close();
+    else filterPop.open(posBtn);
+  });
 
   const keepBtn = button('ai-btn ai-act keep', '');
   keepBtn.dataset.act = 'pick-keep';
@@ -281,7 +305,8 @@ export function createStageDock(
     const session = api.session();
     const cullOn = isCullMode(session);
     // 与 boot.ts api.swipe 完全一致：仅按联合筛选下可打开的照片计算位置和前后箭头可用态。
-    const openShown = combinedView(api.photos(), session).visible.filter((item) => openable(item));
+    const view = combinedView(api.photos(), session);
+    const openShown = view.visible.filter((item) => openable(item));
     const at = openShown.findIndex((item) => item.id === photo.id);
     const [pos, count] = at >= 0 ? [at + 1, openShown.length] : [index + 1, Math.max(1, total)];
     prevBtn.disabled = count <= 1 || at <= 0;
@@ -294,7 +319,15 @@ export function createStageDock(
     if (rawUndo && !undo) lastCullUndo = null;
 
     if (undo) {
+      filterPop.close();
       posEl.dataset.undo = '1';
+      delete posEl.dataset.filtered;
+      posBtn.disabled = true;
+      posBtn.removeAttribute('aria-haspopup');
+      posBtn.removeAttribute('aria-label');
+      posBtn.removeAttribute('title');
+      posDot.hidden = true;
+      posChev.hidden = true;
       posTextSpan.textContent = undo.nextPick === 'keep' ? '已保留' : '已排除';
       undoBtn.hidden = false;
       const remain = Math.max(40, undo.expiresAt - Date.now());
@@ -304,7 +337,20 @@ export function createStageDock(
       }, remain);
     } else {
       delete posEl.dataset.undo;
-      posTextSpan.textContent = `${pos} / ${count}`;
+      const disp = dockPosDisplay(view, pos, count);
+      posEl.dataset.filtered = disp.filterActive ? '1' : '0';
+      posBtn.disabled = !disp.canFilter;
+      posBtn.setAttribute('aria-label', disp.ariaLabel);
+      if (disp.canFilter) {
+        posBtn.setAttribute('aria-haspopup', 'dialog');
+        posBtn.title = '切换筛选范围';
+      } else {
+        posBtn.removeAttribute('aria-haspopup');
+        posBtn.removeAttribute('title');
+      }
+      posDot.hidden = !disp.keepDot;
+      posChev.hidden = !disp.canFilter || disp.filterActive;
+      posTextSpan.textContent = disp.text;
       undoBtn.hidden = true;
     }
   };
@@ -338,6 +384,7 @@ export function createStageDock(
     const next: PickStatus = want === null ? null : togglePick(prevPick, want);
     const changed = setPhotoPick(photo, next);
     if (!changed && want === null) return;
+    if (changed) dismissToast(shell, 'cull-done-toast');
     if (changed && next === 'reject' && consumeRejectHint(session)) {
       showToast(shell, REJECT_HINT_TOAST, 3200);
     }
@@ -356,7 +403,19 @@ export function createStageDock(
       if (autoAdvance) noteAutoAdvance(session);
       api.open(targetId);
     } else if (autoAdvance) {
-      showToast(shell, '选片已完成当前列表最后一张', 2200);
+      const keepCnt = openKeepCountInFormat(api.photos(), session);
+      if (keepCnt > 0) {
+        showToast(shell, `选片完成 · 保留 ${keepCnt} 张`, 4200, 'cull-mode-toast cull-done-toast', {
+          label: '去调色',
+          act: 'toast-go-edit',
+          onClick: () => {
+            if (api.session() !== session || shell.dataset.screen !== 'editor') return;
+            enterEditFromCull(shell, api, photo.id, clearCullUndo);
+          },
+        });
+      } else {
+        showToast(shell, '已标完当前列表最后一张', 2200, 'cull-mode-toast');
+      }
     } else if (afterOpen.length === 0) {
       showToast(shell, '当前筛选下没有更多照片', 2200);
     }
@@ -372,6 +431,7 @@ export function createStageDock(
     const target = api.photo(undo.photoId);
     if (target && (target.pick ?? null) === undo.nextPick) {
       setPhotoPick(target, undo.prevPick);
+      dismissToast(shell, 'cull-done-toast');
       onSyncNav();
       if (target.id !== photo.id && openable(target)) {
         api.open(target.id);
@@ -442,6 +502,7 @@ export function createStageDock(
     sync,
     destroy: () => {
       destroyed = true;
+      filterPop.close();
       clearUndoTimer();
       window.removeEventListener('keydown', onKey);
       offCull();

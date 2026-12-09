@@ -286,11 +286,259 @@
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14), 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
+/* ---------- 6) 底轨计数筛选按钮、毛玻璃筛选菜单与带动作轻提示 ---------- */
+.app .stage-dock .ai-pos-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  height: 100%;
+  min-width: 0;
+  padding: 0 3px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+  position: relative;
+  transition: background-color 140ms var(--ease-leica), color 140ms var(--ease-leica);
+}
+.app .stage-dock .ai-pos-btn:disabled {
+  cursor: default;
+}
+.app .stage-dock .ai-pos-btn:not(:disabled)::before {
+  content: "";
+  position: absolute;
+  inset: -4px -2px;
+}
+.app .stage-dock .ai-pos-btn:not(:disabled):hover {
+  background: var(--surface-control);
+  color: var(--text-1);
+}
+.app .stage-dock .ai-pos-btn:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+.app .stage-dock .ai-pos[data-filtered="1"] .ai-pos-btn {
+  color: var(--text-1);
+  font-weight: 500;
+}
+.app .stage-dock .ai-pos-dot {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: var(--leica-red);
+  flex: none;
+}
+.app .stage-dock .ai-pos-dot[hidden],
+.app .stage-dock .ai-pos-chev[hidden] {
+  display: none;
+}
+.app .stage-dock .ai-pos-tx {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app .stage-dock .ai-pos-chev {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.52;
+  flex: none;
+}
+.app .stage-dock .ai-pos-chev .ico {
+  width: 9px;
+  height: 9px;
+  stroke-width: 1.7;
+}
+.app .scrim.dock-filter-scrim {
+  z-index: 41;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.app .dock-filter-pop {
+  position: fixed;
+  z-index: 42;
+  width: 204px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--surface-overlay);
+  border: 0.5px solid var(--line);
+  box-shadow: var(--shadow-dialog);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.app .dock-filter-pop .dfp-fmt {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--surface-control);
+}
+.app .dock-filter-pop .dfp-fmt-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  min-height: 30px;
+  padding: 0 4px;
+  border-radius: 7px;
+  font: 400 11px/1 var(--font-ui);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms var(--ease-leica), color 140ms var(--ease-leica);
+}
+.app .dock-filter-pop .dfp-fmt-btn.on {
+  background: var(--surface-selected);
+  color: var(--text-1);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 0.5px var(--line-strong);
+}
+.app .dock-filter-pop .dfp-fmt-btn:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+.app .dock-filter-pop .dfp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.app .dock-filter-pop .dfp-row {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 13px/1 var(--font-ui);
+  cursor: pointer;
+  text-align: left;
+  touch-action: manipulation;
+  transition: background-color 140ms var(--ease-leica), color 140ms var(--ease-leica);
+}
+.app .dock-filter-pop .dfp-row:not(:disabled):hover {
+  background: var(--surface-control);
+  color: var(--text-1);
+}
+.app .dock-filter-pop .dfp-row.on {
+  background: var(--surface-selected);
+  color: var(--text-1);
+  font-weight: 500;
+}
+:root[data-theme="light"] .app .dock-filter-pop .dfp-row.on {
+  background: rgba(16, 16, 18, 0.08);
+}
+.app .dock-filter-pop .dfp-row:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+.app .dock-filter-pop .dfp-lead {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.app .dock-filter-pop .dfp-lead.kind-keep {
+  background: var(--leica-red);
+}
+.app .dock-filter-pop .dfp-lead.kind-unpicked {
+  border: 1.2px solid var(--text-3);
+}
+.app .dock-filter-pop .dfp-lead.kind-reject {
+  background: var(--text-3);
+  opacity: 0.55;
+}
+.app .dock-filter-pop .dfp-lead.kind-all {
+  background: var(--text-2);
+  opacity: 0.45;
+}
+.app .dock-filter-pop .dfp-name {
+  flex: 1;
+}
+.app .dock-filter-pop .dfp-cnt {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.app .dock-filter-pop .dfp-row.on .dfp-cnt {
+  color: var(--text-2);
+}
+.app .dock-filter-pop .dfp-ck {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-1);
+  flex: none;
+}
+.app .dock-filter-pop .dfp-ck .ico {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.7;
+}
+.app .dock-filter-pop .dfp-fmt-btn:focus-visible,
+.app .dock-filter-pop .dfp-row:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+
+/* 带内联动作按钮的轻提示（例如「已只看 N 张保留 [看全部]」「选片完成 [去调色]」） */
+.app .ftoast.has-action,
+.app .ftoast.cull-mode-toast.has-action {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+}
+.app .ftoast.has-action .ftoast-act {
+  appearance: none;
+  border: 0;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font: 500 12px/1 var(--font-ui);
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+  position: relative;
+  transition: opacity 140ms var(--ease-leica);
+}
+.app .ftoast.has-action .ftoast-act::before {
+  content: "";
+  position: absolute;
+  inset: -8px -4px;
+}
+.app .ftoast.has-action .ftoast-act:hover {
+  opacity: 0.86;
+}
+.app .ftoast.has-action .ftoast-act:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .app .gscroll:not(.sel) .cell:not(.skel) > .cell-qc,
   .app .gscroll:not(.sel) .cell:not(.skel):hover > .pick-bdg,
   .app .cell > .cell-qc .qc-btn,
-  .app .cell > .cell-qc .qc-dot {
+  .app .cell > .cell-qc .qc-dot,
+  .app .stage-dock .ai-pos-btn,
+  .app .dock-filter-pop .dfp-fmt-btn,
+  .app .dock-filter-pop .dfp-row,
+  .app .ftoast.has-action .ftoast-act {
     transition-duration: 0.01ms !important;
     transform: none !important;
   }

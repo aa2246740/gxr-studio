@@ -14,6 +14,7 @@ import { NOTHING_COPIED, ONLY_SOURCE } from '../lib/paste_text';
 import { isComputer } from '../lib/save_mode';
 import { calibDetail, camFilesRowState, showCalibSheet } from './calib_ui';
 import { combinedView, isCullMode, onCullChange, setCullMode } from './cull_state';
+import { enterEditFromCull } from './dock_filter_pop';
 import { clearCullUndo, createStageDock, maybeShowCullModeToast } from './stage_dock';
 import { createViewSeg } from './view_seg';
 import { fullViewButtonState } from './dock_state';
@@ -462,8 +463,7 @@ export function mountEditorNav(
         maybeShowCullModeToast(shell, session);
         return;
       }
-      clearCullUndo();
-      setCullMode(false, session);
+      enterEditFromCull(shell, api, photo.id, clearCullUndo);
     },
   });
 

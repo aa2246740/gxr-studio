@@ -217,6 +217,7 @@ export interface StageDecorHost {
   mode: () => 'raw' | 'jpg' | 'still';
   frameTab?: () => boolean;
   cropTab?: () => boolean;
+  holding?: () => boolean;
   geometry?: () => Promise<{ geometry: Geometry; cropped: boolean }>;
   isAlive?: () => boolean;
   onMeta?: () => void;
@@ -235,6 +236,7 @@ export class StageDecorController {
   private gpuBackdrop: { canvas: HTMLCanvasElement; key: string } | null = null;
   private gpuThumbBusy = false;
   private gpuThumbAgain = false;
+  private deferredWhileHeld = false;
   private dragRaf = 0;
   private cancelBlurPrime: (() => void) | null = null;
   private readonly ro: ResizeObserver;
@@ -302,6 +304,10 @@ export class StageDecorController {
   }
 
   onLookChanged(dragging: boolean): void {
+    if (this.host.holding?.()) {
+      this.deferredWhileHeld = true;
+      return;
+    }
     this.backdropGen += 1;
     this.dropBackdrops();
     if (!this.aliveNow()) return;
@@ -331,8 +337,19 @@ export class StageDecorController {
     if (this.host.photo.border.style !== 'none' || this.host.photo.stamp.enabled) void this.sync();
   }
 
+  onHoldingChanged(on: boolean): void {
+    if (on || !this.deferredWhileHeld || !this.aliveNow()) return;
+    this.deferredWhileHeld = false;
+    if (this.needsGpuBackdrop()) void this.refreshGpuBackdrop();
+    void this.sync();
+  }
+
   async sync(): Promise<void> {
     if (!this.aliveNow()) return;
+    if (this.host.holding?.()) {
+      this.deferredWhileHeld = true;
+      return;
+    }
     const token = ++this.syncToken;
     const version = this.host.photo.version;
     const { pv, stage, photo, engine, gpuCanvas, still, mode, onMeta, onToast } = this.host;
@@ -363,6 +380,10 @@ export class StageDecorController {
       return;
     }
     if (!this.aliveNow() || token !== this.syncToken || photo.version !== version) return;
+    if (this.host.holding?.()) {
+      this.deferredWhileHeld = true;
+      return;
+    }
     if (!deco || !media) {
       this.lastDeco = null;
       clearDecor(pv, media);
@@ -398,6 +419,10 @@ export class StageDecorController {
     const { engine, photo, mode, onBackdrop } = this.host;
     const m = mode();
     if (!this.aliveNow() || !engine || m === 'still') return;
+    if (this.host.holding?.()) {
+      this.deferredWhileHeld = true;
+      return;
+    }
     if (this.gpuThumbBusy) {
       this.gpuThumbAgain = true;
       return;
@@ -410,6 +435,10 @@ export class StageDecorController {
     try {
       const geometry = this.host.geometry ? (await this.host.geometry()).geometry : NEUTRAL_GEOMETRY;
       if (!this.aliveNow() || gen !== this.backdropGen || photo.version !== version) return;
+      if (this.host.holding?.()) {
+        this.deferredWhileHeld = true;
+        return;
+      }
       const out = await engine.thumb({
         source,
         look: {},
@@ -418,6 +447,10 @@ export class StageDecorController {
         maxEdge: 480,
       });
       if (!this.aliveNow() || gen !== this.backdropGen || photo.version !== version || !out) return;
+      if (this.host.holding?.()) {
+        this.deferredWhileHeld = true;
+        return;
+      }
       const cv = document.createElement('canvas');
       cv.width = out.w;
       cv.height = out.h;
@@ -445,7 +478,8 @@ export class StageDecorController {
       this.gpuThumbBusy = false;
       if (this.aliveNow() && this.gpuThumbAgain && this.needsGpuBackdrop()) {
         this.gpuThumbAgain = false;
-        void this.refreshGpuBackdrop();
+        if (this.host.holding?.()) this.deferredWhileHeld = true;
+        else void this.refreshGpuBackdrop();
       }
     }
   }
