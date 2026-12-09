@@ -13,8 +13,9 @@ import { adoptedSelectionOf, DEFAULT_CARD, namesOnly, recipeUnitOf, shelf, shelv
 import { NOTHING_COPIED, ONLY_SOURCE } from '../lib/paste_text';
 import { isComputer } from '../lib/save_mode';
 import { calibDetail, camFilesRowState, showCalibSheet } from './calib_ui';
-import { combinedView, onCullChange } from './cull_state';
-import { createCullBanner, createEditorFilterBar, mountEditorCullControls } from './cull_ui';
+import { combinedView, isCullMode, onCullChange, setCullMode } from './cull_state';
+import { clearCullUndo, createStageDock, maybeShowCullModeToast } from './stage_dock';
+import { createViewSeg } from './view_seg';
 import { fullViewButtonState } from './dock_state';
 import { button, el, icon, ICON } from './dom';
 import { arrowsOwned, sheetOpen } from './keys';
@@ -441,28 +442,58 @@ export function mountEditorNav(
   more.setAttribute('aria-label', '这张照片');
   more.addEventListener('click', () => openEditorMoreSheet(shell, api, photo));
 
-  right.append(histGroup, hdrWrap, more);
-  nav.append(back, title, right);
-  const cullCtrl = mountEditorCullControls(shell, right, hdrWrap, api, photo, () => refresh());
-  const cullBanner = createCullBanner(api);
-  const phoneFilter = createEditorFilterBar(api, () => photo.id, {
-    compact: false,
-    onChanged: (switchToId) => {
-      if (switchToId && switchToId !== photo.id) api.open(switchToId);
-      else refresh();
+  const left = el('div', 'nav-l');
+  left.append(back, title);
+
+  const viewSeg = createViewSeg({
+    active: isCullMode(api.session()) ? 'cull' : 'edit',
+    onSelect: (view) => {
+      const session = api.session();
+      if (view === 'gallery') {
+        api.back();
+        return;
+      }
+      if (view === 'cull') {
+        const scr = nav.parentElement;
+        if (scr?.querySelector(':scope > .band[data-tool="crop"]')) {
+          scr.querySelector<HTMLButtonElement>(':scope > .toolbar .tbtn[data-tool="adjust"]')?.click();
+        }
+        setCullMode(true, session);
+        maybeShowCullModeToast(shell, session);
+        return;
+      }
+      clearCullUndo();
+      setCullMode(false, session);
     },
   });
+
+  right.append(histGroup, hdrWrap, more);
+  nav.append(left, viewSeg.el, right);
+
+  const stageDock = createStageDock(shell, api, photo, index, total, () => refresh());
+  const syncCullScreen = () => {
+    const on = isCullMode(api.session());
+    viewSeg.setActive(on ? 'cull' : 'edit');
+    const screen = nav.parentElement;
+    if (screen) screen.dataset.cullMode = on ? '1' : '0';
+    // 手机横屏调色态右侧顶栏仅 197px：将三视图分段胶囊无损挂入舞台底轨左侧，切回选片或其他版式时回到顶栏居中。
+    if (!on && shell.dataset.layout === 'phone-landscape') {
+      stageDock.setViewSeg(viewSeg.el);
+    } else if (viewSeg.el.parentElement !== nav) {
+      nav.insertBefore(viewSeg.el, right);
+    }
+  };
+  if (isCullMode(api.session())) maybeShowCullModeToast(shell, api.session());
+
   const setIpadLayout = (ipad: boolean) => {
     const screen = nav.parentElement;
     const stage = screen?.querySelector<HTMLElement>(':scope > .stage') ?? null;
-    if (stage && cullBanner.el.parentElement !== stage) stage.append(cullBanner.el);
+    if (stage) stageDock.attach(stage);
+    syncCullScreen();
     if (ipad) {
       if (fullViewBtn.parentElement !== right) right.insertBefore(fullViewBtn, hdrWrap);
-      phoneFilter.el.remove();
     } else {
       fullViewBtn.remove();
-      if (screen && phoneFilter.el.parentElement !== screen) nav.after(phoneFilter.el);
-      phoneFilter.sync();
     }
   };
 
@@ -470,9 +501,8 @@ export function mountEditorNav(
     syncHead();
     syncPos();
     syncHdr();
-    cullCtrl.sync();
-    cullBanner.sync();
-    phoneFilter.sync();
+    syncCullScreen();
+    stageDock.sync();
     hooks?.onRefresh?.();
   };
   const setHolding = (on: boolean) => {
@@ -495,6 +525,7 @@ export function mountEditorNav(
   });
   const offCull = onCullChange(() => {
     syncPos();
+    syncCullScreen();
     hooks?.onRefresh?.();
   });
 
@@ -513,9 +544,7 @@ export function mountEditorNav(
       offBook();
       offCam();
       offCull();
-      cullCtrl.destroy();
-      cullBanner.destroy();
-      phoneFilter.destroy();
+      stageDock.destroy();
     },
   };
 }

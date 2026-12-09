@@ -67,15 +67,35 @@ def test_mobile_cull_filter_frame_and_touch_browser(tmp_path: Path) -> None:
     check(desk["hasStartCull"] is True and desk["hasExportKeepBefore"] is False, f"grid initial cull acts: {desk}")
     check(desk["themeFlow"] == ["dark", "light", "light", "dark"], f"theme toggle flow: {desk['themeFlow']}")
     check(desk["pickFilterLabels"] == ["全部 3", "未选 1", "保留 1", "排除 1"], f"pick filter labels: {desk['pickFilterLabels']}")
-    check(desk["bannerOn"] is True and desk["advancedDistinct"] is True, f"cull auto-advance: {desk}")
+    check(desk["navCullCount"] == 0 and desk["bannerCount"] == 0, f"nav-cull/banner removed: {desk}")
+    check(desk["cullModeEntered"] == "1" and desk["dockZeroOverlap"] is True, f"stage-dock & cull mode: {desk}")
+    check(desk["undoVisibleAfterPick"] is True and desk["undoRestoredPick"] == "false", f"inline undo after auto-advance: {desk}")
+    check(desk["zoomedByBtn"] is True and desk["resetByKey"] is True, f"1:1 zoom & Z key: {desk}")
+    acts = desk["stageMenuActs"]
+    check(
+        "stage-menu-pick-keep" in acts
+        and "stage-menu-pick-reject" in acts
+        and "stage-menu-pick-clear" in acts
+        and acts.index("stage-menu-pick-keep") < acts.index("stage-menu-compare"),
+        f"stage context menu cull rows: {acts}",
+    )
+    check(desk["dialVisible"] is True and desk["contrastLabel"] == "对比" and desk["resetLabel"] == "还原", f"dial/copy: {desk}")
+    check(desk["advancedDistinct"] is True, f"cull auto-advance: {desk}")
     check(desk["rejectToastHasCardNote"] is True, f"grid first reject toast card note missing: {desk}")
     check(desk["editorRejectToastRepeated"] is False, f"reject toast should not repeat in same session: {desk}")
     check(desk["filmFilterVisible"] is True and desk["keepFilmCells"] == 1 and desk["keepPosText"] == "1 / 1", f"filmstrip keep filter: {desk}")
     check(desk["rejectAttr"] == "reject", f"filmstrip reject attr: {desk}")
     check(desk["revsAfterCull"] == [0, 0, 0], f"pick must not bump rev: {desk['revsAfterCull']}")
     check(
-        [t["tool"] for t in desk["deskTools"]] == ["adjust", "crop", "frame", "recipe", "more"],
-        f"desktop 5-tool order: {desk['deskTools']}",
+        desk["deskTools"]
+        == [
+            {"tool": "adjust", "label": "调整"},
+            {"tool": "recipe", "label": "配方"},
+            {"tool": "crop", "label": "裁剪"},
+            {"tool": "frame", "label": "边框"},
+            {"tool": "more", "label": "更多"},
+        ],
+        f"desktop 5-tool order/labels: {desk['deskTools']}",
     )
     check(desk["deskToolbarOverflow"] is False and desk["moreEdited"] is False, f"desktop toolbar overflow/dot: {desk}")
     check(desk["exportKeepText"] == "导出 1" and desk["gridKeepBadge"] == 1 and desk["gridRejectBadge"] == 1, f"grid badges/export: {desk}")
@@ -88,7 +108,14 @@ def test_mobile_cull_filter_frame_and_touch_browser(tmp_path: Path) -> None:
     check(geo["saveRight"] is not None and geo["saveRight"] <= 390.5, f"phone save-btn inside 390px: {geo}")
     check([b["tool"] for b in geo["btns"]] == ["recipe", "adjust", "crop", "frame", "more"], f"phone 5-tool order: {geo['btns']}")
     check(all(b["w"] >= 44 and b["h"] >= 44 and b["labH"] <= 18 for b in geo["btns"]), f"phone 5-tool hit target/single-line: {geo['btns']}")
-    check(phone["phoneFilterShown"] is True and phone["phoneFrameOpened"] is True, f"phone filter & frame: {phone}")
+    check(
+        phone["phoneDockHitOk"] is True
+        and phone["phoneFilterCount"] == 0
+        and phone["stageJumpPx"] == 0
+        and phone["phoneKeepOn"] == "true"
+        and phone["phoneFrameOpened"] is True,
+        f"phone dock, zero stage jump & frame: {phone}",
+    )
     lgeo = phone["phoneLandGeo"]
     check(lgeo["tbOverflow"] is False and lgeo["wrapScrollable"] is True, f"phone landscape toolbar scroll: {lgeo}")
     check(all(b["w"] >= 44 and b["h"] >= 44 and b["labH"] <= 18 for b in lgeo["btns"]), f"phone landscape 5-tool hit target: {lgeo['btns']}")

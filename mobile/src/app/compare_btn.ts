@@ -70,6 +70,7 @@ export class CompareButton {
   position(stage: HTMLElement | null, histFloat: HTMLElement | null): void {
     this.btn.style.removeProperty('right');
     this.btn.style.removeProperty('bottom');
+    if (this.btn.closest('.stage-dock')) return;
     if (this.btn.hidden || !stage || !histFloat || histFloat.hidden || !histFloat.classList.contains('hist-float')) {
       return;
     }

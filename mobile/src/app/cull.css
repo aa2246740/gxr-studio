@@ -157,91 +157,7 @@
   color: var(--text-2);
 }
 
-/* 4) 编辑器顶栏「保留 / 淘汰」双键（390px 手机竖屏仅显图标，零溢出） */
-.nav-cull {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex: none;
-}
-.nav-cull-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  height: 28px;
-  min-width: 28px;
-  padding: 0 6px;
-  border-radius: 7px;
-  font: 500 12px/1 var(--font-ui);
-  color: var(--text-2);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line);
-  white-space: nowrap;
-}
-.nav-cull-btn .ico {
-  width: 13px;
-  height: 13px;
-  stroke-width: 2.3;
-}
-.nav-cull-btn.keep.on {
-  background: rgba(29, 158, 92, 0.24);
-  color: #7ee3ab;
-  box-shadow: inset 0 0 0 1px rgba(29, 158, 92, 0.72);
-}
-.nav-cull-btn.reject.on {
-  background: rgba(214, 78, 78, 0.24);
-  color: #ff9c9c;
-  box-shadow: inset 0 0 0 1px rgba(214, 78, 78, 0.72);
-}
-.app:not([data-layout^="ipad"]) .nav-cull-lab {
-  display: none;
-}
-.app:not([data-layout^="ipad"]) .nav-cull-btn {
-  padding: 0;
-  width: 26px;
-  min-width: 26px;
-  height: 26px;
-}
-
-/* 5) 挑片模式顶部极轻状态条 */
-.cull-banner {
-  position: absolute;
-  top: 8px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 5;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: calc(100% - 24px);
-  padding: 4px 10px 4px 12px;
-  border-radius: 999px;
-  background: rgba(20, 20, 24, 0.86);
-  box-shadow: inset 0 0 0 1px var(--line);
-  color: var(--text-1);
-  font: 500 11px/16px var(--font-ui);
-  backdrop-filter: blur(8px);
-}
-.cull-banner[hidden] {
-  display: none;
-}
-.cull-banner-tx {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cull-banner-exit {
-  flex: none;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font: 500 11px/14px var(--font-ui);
-  color: var(--accent-text);
-  background: rgba(255, 255, 255, 0.08);
-  white-space: nowrap;
-}
-
-/* 6) 胶片条左侧 & 手机端紧凑筛选胶囊 */
+/* 4) 胶片条左侧紧凑筛选胶囊 */
 .ipad-filmstrip-wrap {
   flex: 1;
   min-height: 0;
@@ -277,15 +193,6 @@
   max-width: 240px;
 }
 .film-filter.compact .ff-sep {
-  display: none;
-}
-.film-filter.phone-strip {
-  padding: 4px 10px;
-  background: var(--surface-titlebar);
-  border-bottom: 1px solid var(--line-subtle);
-  overflow-x: auto;
-}
-.film-filter.phone-strip::-webkit-scrollbar {
   display: none;
 }
 .ff-grp {

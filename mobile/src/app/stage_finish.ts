@@ -61,7 +61,8 @@ export interface StageFit {
 
 /** 按舞台可用矩形计算整张成片（照片 + 边框）的展示缩放与像素盒子。 */
 export function fitDecoInStage(stage: HTMLElement, deco: Deco): StageFit | null {
-  const rect = stage.getBoundingClientRect();
+  const clip = stage.querySelector<HTMLElement>(':scope > .stage-viewport') ?? stage;
+  const rect = clip.getBoundingClientRect();
   const maxW = Math.max(0, rect.width);
   const maxH = Math.max(0, rect.height);
   if (maxW <= 0 || maxH <= 0 || deco.width <= 0 || deco.height <= 0) return null;

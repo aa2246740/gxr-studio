@@ -21,14 +21,14 @@ const RECT_SLOP = 1.0;
 const HIT_MIN = 43.5;
 
 // 主屏幕打开时的安全区：iPad 顶 24（状态栏）底 20（横条）；手机横过来左右各让出刘海 / 灵动岛，底 21。
-// 照片目标照样稿 alt-a-desktop.html 实测：13" 958×636、11" 757×503、竖屏 1008×670、844×390 553×367；
-// 956×440 样稿没画，按「照片铺满整个高度」算（高 = 440 − 21 − 2，宽按照片比例）。
+// PR 2（徕卡底轨 .stage-dock）在照片正下方预留独立操作轨（精细指针 44px、触屏 48px、横屏 46px + safe-bottom），
+// 保持零遮挡与切工具/拖滑块/导出 0px 挪位；以下目标按含 .stage-dock 实测更新。
 const TARGETS = [
-  { label: '1366x1024', width: 1366, height: 1024, layout: 'ipad-landscape', ipad: true, wantW: 958, wantH: 636, safe: { top: 24, bottom: 20, left: 0, right: 0 }, panelW: 392 },
-  { label: '1024x1366', width: 1024, height: 1366, layout: 'ipad-portrait', ipad: true, wantW: 1008, wantH: 670, safe: { top: 24, bottom: 20, left: 0, right: 0 } },
-  { label: '1180x820', width: 1180, height: 820, layout: 'ipad-landscape', ipad: true, wantW: 757, wantH: 503, safe: { top: 24, bottom: 20, left: 0, right: 0 }, panelW: 360 },
-  { label: '844x390', width: 844, height: 390, layout: 'phone-landscape', ipad: false, wantW: 553, wantH: 367, safe: { top: 0, bottom: 21, left: 47, right: 47 } },
-  { label: '956x440', width: 956, height: 440, layout: 'phone-landscape', ipad: false, wantW: 'fullHeight', wantH: 417, safe: { top: 0, bottom: 21, left: 62, right: 62 } },
+  { label: '1366x1024', width: 1366, height: 1024, layout: 'ipad-landscape', ipad: true, wantW: 941, wantH: 625, safe: { top: 24, bottom: 20, left: 0, right: 0 }, panelW: 392 },
+  { label: '1024x1366', width: 1024, height: 1366, layout: 'ipad-portrait', ipad: true, wantW: 1007, wantH: 669, safe: { top: 24, bottom: 20, left: 0, right: 0 } },
+  { label: '1180x820', width: 1180, height: 820, layout: 'ipad-landscape', ipad: true, wantW: 691, wantH: 459, safe: { top: 24, bottom: 20, left: 0, right: 0 }, panelW: 360 },
+  { label: '844x390', width: 844, height: 390, layout: 'phone-landscape', ipad: false, wantW: 486, wantH: 323, safe: { top: 0, bottom: 21, left: 47, right: 47 } },
+  { label: '956x440', width: 956, height: 440, layout: 'phone-landscape', ipad: false, wantW: 'fullHeight', wantH: 373, safe: { top: 0, bottom: 21, left: 62, right: 62 } },
 ];
 
 // 手机竖屏：照片矩形必须和 main（6e95983）逐项相同。数值用本驱动的 phoneOnly 模式在 main 上量得。
@@ -700,8 +700,8 @@ try {
     // 旧测试按无障碍名字找按钮（getByRole），iPad 的隐藏控件不能多出一份同名按钮
     await page.locator('.toolbar [data-tool="adjust"]').click();
     await frame(page, 2);
-    const resets = await page.getByRole('button', { name: '全部重置', exact: true }).count();
-    check(resets === 1, `${vp.label}: ${resets} accessible 「全部重置」 buttons in phone 调整, want 1`);
+    const resets = await page.getByRole('button', { name: '还原', exact: true }).count();
+    check(resets === 1, `${vp.label}: ${resets} accessible 「还原」 buttons in phone 调整, want 1`);
     await page.locator('.toolbar [data-tool="recipe"]').click();
     await frame(page, 2);
     const want = MAIN_PHONE_RECTS?.[vp.label];

@@ -5,7 +5,6 @@ import { saveAria, saveWord } from '../lib/save_mode';
 import { button, el, icon } from './dom';
 import { ExportPresetMenu } from './export_preset_ui';
 import type { Photo } from './model';
-import { KNOB_TAB, LUT_TAB } from './recipe_names';
 
 export type BarTool = 'recipe' | 'adjust' | 'crop' | 'frame' | 'more';
 export type BandTool = 'recipe' | 'adjust' | 'crop' | 'more' | 'frame' | 'stamp';
@@ -31,8 +30,8 @@ const TOOL_ICONS: Record<BarTool, string> = {
   more: 'M6 12h.01M12 12h.01M18 12h.01',
 };
 
-/** 电脑和 iPad 的顺序：调整 · 裁剪 · 边框 · 配方参数 · 更多。手机照旧是 TOOL_SPECS 的顺序。 */
-const WIDE_ORDER: readonly BarTool[] = ['adjust', 'crop', 'frame', 'recipe', 'more'];
+/** 电脑和 iPad 的顺序：调整 · 配方 · 裁剪 · 边框 · 更多。手机保持 TOOL_SPECS 的顺序。 */
+const WIDE_ORDER: readonly BarTool[] = ['adjust', 'recipe', 'crop', 'frame', 'more'];
 
 const TOOL_SPECS: ReadonlyArray<{ id: BarTool; label: string; isTab: boolean }> = [
   { id: 'recipe', label: '配方', isTab: true },
@@ -157,7 +156,7 @@ export class EditorBar {
       if (btn && this.toolsWrap.children[i] !== btn) this.toolsWrap.insertBefore(btn, this.toolsWrap.children[i] ?? null);
     });
     const lab = this.buttons.get('recipe')?.querySelector('.tlab');
-    const want = wide ? (lut ? LUT_TAB : KNOB_TAB) : '配方';
+    const want = wide && lut ? 'LUT' : '配方';
     if (lab && lab.textContent !== want) lab.textContent = want;
     if (wide) {
       if (this.presetToggle.parentElement !== this.saveSplit) this.saveSplit.append(this.presetToggle);

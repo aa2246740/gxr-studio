@@ -109,18 +109,46 @@ try {
   await page.locator('[data-grid-menu] [data-act="grid-menu-pick-reject"]').click();
   await page.evaluate(() => document.querySelectorAll('.ftoast').forEach((n) => n.remove()));
 
-  // 点「开始挑片」进大图：P 保留第 1 张自动跳第 2 张，X 淘汰第 2 张自动跳第 3 张且不重复弹出不删卡提示
+  // 点顶栏分段胶囊「选片」进大图：无顶栏 .nav-cull / 无 .cull-banner，.stage-dock 位于 .pv 下方零遮挡；
+  // P 保留第 1 张自动跳第 2 张并显示原地「撤销」按钮，点撤销恢复第 1 张未选并切回；再 P 留第 1 张、X 排第 2 张跳第 3 张且不重复弹不删卡提示
   await page.locator('[data-act="start-cull"]').click();
   await page.waitForSelector('.app[data-screen="editor"]', { timeout: 30_000 });
-  const bannerOn = await page.locator('[data-cull-banner="1"]').isVisible();
+  const navCullCount = await page.locator('.editor > .nav .nav-cull').count();
+  const bannerCount = await page.locator('[data-cull-banner="1"]').count();
+  const cullModeEntered = await page.locator('.editor').getAttribute('data-cull-mode');
+  const dockZeroOverlap = await page.evaluate(() => {
+    const pv = document.querySelector('.editor .stage .pv')?.getBoundingClientRect();
+    const dock = document.querySelector('.editor .stage .stage-dock')?.getBoundingClientRect();
+    return Boolean(pv && dock && dock.height >= 40 && pv.bottom <= dock.top + 0.5);
+  });
   const stem0 = await page.locator('.editor').getAttribute('data-photo');
+  await page.keyboard.press('p');
+  await page.waitForFunction((prev) => document.querySelector('.editor')?.getAttribute('data-photo') !== prev, stem0, { timeout: 15_000 });
+  const undoVisibleAfterPick = await page.locator('.stage-dock [data-act="cull-undo"]').isVisible();
+  await page.locator('.stage-dock [data-act="cull-undo"]').click();
+  await page.waitForFunction((want) => document.querySelector('.editor')?.getAttribute('data-photo') === want, stem0, { timeout: 15_000 });
+  const undoRestoredPick = await page.locator('.stage-dock [data-act="pick-keep"]').getAttribute('aria-pressed');
   await page.keyboard.press('p');
   await page.waitForFunction((prev) => document.querySelector('.editor')?.getAttribute('data-photo') !== prev, stem0, { timeout: 15_000 });
   const stem1 = await page.locator('.editor').getAttribute('data-photo');
   await page.keyboard.press('x');
   await page.waitForFunction((prev) => document.querySelector('.editor')?.getAttribute('data-photo') !== prev, stem1, { timeout: 15_000 });
   const stem2 = await page.locator('.editor').getAttribute('data-photo');
-  const toastText = await page.locator('.ftoast').first().textContent({ timeout: 400 }).catch(() => '');
+  const toastText = await page.evaluate(() => [...document.querySelectorAll('.ftoast')].map((n) => n.textContent ?? '').join(' '));
+
+  // 底轨 1:1 查焦与 Z 键快捷键联动
+  await page.locator('.stage-dock [data-act="zoom-1x"]').click();
+  const zoomedByBtn = await page.evaluate(() => Number(document.querySelector('.editor .stage')?.dataset.zoom ?? '1') > 1.05);
+  await page.keyboard.press('z');
+  const resetByKey = await page.evaluate(() => Number(document.querySelector('.editor .stage')?.dataset.zoom ?? '1') <= 1.01);
+
+  // 舞台右键菜单在「看原图」之前提供 保留 / 排除 / 未选
+  await page.locator('.editor .stage .pv').click({ button: 'right' });
+  await page.waitForSelector('[data-stage-menu]', { timeout: 10_000 });
+  const stageMenuActs = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-stage-menu] [data-act]')].map((n) => n.dataset.act ?? ''),
+  );
+  await page.keyboard.press('Escape');
 
   // 胶片条左侧筛选胶囊联动
   const filmFilterVisible = await page.locator('[data-editor-filter="filmstrip"]').isVisible();
@@ -139,7 +167,12 @@ try {
   // 挑片不污染 rev
   const revsAfterCull = await page.evaluate(() => (window.__gxrEdits?.() ?? []).map((e) => e.rev ?? 0));
 
-  // 桌面工具栏一级「边框」入口：点击直开边框，选 leica 后 frame 亮 .edited、more 不亮
+  // 切到顶栏「调色」：右侧检查器与 5 键工具栏（调整/配方/裁剪/边框/更多）展开，含渐隐刻度拨轮与「对比 / 还原」文案
+  await page.locator('.editor > .nav [data-mode-seg] [data-view="edit"]').click();
+  await page.waitForFunction(() => document.querySelector('.editor')?.getAttribute('data-cull-mode') === '0', null, { timeout: 10_000 });
+  const dialVisible = await page.locator('.panel.adjust [data-dial-box="1"]').isVisible();
+  const contrastLabel = (await page.locator('.panel.adjust .arow[data-key="contrast"] .lab').textContent())?.trim() ?? '';
+  const resetLabel = (await page.locator('.panel.adjust [data-act="adjust-reset-all"]').textContent())?.trim() ?? '';
   const deskTools = await page.evaluate(() =>
     [...document.querySelectorAll('.editor .toolbar .tbtn')].map((b) => ({
       tool: b.dataset.tool,
@@ -182,10 +215,21 @@ try {
     hasExportKeepBefore,
     themeFlow: [initialTheme, toggledTheme, gridThemeAfterToggle, gridThemeRestored],
     pickFilterLabels,
-    bannerOn,
+    navCullCount,
+    bannerCount,
+    cullModeEntered,
+    dockZeroOverlap,
+    undoVisibleAfterPick,
+    undoRestoredPick,
+    zoomedByBtn,
+    resetByKey,
+    stageMenuActs,
+    dialVisible,
+    contrastLabel,
+    resetLabel,
     advancedDistinct: stem0 !== stem1 && stem1 !== stem2 && stem0 !== stem2,
     rejectToastHasCardNote: Boolean(gridRejectToast.includes('存储卡')),
-    editorRejectToastRepeated: Boolean(toastText && toastText.includes('存储卡')),
+    editorRejectToastRepeated: Boolean(toastText && toastText.includes('不会删除存储卡文件')),
     filmFilterVisible,
     keepFilmCells,
     keepPosText,
@@ -230,10 +274,20 @@ try {
       btns,
     };
   });
-  // 点顶栏保留键 -> 手机紧凑筛选条自动出现
-  await pPage.locator('.editor .nav [data-act="pick-keep"]').click();
-  await pPage.waitForSelector('[data-editor-filter="phone"]:not([hidden])', { timeout: 10_000 });
-  const phoneFilterShown = await pPage.locator('[data-editor-filter="phone"]').isVisible();
+  // 点照片正下方底岛保留键 -> 无 .phone-strip 布局行，舞台高度 0px 跳动
+  const stageHBeforePick = await pPage.evaluate(() => Math.round(document.querySelector('.editor .stage')?.getBoundingClientRect().height ?? 0));
+  const phoneDockHitOk = await pPage.evaluate(() => {
+    const btns = [...document.querySelectorAll('.stage-dock [data-act="pick-reject"], .stage-dock [data-act="pick-keep"], .stage-dock [data-act="zoom-1x"]')];
+    const dock = document.querySelector('.stage-dock');
+    const pv = document.querySelector('.editor .stage .pv')?.getBoundingClientRect();
+    const dr = dock?.getBoundingClientRect();
+    return Boolean(dock && pv && dr && pv.bottom <= dr.top + 0.5 && dock.scrollWidth <= dock.clientWidth + 1 && btns.every((b) => b.getBoundingClientRect().height >= 43.5));
+  });
+  await pPage.locator('.stage-dock [data-act="pick-keep"]').click();
+  await pPage.waitForTimeout(100);
+  const phoneFilterCount = await pPage.locator('[data-editor-filter="phone"]').count();
+  const stageHAfterPick = await pPage.evaluate(() => Math.round(document.querySelector('.editor .stage')?.getBoundingClientRect().height ?? 0));
+  const phoneKeepOn = await pPage.locator('.stage-dock [data-act="pick-keep"]').getAttribute('aria-pressed');
   // 点一级边框键直开边框带
   await pPage.locator('.editor .toolbar .tbtn[data-tool="frame"]').click();
   await pPage.waitForSelector('.panel.frame .rc[data-style="leica"]', { state: 'visible', timeout: 15_000 });
@@ -258,7 +312,7 @@ try {
   await pPage.locator('.editor .toolbar .tbtn[data-tool="more"]').click();
   await pPage.waitForSelector('.more-sheet', { state: 'visible', timeout: 10_000 });
   const phoneLandMoreOpened = await pPage.locator('.more-sheet').isVisible();
-  out.facts.phone = { phoneGeo, phoneFilterShown, phoneFrameOpened, phoneLandGeo, phoneLandMoreOpened };
+  out.facts.phone = { phoneGeo, phoneDockHitOk, phoneFilterCount, stageJumpPx: Math.abs(stageHAfterPick - stageHBeforePick), phoneKeepOn, phoneFrameOpened, phoneLandGeo, phoneLandMoreOpened };
   await phoneCtx.close();
 
   out.ok = true;

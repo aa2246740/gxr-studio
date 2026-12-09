@@ -6,8 +6,20 @@
 import type { Adjust } from '../../../frontend/src/index';
 import { curveJson } from '../lib/export_request';
 import { isComputer } from '../lib/save_mode';
+import { AdjustDialCard, isDialKey } from './dial_wheel';
 import { button, el, icon } from './dom';
 import { markControlDragEnd } from './drag_guard';
+
+interface DialWheelHistorySink {
+  record(photo: Photo, key: string): boolean;
+  reset(): void;
+}
+let dialWheelHistory: DialWheelHistorySink | null = null;
+
+/** 由 editor_history_wire 反向注册滚轮合并提交回调，避免 adjust_view 静态拉入字体等编辑器重依赖。 */
+export function registerDialWheelHistory(sink: DialWheelHistorySink | null): void {
+  dialWheelHistory = sink;
+}
 import { zeroKnobs, type Knobs, type Photo } from './model';
 import { showToast } from './toast';
 
@@ -27,7 +39,7 @@ export interface SliderSpec {
 
 export const SLIDERS: SliderSpec[] = [
   { key: 'exposure_ev', label: '曝光', min: -5, max: 5, step: 0.1 },
-  { key: 'contrast', label: '对比度', min: -100, max: 100, step: 1 },
+  { key: 'contrast', label: '对比', min: -100, max: 100, step: 1 },
   { key: 'highlight', label: '高光', min: -100, max: 100, step: 1 },
   { key: 'shadow', label: '阴影', min: -100, max: 100, step: 1 },
   { key: 'black_point', label: '黑点', min: -100, max: 100, step: 1 },
@@ -145,6 +157,7 @@ export class AdjustView {
   private histBtn: HTMLButtonElement | null = null;
   private disabledNoteEl: HTMLElement | null = null;
   private curvesBtn: HTMLButtonElement | null = null;
+  private dial: AdjustDialCard | null = null;
   private readonly chipByKey = new Map<keyof Knobs, HTMLButtonElement>();
   private readonly expandedRows = new Map<keyof Knobs, ExpandedRow>();
   private committed = 0;
@@ -250,6 +263,8 @@ export class AdjustView {
     this.ipadValEl = null;
     this.histBtn = null;
     this.curvesBtn = null;
+    this.dial?.destroy();
+    this.dial = null;
     this.disabledNoteEl = null;
     this.chipByKey.clear();
     this.expandedRows.clear();
@@ -265,6 +280,7 @@ export class AdjustView {
     const disabled = this.disabled;
     this.panel.dataset.disabled = disabled ? '1' : '0';
     if (this.input) setDisabledAttr(this.input, disabled);
+    this.dial?.setDisabled(disabled);
     for (const row of this.expandedRows.values()) setDisabledAttr(row.input, disabled);
     for (const btn of [this.histBtn, this.curvesBtn]) {
       if (btn) setDisabledAttr(btn, disabled);
@@ -348,7 +364,7 @@ export class AdjustView {
       chips.append(chip);
     }
 
-    const reset = button('chip reset-chip', '全部重置');
+    const reset = button('chip reset-chip', '还原');
     reset.dataset.act = 'adjust-reset';
     reset.addEventListener('click', () => this.resetAll());
     chips.append(reset);
@@ -384,7 +400,7 @@ export class AdjustView {
     big.append(l1, slider, this.createDisabledNote());
 
     const hintRow = el('div', 'adj-hint');
-    const hintReset = button('fbtn', '全部重置');
+    const hintReset = button('fbtn', '还原');
     hintReset.dataset.act = 'adjust-reset-all';
     hintReset.addEventListener('click', () => this.resetAll());
     hintRow.append(hintReset);
@@ -449,6 +465,62 @@ export class AdjustView {
     this.panel.dataset.mode = 'expanded';
 
     const note = this.createDisabledNote();
+    const dial = new AdjustDialCard({
+      getValue: (key) => this.host.photo()?.knobs[key] ?? 0,
+      format: (key, value) => formatKnob(key, value),
+      onDragStart: (key) => {
+        this.key = key;
+        this.host.enterDrag();
+        const photo = this.host.photo();
+        const spec = SPEC_BY_KEY.get(key);
+        if (photo && spec) this.host.onScrub?.(`${spec.label} ${formatKnob(key, photo.knobs[key])}`);
+      },
+      onInput: (key, value) => {
+        const photo = this.host.photo();
+        const row = this.expandedRows.get(key);
+        if (!photo || !row) return;
+        this.key = key;
+        photo.knobs[key] = value;
+        row.input.value = String(value);
+        this.paintExpandedRow(row, value);
+        this.host.onScrub?.(`${row.spec.label} ${formatKnob(key, value)}`);
+        this.host.push();
+        this.host.onEditedChanged?.();
+      },
+      onCommit: (key, coalesce) => {
+        const photo = this.host.photo();
+        const row = this.expandedRows.get(key);
+        if (!photo || !row) return;
+        const value = photo.knobs[key];
+        if (value === row.committed) return;
+        row.committed = value;
+        photo.rev += 1;
+        this.host.onEditedChanged?.();
+        if (!coalesce || !dialWheelHistory?.record(photo, key)) this.host.onCommit?.();
+        this.maybeShowResetHint();
+      },
+      onDragEnd: () => {
+        markControlDragEnd();
+        this.host.onScrub?.(null);
+        if (this.host.dragging()) this.host.leaveDrag();
+      },
+      onReset: (key) => {
+        const photo = this.host.photo();
+        const row = this.expandedRows.get(key);
+        if (!photo || !row || photo.knobs[key] === 0) return;
+        this.key = key;
+        photo.knobs[key] = 0;
+        row.committed = 0;
+        photo.rev += 1;
+        row.input.value = '0';
+        this.paintExpandedRow(row, 0);
+        this.host.push();
+        this.host.onEditedChanged?.();
+        this.host.onCommit?.();
+      },
+      onSelect: () => dialWheelHistory?.reset(),
+    });
+    this.dial = dial;
     const groupsWrap = el('div', 'adj-exp');
 
     for (const group of SLIDER_GROUPS) {
@@ -472,12 +544,12 @@ export class AdjustView {
     curves.addEventListener('click', () => this.host.openCurves?.());
     this.curvesBtn = curves;
 
-    const reset = button('fbtn reset-btn', '全部重置');
+    const reset = button('fbtn reset-btn', '还原');
     reset.dataset.act = 'adjust-reset-all';
     reset.addEventListener('click', () => this.resetAll());
 
     acts.append(curves, reset);
-    this.panel.replaceChildren(note, groupsWrap, acts);
+    this.panel.replaceChildren(note, dial.el(), groupsWrap, acts);
   }
 
   private buildExpandedRow(spec: SliderSpec): HTMLElement {
@@ -509,6 +581,10 @@ export class AdjustView {
       this.key = spec.key;
       photo.knobs[spec.key] = value;
       this.paintExpandedRow(row, value);
+      if (isDialKey(spec.key)) {
+        this.dial?.select(spec.key);
+        this.dial?.sync();
+      }
       this.host.onScrub?.(scrubText(value));
       this.host.push();
       this.host.onEditedChanged?.();
@@ -543,6 +619,10 @@ export class AdjustView {
       photo.rev += 1;
       input.value = '0';
       this.paintExpandedRow(row, 0);
+      if (isDialKey(spec.key)) {
+        this.dial?.select(spec.key);
+        this.dial?.sync();
+      }
       this.host.push();
       this.host.onEditedChanged?.();
       this.host.onCommit?.();
@@ -572,6 +652,7 @@ export class AdjustView {
       row.committed = value;
       this.paintExpandedRow(row, value);
     }
+    this.dial?.sync();
   }
 
   private paintChipDots(): void {

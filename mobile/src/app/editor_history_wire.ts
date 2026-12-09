@@ -1,7 +1,7 @@
 // 编辑器撤销 / 重做编排：维护会话级单实例历史栈、同步 pasteState.onEdit、响应 ⌘Z / ⇧⌘Z 并在恢复后重同步 GPU 与全部子视图。
 
-import { EditorHistory, MAX_HISTORY_STEPS, type HistoryPhoto } from '../lib/editor_history';
-import type { AdjustView } from './adjust_view';
+import { EditorHistory, MAX_HISTORY_STEPS, type EvictedSnapshot, type HistoryPhoto } from '../lib/editor_history';
+import { registerDialWheelHistory, type AdjustView } from './adjust_view';
 import type { CropStage } from './crop_stage';
 import type { CurvesView } from './curves_view';
 import type { EditorMedia, MediaMode } from './editor_media';
@@ -23,6 +23,35 @@ export const editorHistory = new EditorHistory(MAX_HISTORY_STEPS, (photo) => {
 let boundApi: AppApi | null = null;
 let pasteWired = false;
 let activeRefresh: (() => void) | null = null;
+let wheelCoalesce: { session: number; photoId: string; key: string; version: number | undefined; evicted: EvictedSnapshot | null } | null = null;
+
+/** 结束拨轮滚轮合并（切换拨轮标签或其他控件接管时调用）。 */
+export function breakDialWheelCoalesce(): void {
+  wheelCoalesce = null;
+}
+
+/** 拨轮连续滚轮微调：首步立即入栈（快速换张不丢撤销），同照片同参数连续滚动就地合并为单条撤销步；满栈滚回原值时恢复首步淘汰快照。 */
+export function recordCoalescedDialStep(photo: Photo, key: string): boolean {
+  if (!boundApi) return false;
+  const session = boundApi.session();
+  const hp = photo as unknown as HistoryPhoto;
+  const same =
+    wheelCoalesce !== null &&
+    wheelCoalesce.session === session &&
+    wheelCoalesce.photoId === photo.id &&
+    wheelCoalesce.version === photo.version &&
+    wheelCoalesce.key === key;
+  if (same && wheelCoalesce) {
+    const res = editorHistory.replaceTop(session, hp, wheelCoalesce.evicted);
+    wheelCoalesce = res === 'popped' ? null : wheelCoalesce;
+    activeRefresh?.();
+    return res !== 'noop';
+  }
+  const { recorded, evicted } = editorHistory.recordWithEvicted(session, hp);
+  wheelCoalesce = recorded ? { session, photoId: photo.id, version: photo.version, key, evicted } : null;
+  activeRefresh?.();
+  return recorded;
+}
 
 function exposeDevHistory(api: AppApi): void {
   if (!import.meta.env?.DEV) return;
@@ -61,10 +90,15 @@ export function syncHistoryApi(api: AppApi): void {
   if (pasteWired) return;
   pasteWired = true;
   registerBorderHistoryAmender((photo, staleLogoId, replacement) => {
-    editorHistory.amendBorderLogo(photo.id, photo.version, staleLogoId, replacement);
+    const extra =
+      wheelCoalesce && wheelCoalesce.photoId === photo.id && wheelCoalesce.version === photo.version
+        ? wheelCoalesce.evicted
+        : null;
+    editorHistory.amendBorderLogo(photo.id, photo.version, staleLogoId, replacement, extra);
   });
   pasteState.onEdit((ids) => {
     if (!boundApi) return;
+    if (wheelCoalesce && ids.has(wheelCoalesce.photoId)) wheelCoalesce = null;
     const session = boundApi.session();
     for (const id of ids) {
       const photo = boundApi.photo(id);
@@ -119,6 +153,8 @@ export class EditorHistoryController {
   }
 
   onOpen(photo: Photo): void {
+    wheelCoalesce = null;
+    registerDialWheelHistory({ record: recordCoalescedDialStep, reset: breakDialWheelCoalesce });
     const api = this.ctx.api();
     syncHistoryApi(api);
     editorHistory.ensureBase(api.session(), photo as unknown as HistoryPhoto);
@@ -137,6 +173,7 @@ export class EditorHistoryController {
 
   record(): boolean {
     if (this.restoring) return false;
+    wheelCoalesce = null;
     const photo = this.ctx.photo();
     if (!photo) return false;
     const session = this.ctx.api().session();
@@ -164,12 +201,17 @@ export class EditorHistoryController {
   }
 
   destroy(): void {
-    if (activeRefresh === this.refreshHook) activeRefresh = null;
+    wheelCoalesce = null;
+    if (activeRefresh === this.refreshHook) {
+      activeRefresh = null;
+      registerDialWheelHistory(null);
+    }
     setEditorHistoryKeys(null, this.keyHooks);
   }
 
   private apply(dir: 'undo' | 'redo'): boolean {
     if (this.restoring || this.ctx.dragging()) return false;
+    wheelCoalesce = null;
     const photo = this.ctx.photo();
     if (!photo) return false;
     this.ctx.curves()?.cancelDrag();

@@ -8,7 +8,7 @@ import { draftRestoreBar, restorableDraftCount } from './draft_bar';
 import { isComputer } from '../lib/save_mode';
 import { cardRemovedDialog, cardText, confirmClear, fillCell, needsClearConfirm, rovingTabs, unreadableSheet, zeroCellMap } from './grid_cell';
 import { GridContextMenu } from './grid_context_menu';
-import { combinedView, setFormatFilterAndNotify, setPickFilter } from './cull_state'; import { createCullEmptyState, createGridCullBar, launchGridCull, type GridCullBarHandle } from './cull_ui'; import type { FormatFilter } from './grid_filter';
+import { combinedView, setFormatFilterAndNotify, setPickFilter } from './cull_state'; import { createCullEmptyState, createGridCullBar, launchGridCull, launchGridEdit, type GridCullBarHandle } from './cull_ui'; import type { FormatFilter } from './grid_filter';
 import { arrowTarget, gridOrder, rangeBetween, rowBox } from './grid_nav';
 import { modKey, setGridMode, type GridMode } from './keys';
 import { classifyLayout, gridColumns, isIpadLayout, viewportDims } from './layout';
@@ -16,7 +16,7 @@ import { nameOf, openable, photoMs, unread, type AppApi, type Photo } from './mo
 import { labelCopy } from './new_photo';
 import { groupsText, pasteState, rangeOf } from './paste_state';
 import { groupBody, openConfirm, pasteBar, pickBody, PASTE_ICON } from './paste_ui';
-import { clearPastedFlash, isPastedFlashed } from './selective_paste_ui'; import { createThemeToggle } from './theme_ui';
+import { clearPastedFlash, isPastedFlashed } from './selective_paste_ui'; import { createThemeToggle } from './theme_ui'; import { createNavBrand, createViewSeg, type ViewSegHandle } from './view_seg';
 
 const GAPS: GapMinutes[] = [1, 3, 5, 10];
 /** 去编辑器前网格滚到哪儿了；从编辑器回来时（boot.back → show(focus)）接着用。 */
@@ -36,7 +36,7 @@ export class GridView {
   private readonly selected = new Set<string>();
   private sheet: HTMLElement | null = null;
   private datLine: HTMLElement | null = null;
-  private fmtBar: GridCullBarHandle | null = null; // 格式 + 挑片筛选与「开始挑片 / 导出保留」
+  private fmtBar: GridCullBarHandle | null = null; private viewSeg: ViewSegHandle | null = null; // 格式 + 选片筛选与顶栏三视图胶囊
   private fmtSig = '';
   /** 「选照片…」（04d）：选要套用的照片，底栏是剪贴板和「套用到 N 张」。 */
   private picking = false;
@@ -166,7 +166,7 @@ export class GridView {
       this.relayout();
       return;
     }
-    this.fmtBar?.sync(view, { selecting: this.selecting });
+    this.fmtBar?.sync(view, { selecting: this.selecting }); this.viewSeg?.setCanOpen({ cull: view.fmt.visible.some(openable), edit: view.fmt.visible.some(openable) });
     this.subtitle(photos, this.groupCountTotal);
     const cell = this.cellNodes.get(id);
     if (cell) this.fill(cell, photo);
@@ -199,15 +199,14 @@ export class GridView {
     const more = button('nb plain', '…');
     more.setAttribute('aria-label', '更多');
     more.addEventListener('click', () => (this.picking ? this.toggleSelect(false) : this.menu()));
-    const titleBox = el('div', 't');
-    this.title = el('b', '', '照片');
-    this.sub = el('small', '', '');
-    titleBox.append(this.title, this.sub);
+    const titleBox = el('div', 't'); this.title = el('b', '', '图库'); this.sub = el('small', '', ''); titleBox.append(this.title, this.sub);
+    const navLeft = el('div', 'nav-l'); navLeft.append(more, createNavBrand(), titleBox);
+    this.viewSeg = createViewSeg({ active: 'gallery', cullAct: 'start-cull', onSelect: (v) => { if (v === 'cull') launchGridCull(this.api); else if (v === 'edit') launchGridEdit(this.api); } });
     const choose = button('nb bold', '选择');
     choose.addEventListener('click', () => (this.picking ? this.selectAll() : this.toggleSelect(!this.selecting)));
     const prog = el('div', 'prog');
     prog.append(el('i'));
-    const navRight = el('div', 'nav-r'); navRight.append(createThemeToggle(), choose); nav.append(more, titleBox, navRight, prog);
+    const navRight = el('div', 'nav-r'); navRight.append(createThemeToggle(), choose); nav.append(navLeft, this.viewSeg.el, navRight, prog);
 
     // 相机配方文件的一行：选了几个用哪个，或者读不了。
     this.datLine = el('p', 'note datline');
@@ -240,7 +239,7 @@ export class GridView {
 
     this.bar = el('div', 'dock');
     this.bar.hidden = true;
-    this.fmtBar = createGridCullBar({ onFormat: (f) => this.pickFormat(f), onPick: (f) => { this.api.dropPending(); setPickFilter(f, this.api.session()); if (this.scroller) this.scroller.scrollTop = 0; this.relayout(); }, onStartCull: () => launchGridCull(this.api), onExportKeep: (ids) => this.api.exportPhotos(ids) });
+    this.fmtBar = createGridCullBar({ onFormat: (f) => this.pickFormat(f), onPick: (f) => { this.api.dropPending(); setPickFilter(f, this.api.session()); if (this.scroller) this.scroller.scrollTop = 0; this.relayout(); }, onExportKeep: (ids) => this.api.exportPhotos(ids) });
     screen.append(nav, this.datLine, this.fmtBar.el, this.scroller, this.bar);
     this.host.append(screen);
     this.mountContextMenu();
@@ -310,7 +309,7 @@ export class GridView {
     const view = combinedView(allPhotos, this.api.session());
     const photos = view.visible; // 格式+挑片筛选后的照片：分组、方向键、Shift 点选、全选、套用都只看它们
     this.fmtSig = view.sig;
-    this.fmtBar?.sync(view, { selecting: this.selecting });
+    this.fmtBar?.sync(view, { selecting: this.selecting }); this.viewSeg?.setCanOpen({ cull: view.fmt.visible.some(openable), edit: view.fmt.visible.some(openable) });
     this.indexById.clear();
     this.laidOutMs.clear();
     photos.forEach((photo, idx) => {
@@ -604,7 +603,8 @@ export class GridView {
     if (this.picking) {
       this.title.textContent = '选要套用的照片';
       if (this.sub) this.sub.textContent = `已选 ${this.selected.size} 张`;
-    } else this.title.textContent = this.selecting ? `已选 ${this.selected.size} 张` : '照片';
+    } else this.title.textContent = this.selecting ? `已选 ${this.selected.size} 张` : '图库';
+    const scr = this.scroller?.parentElement; if (scr) scr.dataset.selecting = this.selecting ? '1' : '0'; this.viewSeg?.setHidden(this.selecting);
     const more = this.host.querySelector<HTMLButtonElement>('.nav .nb.plain, .nav .nb.pick-cancel');
     const choose = this.host.querySelector<HTMLButtonElement>('.nav .nb.bold');
     if (more) {

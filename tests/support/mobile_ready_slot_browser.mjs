@@ -527,7 +527,7 @@ async function runViewport(page, session, vp, shotDir) {
   // them is dropped from the bar. Reset first, then export again from the main button and wait for the bar, so the rest
   // of this walk starts from the same ready state as before.
   await page.waitForTimeout(350);
-  await page.locator('.editor .panel.adjust button', { hasText: '全部重置' }).first().click().catch(() => {});
+  await page.locator('.editor .panel.adjust button', { hasText: '还原' }).first().click().catch(() => {});
   await frame(page, 2);
   if (sb2) {
     await page.waitForFunction(() => !document.querySelector('.pdock [data-act="share"]'), null, { timeout: 10_000 });

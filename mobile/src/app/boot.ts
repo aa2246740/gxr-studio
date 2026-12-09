@@ -6,7 +6,7 @@ import './export.css';
 import './lut_deck.css';
 import './paste.css';
 import './frame.css';
-import './ipad.css'; import './shell.css'; import './grid_polish.css'; import './cull.css'; import './leica_theme.css';
+import './ipad.css'; import './shell.css'; import './grid_polish.css'; import './cull.css'; import './leica_theme.css'; import './stage_dock.css'; import './dial_wheel.css';
 import type { Engine, RawLayout, Scene } from '../../../frontend/src/index';
 import { classify, sortIds } from '../lib/group';
 import { loadGap, loadOrder, saveGap, saveOrder } from '../lib/prefs'; import { initTheme } from '../lib/theme';

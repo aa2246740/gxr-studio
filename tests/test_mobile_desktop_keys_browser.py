@@ -138,9 +138,9 @@ def _verify(report: dict[str, Any]) -> None:
     check(pc["shiftShrink"] == "已选 3 张", f"a second Shift-click 1 → 3 replaces the range ({pc['shiftShrink']})")
     check(pc["modOff"] == "已选 4 张" and pc["modOn"] == "已选 5 张", f"Cmd/Ctrl-click toggles one ({pc['modOff']}, {pc['modOn']})")
     check(pc["selectAll"] == "已选 53 张", f"Cmd/Ctrl+A selects all ({pc['selectAll']})")
-    check(pc["selectEsc"] == {"title": "照片", "sel": 0, "choose": "选择"}, f"Esc leaves select mode with nothing selected ({pc['selectEsc']})")
+    check(pc["selectEsc"] == {"title": "图库", "sel": 0, "choose": "选择"}, f"Esc leaves select mode with nothing selected ({pc['selectEsc']})")
     check(pc["modEnter"] == {"title": "已选 1 张", "screen": "grid"}, f"Cmd/Ctrl-click outside the mode enters it with one ({pc['modEnter']})")
-    check(pc["modEnterEsc"] == "照片", "Esc leaves it again")
+    check(pc["modEnterEsc"] == "图库", "Esc leaves it again")
     down = pc["arrowDown"]
     check(down["want"] is not None and down["id"] == down["want"], "ArrowDown lands on the cell below in the same column")
     check(pc["arrowStart"] is not None, "found a full row of 9 with another row of the same group below")
@@ -187,7 +187,7 @@ def _verify(report: dict[str, Any]) -> None:
     check(pc["pasteShift"] == "已选 4 张", f"paste mode: Shift-click selects a range ({pc['pasteShift']})")
     check(pc["pasteAll"]["sub"] == "已选 53 张", f"paste mode: Cmd/Ctrl+A selects all ({pc['pasteAll']})")
     check(pc["pasteAll"]["go"] == pc["pasteAllButton"], "Cmd/Ctrl+A gives the same as 全选")
-    check(pc["pasteEsc"] == "照片", "Esc leaves paste mode")
+    check(pc["pasteEsc"] == "图库", "Esc leaves paste mode")
     clear = pc["clear"]
     asked = "清空这 53 张照片？" in clear["text"] and "调整也会一起丢掉。" in clear["text"]
     check(clear["dialog"] is True and asked, f"computer: clearing asks first ({clear['text']})")
@@ -226,7 +226,7 @@ def _verify(report: dict[str, Any]) -> None:
         check(wk["env"]["touch"] == 0, "WebKit computer has no touch")
         check(wk["cursor"] == "pointer", "WebKit computer: hand cursor")
         _sheet(wk["menu"], "WebKit grid ⋯ menu")
-        check(wk["shift"] == "已选 2 张" and wk["selectEsc"] == "照片", "WebKit: Shift range and Esc leave select mode")
+        check(wk["shift"] == "已选 2 张" and wk["selectEsc"] == "图库", "WebKit: Shift range and Esc leave select mode")
         check(wk["editorArrow"]["after"].startswith("2 /"), "WebKit: ArrowRight in the editor")
         check(wk["escBack"] == "grid" and wk["focus"]["id"] is not None, "WebKit: Esc back to the grid, focus on the photo")
         check(wk["clearDialog"] == 1, "WebKit computer: clearing asks first")

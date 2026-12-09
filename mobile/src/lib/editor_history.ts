@@ -29,6 +29,11 @@ const NO_CHANGE: HistoryStepResult = {
   decorChanged: false,
 };
 
+export interface EvictedSnapshot {
+  entry: Before;
+  sig: string;
+}
+
 interface PhotoStack {
   version: number | undefined;
   entries: Before[];
@@ -220,6 +225,49 @@ export class EditorHistory {
     return true;
   }
 
+  /** 首次滚轮入栈：与 record 等价，但若因满栈淘汰了 1 条最老快照则一并返回，供滚回原值时无损恢复。 */
+  recordWithEvicted(session: number, photo: HistoryPhoto): { recorded: boolean; evicted: EvictedSnapshot | null } {
+    const stack = this.getStack(session, photo);
+    const prevFirst =
+      stack && stack.index === stack.entries.length - 1 && stack.entries.length === this.maxSteps + 1
+        ? { entry: stack.entries[0], sig: stack.signatures[0] }
+        : null;
+    const recorded = this.record(session, photo);
+    const evicted = recorded && prevFirst && stack && stack.entries[0] !== prevFirst.entry ? prevFirst : null;
+    return { recorded, evicted };
+  }
+
+  /** 合并连续滚轮微调：替换当前栈顶快照；若滚回前一步状态则弹出栈顶并按需恢复首步淘汰的最老快照。 */
+  replaceTop(
+    session: number,
+    photo: HistoryPhoto,
+    restoreEvicted?: EvictedSnapshot | null,
+  ): 'recorded' | 'replaced' | 'popped' | 'noop' {
+    const stack = this.getStack(session, photo);
+    if (!stack || stack.index <= 0) return this.record(session, photo) ? 'recorded' : 'noop';
+    const next = cloneBefore(snapshot(photo));
+    const sig = snapshotSignature(next);
+    if (stack.signatures[stack.index] === sig) return 'noop';
+    if (stack.index < stack.entries.length - 1) {
+      stack.entries.splice(stack.index + 1);
+      stack.signatures.splice(stack.index + 1);
+    }
+    if (stack.signatures[stack.index - 1] === sig) {
+      stack.entries.pop();
+      stack.signatures.pop();
+      stack.index -= 1;
+      if (restoreEvicted && stack.entries.length < this.maxSteps + 1) {
+        stack.entries.unshift(restoreEvicted.entry);
+        stack.signatures.unshift(restoreEvicted.sig);
+        stack.index += 1;
+      }
+      return 'popped';
+    }
+    stack.entries[stack.index] = next;
+    stack.signatures[stack.index] = sig;
+    return 'replaced';
+  }
+
   canUndo(session: number, photo: HistoryPhoto): boolean {
     const stack = this.getStack(session, photo);
     return stack !== null && stack.index > 0;
@@ -249,7 +297,7 @@ export class EditorHistory {
     this.currentSession = null;
   }
 
-  /** 就地替换某张照片历史栈（含撤销与重做分支）中自动继承的失效标志，不新增步数。 */
+  /** 就地替换某张照片历史栈（含撤销、重做分支与可选滚轮暂存快照）中自动继承的失效标志，不新增步数。 */
   amendBorderLogo(
     photoId: string,
     version: number | undefined,
@@ -260,13 +308,13 @@ export class EditorHistory {
       logo_size: 'small' | 'medium' | 'large';
       logo_mode: 'auto' | 'orig' | 'mono';
     },
+    extra?: EvictedSnapshot | null,
   ): boolean {
     const stack = this.stacks.get(photoId);
     if (!stack || stack.version !== version) return false;
     let amended = false;
-    for (let i = 0; i < stack.entries.length; i += 1) {
-      const entry = stack.entries[i];
-      if (!entry.border || entry.border.logo !== staleLogoId) continue;
+    const patch = (entry: Before): boolean => {
+      if (!entry.border || entry.border.logo !== staleLogoId) return false;
       entry.border = {
         ...entry.border,
         logo: replacement.logo,
@@ -274,7 +322,15 @@ export class EditorHistory {
         logo_size: replacement.logo_size,
         logo_mode: replacement.logo_mode,
       };
-      stack.signatures[i] = snapshotSignature(entry);
+      return true;
+    };
+    for (let i = 0; i < stack.entries.length; i += 1) {
+      if (!patch(stack.entries[i])) continue;
+      stack.signatures[i] = snapshotSignature(stack.entries[i]);
+      amended = true;
+    }
+    if (extra && patch(extra.entry)) {
+      extra.sig = snapshotSignature(extra.entry);
       amended = true;
     }
     return amended;
