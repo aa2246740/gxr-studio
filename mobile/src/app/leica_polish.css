@@ -1,0 +1,297 @@
+/* 徕卡暗房精修层（PR 3）：右侧浮岛检查器、无盒感直方图、横条右缘柔渐隐、图库悬停快标与边框面板统一。
+   通过 boot.ts 第 9 行并入主包 CSS，零懒加载样式；保持 .band 宽度（392/360）与 .toolbar 底边几何零变化。 */
+
+/* ---------- 1) 右侧浮岛检查器（桌面 / iPad 横屏非收起、非选片态） ---------- */
+.app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .band,
+.app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .toolbar {
+  position: relative;
+  background: var(--surface-app);
+  border-left: 0;
+  isolation: isolate;
+}
+.app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .band {
+  padding: 6px 8px 0 4px;
+  overflow: hidden;
+}
+.app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .band::before {
+  content: "";
+  position: absolute;
+  inset: 6px 8px 0 4px;
+  border-radius: 16px 16px 0 0;
+  background: var(--surface-panel);
+  border: 0.5px solid var(--line);
+  border-bottom: 0;
+  box-shadow: var(--bevel-top), 0 12px 32px rgba(0, 0, 0, 0.34);
+  pointer-events: none;
+  z-index: 0;
+}
+.app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .band > * {
+  position: relative;
+  z-index: 1;
+}
+.app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .toolbar {
+  padding: 6px 12px 13px 8px;
+  border-top-color: transparent;
+}
+.app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .toolbar::before {
+  content: "";
+  position: absolute;
+  inset: 0 8px 6px 4px;
+  border-radius: 0 0 16px 16px;
+  background: var(--surface-panel);
+  border: 0.5px solid var(--line);
+  border-top: 0.5px solid var(--line-subtle);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30);
+  pointer-events: none;
+  z-index: 0;
+}
+.app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .toolbar > * {
+  position: relative;
+  z-index: 1;
+}
+.app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .toolbar .tbtn {
+  height: 50px;
+  min-height: 48px;
+}
+.app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .toolbar .save-btn {
+  min-height: 50px;
+}
+/* 11" 窄栏（360px）略收外缝，确保 5 工具键与导出拆分钮维持 >= 44pt 触控热区 */
+.app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .band {
+  padding: 6px 6px 0 4px;
+}
+.app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .band::before {
+  inset: 6px 6px 0 4px;
+}
+.app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .toolbar {
+  padding: 6px 10px 13px 8px;
+}
+.app[data-layout="ipad-landscape"][data-ipad-size="11"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .toolbar::before {
+  inset: 0 6px 6px 4px;
+}
+:root[data-theme="light"] .app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .band::before {
+  background: var(--surface-raised);
+  box-shadow: var(--bevel-top), 0 6px 24px rgba(0, 0, 0, 0.06);
+}
+:root[data-theme="light"] .app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .toolbar::before {
+  background: var(--surface-raised);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.05);
+}
+/* 浅灰纯白浮岛内强化选中态底色与描边，避免白底叠白底 */
+:root[data-theme="light"] .app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .band .chip.on,
+:root[data-theme="light"] .app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .band .frame-qbtn.on {
+  background-color: rgba(16, 16, 18, 0.09);
+  color: var(--text-1);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px rgba(16, 16, 18, 0.34);
+}
+:root[data-theme="light"] .app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]):not([data-cull-mode="1"]) > .toolbar .tbtn.on {
+  background: rgba(16, 16, 18, 0.085);
+  box-shadow: inset 0 0 0 0.5px rgba(16, 16, 18, 0.14);
+}
+
+/* ---------- 2) 无盒感直方图（像 M11 LV 实景波形） ---------- */
+.app[data-layout^="ipad"] .ipad-hist-area {
+  border-bottom: 0.5px solid var(--line-subtle);
+  padding-bottom: 10px;
+}
+.app[data-layout^="ipad"] .ipad-hist-slot .hist {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  border-bottom: 0.5px solid var(--line);
+}
+.app[data-layout^="ipad"] .ipad-hist-slot .hist .clip.r.lit {
+  border-color: transparent transparent var(--leica-red) transparent;
+}
+/* 手机悬浮直方图直接叠在照片上，浅灰主题也维持深半透玻璃底以保证亮色波形高对比 */
+.app .stage .hist.hist-float {
+  background: rgba(12, 12, 14, 0.78);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+
+/* ---------- 3) 横向配方条 / LUT 条 / 手机边框条右缘柔渐隐 ---------- */
+.app[data-layout^="ipad"] .ipad-strip-host .strip {
+  padding-right: 26px;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 28px), transparent 100%);
+}
+.app[data-layout="phone-portrait"] .band .panel.recipe .strip,
+.app[data-layout="phone-portrait"] .band .panel.lut .strip,
+.app[data-layout="phone-portrait"] .band .panel.frame .strip {
+  padding-right: 22px;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
+}
+
+/* ---------- 4) 图库格子精细指针悬停快标（默认隐藏，仅桌面/外接鼠标出现） ---------- */
+.app .cell > .cell-qc {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .app .gscroll:not(.sel) .cell:not(.skel) > .cell-qc {
+    position: absolute;
+    left: 7px;
+    bottom: 7px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    opacity: 0;
+    transform: translateY(2px);
+    pointer-events: none;
+    transition: opacity 150ms var(--ease-leica), transform 170ms var(--ease-leica);
+  }
+  .app .gscroll:not(.sel) .cell:not(.skel):has(.bl:not(:empty)) > .cell-qc {
+    bottom: auto;
+    top: 7px;
+  }
+  .app .gscroll:not(.sel) .cell:not(.skel):has(.bl:not(:empty)):has(.src-bdg) > .cell-qc {
+    bottom: auto;
+    top: 24px;
+  }
+  .app .gscroll:not(.sel) .cell:not(.skel):hover > .cell-qc {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  .app .gscroll:not(.sel) .cell:not(.skel):hover > .pick-bdg {
+    opacity: 0;
+    transition: opacity 120ms var(--ease-leica);
+  }
+  .app .cell > .cell-qc .qc-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 0.5px solid rgba(255, 255, 255, 0.24);
+    background: rgba(12, 12, 14, 0.72);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: rgba(255, 255, 255, 0.88);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+    transition: transform 120ms var(--ease-leica), background-color 120ms var(--ease-leica), border-color 120ms var(--ease-leica);
+  }
+  .app .cell > .cell-qc .qc-btn:hover {
+    transform: scale(1.08);
+    background: rgba(12, 12, 14, 0.90);
+    border-color: rgba(255, 255, 255, 0.42);
+  }
+  .app .cell > .cell-qc .qc-btn .ico {
+    width: 11px;
+    height: 11px;
+    stroke-width: 1.5;
+  }
+  .app .cell > .cell-qc .qc-dot {
+    width: 6.5px;
+    height: 6.5px;
+    border-radius: 50%;
+    border: 1.2px solid currentColor;
+    display: block;
+    transition: background-color 120ms var(--ease-leica), border-color 120ms var(--ease-leica);
+  }
+  .app .cell > .cell-qc .qc-btn.on-k {
+    border-color: rgba(255, 255, 255, 0.56);
+    background: rgba(12, 12, 14, 0.88);
+  }
+  .app .cell > .cell-qc .qc-btn.on-k .qc-dot {
+    background: var(--leica-red);
+    border-color: var(--leica-red);
+  }
+  .app .cell > .cell-qc .qc-btn.on-r {
+    background: rgba(242, 242, 244, 0.92);
+    border-color: rgba(255, 255, 255, 0.92);
+    color: #111113;
+  }
+}
+
+/* ---------- 5) 边框面板装裱精修与残留旧蓝描边统一 ---------- */
+.app .panel.frame .rc .th.fr {
+  border-radius: 8px;
+  padding: 4px;
+  background: var(--gray-875);
+  box-shadow: inset 0 0 0 0.5px var(--line-subtle);
+}
+.app .panel.frame .rc.on .th.fr {
+  box-shadow: 0 0 0 1.5px var(--surface-panel), 0 0 0 2.7px var(--text-1);
+}
+:root[data-theme="light"] .app .panel.frame .rc.on .th.fr {
+  box-shadow: 0 0 0 1.5px var(--surface-raised), 0 0 0 2.7px var(--text-1);
+}
+.app .swc i {
+  width: 24px;
+  height: 24px;
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.28);
+}
+:root[data-theme="light"] .app .swc i {
+  box-shadow: inset 0 0 0 0.75px rgba(0, 0, 0, 0.22);
+}
+.app .swc.on i {
+  box-shadow: inset 0 0 0 0.5px var(--line), 0 0 0 2px var(--surface-panel), 0 0 0 3.5px var(--text-1);
+}
+:root[data-theme="light"] .app .swc.on i {
+  box-shadow: inset 0 0 0 0.75px rgba(0, 0, 0, 0.22), 0 0 0 2px var(--surface-raised), 0 0 0 3.5px var(--text-1);
+}
+.app .panel.frame .row .seg.push::before {
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 0.5px var(--line);
+}
+.app .panel.frame .seg button {
+  border-radius: 999px;
+  color: var(--text-2);
+}
+.app .panel.frame .seg button.on {
+  color: var(--text-1);
+  font-weight: 500;
+}
+/* 清除边框快捷钮、预设条与「同上一张」残留的旧蓝描边，收口到徕卡单色 */
+.app .screen.editor .band[data-tool="frame"] .band-hd .band-frame-hd .frame-qbtn,
+.app[data-layout^="ipad"] .screen.editor .panel.frame .frame-quick-bar .frame-qbtn,
+.app[data-layout="phone-landscape"] .screen.editor .panel.frame .frame-quick-bar .frame-qbtn {
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 0.5px var(--line);
+}
+.app .screen.editor .band[data-tool="frame"] .band-hd .band-frame-hd .frame-qbtn.on,
+.app[data-layout^="ipad"] .screen.editor .panel.frame .frame-quick-bar .frame-qbtn.on,
+.app[data-layout="phone-landscape"] .screen.editor .panel.frame .frame-quick-bar .frame-qbtn.on {
+  background-color: var(--surface-selected);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 0.75px var(--line-strong);
+}
+.app .screen.editor .stage .ep-stage-pill {
+  background: var(--surface-island);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 0.5px var(--line-strong), var(--shadow-island);
+}
+.app .screen.editor .recipe-strip-wrap .same-prev-chip {
+  box-shadow: inset 0 0 0 0.5px var(--line-strong);
+}
+.app .same-prev-toast .same-prev-toast-undo {
+  background: var(--accent-weak);
+}
+.app .pdock .es-spin,
+.app .ms.export-sheet .es-spin,
+.app .pthumbs .t .spin {
+  border-color: var(--line);
+  border-top-color: var(--accent-text);
+}
+/* 舞台有框照片双主题画廊投影 */
+.app .stage .pv.framed {
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.62);
+}
+:root[data-theme="light"] .app .stage .pv.framed {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14), 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app .gscroll:not(.sel) .cell:not(.skel) > .cell-qc,
+  .app .gscroll:not(.sel) .cell:not(.skel):hover > .pick-bdg,
+  .app .cell > .cell-qc .qc-btn,
+  .app .cell > .cell-qc .qc-dot {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+}

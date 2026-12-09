@@ -12,6 +12,7 @@ import {
   type ContextMenuRow,
 } from './context_menu';
 import { consumeRejectHint, setPhotosPick } from './cull_state';
+import { bindGridQuickCull } from './grid_quick_cull';
 import { inTextField, sheetOpen } from './keys';
 import { openable, photoName, type AppApi, type Photo } from './model';
 import { pasteState, rangeOf } from './paste_state';
@@ -56,6 +57,7 @@ export class GridContextMenu {
   private readonly hooks: GridContextHooks;
   private readonly menu: ContextMenuHost;
   private readonly defer: RightClickDefer<PendingOpen>;
+  private readonly unbindQuickCull: () => void;
   private lastPointerType: string | null = null;
   private pressTimer = 0;
   private pressId: string | null = null;
@@ -87,6 +89,7 @@ export class GridContextMenu {
     window.addEventListener('pointerup', this.onTouchWindowUp, true);
     window.addEventListener('pointercancel', this.onTouchWindowCancel, true);
     window.addEventListener('blur', this.onBlur);
+    this.unbindQuickCull = bindGridQuickCull(hooks);
   }
 
   /** 若刚触发过触屏长按菜单，吞掉紧跟着松手产生的 click，避免误打开照片。 */
@@ -118,6 +121,7 @@ export class GridContextMenu {
     window.removeEventListener('pointerup', this.onTouchWindowUp, true);
     window.removeEventListener('pointercancel', this.onTouchWindowCancel, true);
     window.removeEventListener('blur', this.onBlur);
+    this.unbindQuickCull();
     this.menu.close(false);
   }
 
