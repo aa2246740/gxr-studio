@@ -53,10 +53,12 @@ export function drawHistCanvas(
     ctx.fillStyle = color;
     ctx.fill();
   };
-  ctx.globalCompositeOperation = 'screen';
-  area(shape.r, 'rgba(255,70,70,.62)');
-  area(shape.g, 'rgba(60,220,110,.62)');
-  area(shape.b, 'rgba(70,130,255,.7)');
+  const lightEmbedded =
+    document.documentElement.dataset.theme === 'light' && !widget.root.classList.contains('hist-float');
+  ctx.globalCompositeOperation = lightEmbedded ? 'multiply' : 'screen';
+  area(shape.r, lightEmbedded ? 'rgba(205,52,52,.42)' : 'rgba(255,70,70,.62)');
+  area(shape.g, lightEmbedded ? 'rgba(26,150,74,.40)' : 'rgba(60,220,110,.62)');
+  area(shape.b, lightEmbedded ? 'rgba(46,104,214,.46)' : 'rgba(70,130,255,.7)');
   ctx.globalCompositeOperation = 'source-over';
   ctx.beginPath();
   for (let i = 0; i < 256; i++) {
@@ -64,7 +66,7 @@ export function drawHistCanvas(
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
-  ctx.strokeStyle = 'rgba(255,255,255,.85)';
+  ctx.strokeStyle = lightEmbedded ? 'rgba(18,18,22,.78)' : 'rgba(255,255,255,.85)';
   ctx.lineWidth = 2;
   ctx.stroke();
   canvas.dataset.version = String(version);
