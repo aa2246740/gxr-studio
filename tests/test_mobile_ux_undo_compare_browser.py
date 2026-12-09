@@ -169,7 +169,7 @@ def test_mobile_ux_undo_redo_and_compare(tmp_path: Path) -> None:
     check(
         cmp_pc["pointerHoldSub"] == "原图"
         and cmp_pc["pointerHoldPressed"] == "true"
-        and cmp_pc["pointerHoldDecor"] != "1"
+        and cmp_pc["pointerHoldDecor"] == "1"
         and cmp_pc["pointerReleaseSub"] == cmp_pc["restSub"]
         and cmp_pc["pointerReleasePressed"] == "false"
         and cmp_pc["collapsedAfterRelease"] == "0",

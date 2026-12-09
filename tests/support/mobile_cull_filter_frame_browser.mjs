@@ -167,9 +167,16 @@ try {
   // 挑片不污染 rev
   const revsAfterCull = await page.evaluate(() => (window.__gxrEdits?.() ?? []).map((e) => e.rev ?? 0));
 
-  // 切到顶栏「调色」：右侧检查器与 5 键工具栏（调整/配方/裁剪/边框/更多）展开，含渐隐刻度拨轮与「对比 / 还原」文案
+  // 切到顶栏「调色」：有部分保留时自动收窄到「保留」（跳回保留张 + 带「看全部」按钮轻提示），点「看全部」切回全部；
+  // 右侧检查器与 5 键工具栏（调整/配方/裁剪/边框/更多）展开，含渐隐刻度拨轮与「对比 / 还原」文案
   await page.locator('.editor > .nav [data-mode-seg] [data-view="edit"]').click();
   await page.waitForFunction(() => document.querySelector('.editor')?.getAttribute('data-cull-mode') === '0', null, { timeout: 10_000 });
+  await page.waitForFunction((want) => document.querySelector('.editor')?.getAttribute('data-photo') === want, stem0, { timeout: 15_000 });
+  const editAutoKeepPos = (await page.locator('.stage-dock [data-act="dock-filter"] .ai-pos-tx').textContent())?.trim() ?? '';
+  const showAllBtnVisible = await page.locator('.ftoast [data-act="toast-show-all"]').isVisible();
+  await page.locator('.ftoast [data-act="toast-show-all"]').click();
+  await page.waitForFunction(() => (document.querySelector('.stage-dock [data-act="dock-filter"] .ai-pos-tx')?.textContent ?? '').includes('/ 3'), null, { timeout: 10_000 });
+  const editResetAllPos = (await page.locator('.stage-dock [data-act="dock-filter"] .ai-pos-tx').textContent())?.trim() ?? '';
   const dialVisible = await page.locator('.panel.adjust [data-dial-box="1"]').isVisible();
   const contrastLabel = (await page.locator('.panel.adjust .arow[data-key="contrast"] .lab').textContent())?.trim() ?? '';
   const resetLabel = (await page.locator('.panel.adjust [data-act="adjust-reset-all"]').textContent())?.trim() ?? '';
@@ -187,6 +194,41 @@ try {
   await page.waitForSelector('.panel.frame .rc[data-style="leica"]', { state: 'visible', timeout: 15_000 });
   await page.locator('.panel.frame .rc[data-style="leica"]').click();
   await page.waitForFunction(() => document.querySelector('.editor .toolbar .tbtn[data-tool="frame"]')?.classList.contains('edited'), null, { timeout: 15_000 });
+  await page.waitForSelector('.editor .stage .pv.framed[data-decor="1"] .pv-deco', { state: 'visible', timeout: 15_000 });
+  // 加边框后按住 ◐ 对比原图：相框与画布像素几何必须零跳动
+  const measureFramed = () =>
+    page.evaluate(() => {
+      const pv = document.querySelector('.editor .stage .pv');
+      const media = pv?.querySelector('canvas.gpu:not([hidden]), canvas.still:not([hidden])');
+      const deco = pv?.querySelector('.pv-deco');
+      const r = media?.getBoundingClientRect();
+      return {
+        framed: Boolean(pv?.classList.contains('framed')),
+        decor: pv?.getAttribute('data-decor') ?? null,
+        hasDeco: Boolean(deco),
+        rect: r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null,
+      };
+    });
+  const framedBeforeHold = await measureFramed();
+  const cmpBox = await page.locator('.stage-dock [data-act="compare-hold"]').boundingBox();
+  let framedDuringHold = null;
+  if (cmpBox) {
+    await page.mouse.move(cmpBox.x + cmpBox.width / 2, cmpBox.y + cmpBox.height / 2);
+    await page.mouse.down();
+    await page.waitForFunction(() => Boolean(document.querySelector('.editor .holding')) || [...document.querySelectorAll('.editor .tag')].some((n) => n.textContent === '原图'), null, { timeout: 5_000 });
+    framedDuringHold = await measureFramed();
+    await page.mouse.up();
+  }
+  const framedHoldShift =
+    framedBeforeHold.rect && framedDuringHold?.rect
+      ? Math.max(
+          Math.abs(framedBeforeHold.rect.x - framedDuringHold.rect.x),
+          Math.abs(framedBeforeHold.rect.y - framedDuringHold.rect.y),
+          Math.abs(framedBeforeHold.rect.w - framedDuringHold.rect.w),
+          Math.abs(framedBeforeHold.rect.h - framedDuringHold.rect.h),
+        )
+      : 999;
+  const framedKeptOnHold = Boolean(framedDuringHold?.framed && framedDuringHold?.decor === '1' && framedDuringHold?.hasDeco && framedHoldShift <= 0.5);
   const moreEdited = await page.evaluate(() => document.querySelector('.editor .toolbar .tbtn[data-tool="more"]')?.classList.contains('edited') ?? false);
 
   // 返回网格：挑片模式自动关闭，显示「导出保留 1」与挑片角标
@@ -227,6 +269,11 @@ try {
     dialVisible,
     contrastLabel,
     resetLabel,
+    editAutoKeepPos,
+    showAllBtnVisible,
+    editResetAllPos,
+    framedKeptOnHold,
+    framedHoldShift,
     advancedDistinct: stem0 !== stem1 && stem1 !== stem2 && stem0 !== stem2,
     rejectToastHasCardNote: Boolean(gridRejectToast.includes('存储卡')),
     editorRejectToastRepeated: Boolean(toastText && toastText.includes('不会删除存储卡文件')),
@@ -288,6 +335,17 @@ try {
   const phoneFilterCount = await pPage.locator('[data-editor-filter="phone"]').count();
   const stageHAfterPick = await pPage.evaluate(() => Math.round(document.querySelector('.editor .stage')?.getBoundingClientRect().height ?? 0));
   const phoneKeepOn = await pPage.locator('.stage-dock [data-act="pick-keep"]').getAttribute('aria-pressed');
+  // 手机竖屏点击底轨计数弹出毛玻璃筛选菜单，切「保留」后只剩 1/1，再切回「全部」
+  await pPage.locator('.stage-dock [data-act="dock-filter"]').click();
+  await pPage.waitForSelector('[data-dock-filter-pop="1"]', { state: 'visible', timeout: 5_000 });
+  await pPage.locator('[data-dock-filter-pop="1"] [data-dock-pick="keep"]').click();
+  await pPage.waitForFunction(() => (document.querySelector('.stage-dock [data-act="dock-filter"] .ai-pos-tx')?.textContent ?? '') === '留 1/1', null, { timeout: 5_000 });
+  const phoneKeepOnlyPos = (await pPage.locator('.stage-dock [data-act="dock-filter"] .ai-pos-tx').textContent())?.trim() ?? '';
+  const phoneNextDisabledInKeep = await pPage.locator('.stage-dock [data-act="dock-step-next"]').isDisabled();
+  await pPage.locator('.stage-dock [data-act="dock-filter"]').click();
+  await pPage.waitForSelector('[data-dock-filter-pop="1"]', { state: 'visible', timeout: 5_000 });
+  await pPage.locator('[data-dock-filter-pop="1"] [data-dock-pick="all"]').click();
+  await pPage.waitForFunction(() => (document.querySelector('.stage-dock [data-act="dock-filter"] .ai-pos-tx')?.textContent ?? '') === '1 / 3', null, { timeout: 5_000 });
   // 点一级边框键直开边框带
   await pPage.locator('.editor .toolbar .tbtn[data-tool="frame"]').click();
   await pPage.waitForSelector('.panel.frame .rc[data-style="leica"]', { state: 'visible', timeout: 15_000 });
@@ -312,7 +370,7 @@ try {
   await pPage.locator('.editor .toolbar .tbtn[data-tool="more"]').click();
   await pPage.waitForSelector('.more-sheet', { state: 'visible', timeout: 10_000 });
   const phoneLandMoreOpened = await pPage.locator('.more-sheet').isVisible();
-  out.facts.phone = { phoneGeo, phoneDockHitOk, phoneFilterCount, stageJumpPx: Math.abs(stageHAfterPick - stageHBeforePick), phoneKeepOn, phoneFrameOpened, phoneLandGeo, phoneLandMoreOpened };
+  out.facts.phone = { phoneGeo, phoneDockHitOk, phoneFilterCount, stageJumpPx: Math.abs(stageHAfterPick - stageHBeforePick), phoneKeepOn, phoneKeepOnlyPos, phoneNextDisabledInKeep, phoneFrameOpened, phoneLandGeo, phoneLandMoreOpened };
   await phoneCtx.close();
 
   out.ok = true;

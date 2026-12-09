@@ -399,7 +399,7 @@ export class EditorView {
       pv, stage, photo, engine: this.engine, gpuCanvas: this.gpuCanvas, still: this.still,
       mode: () => this.mode,
       frameTab: () => this.activeTool === 'frame' || this.activeTool === 'stamp',
-      cropTab: () => this.activeTool === 'crop' || this.holding,
+      cropTab: () => this.activeTool === 'crop', holding: () => this.holding,
       geometry: cropGeo,
       isAlive: viewAlive,
       onMeta: () => { this.frames?.refresh(); this.stampBand?.refresh(); },
@@ -683,8 +683,8 @@ export class EditorView {
     this.holding = on;
     this.navCtrl?.setHolding(on);
     this.renderStageLabel();
-    this.push();
-    void this.decor?.sync();
+    this.push(true);
+    this.decor?.onHoldingChanged(on);
   }
 
   private updateEditedDots(): void {
@@ -712,14 +712,14 @@ export class EditorView {
     this.push();
   }
 
-  private push(): void {
+  private push(skipDecor = false): void {
     if (!this.engine || !this.photo || this.mode === 'still') return;
     if (!this.dragging) this.fitStageCanvas();
     const knobs = this.holding ? zeroKnobs() : this.photo.knobs;
     const lut = this.holding ? null : this.lutToken;
     if (lut && !this.engine.hasLut(lut)) this.luts?.ensureActive();
     this.engine.setLook({
-      // 按住看原图：中性转换、不用 LUT、调整归零。
+      // 按住看原图：中性转换、不用 LUT、调整归零；边框与画幅位置保持锁定以实现同位置像素对比。
       recipe: this.mode === 'raw' ? (this.holding ? NEUTRAL_BAKE_KEY : this.recipeKey) : null,
       lut,
       lutStrength: 1,
@@ -727,7 +727,7 @@ export class EditorView {
       adjust: toAdjust(knobs),
     });
     this.requestHist(false, false);
-    this.decor?.onLookChanged(this.dragging);
+    if (!skipDecor && !this.holding) this.decor?.onLookChanged(this.dragging);
     this.hdr.sync();
     if (!this.dragging && !this.holding) this.thumbCap.schedule();
   }

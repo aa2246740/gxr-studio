@@ -80,6 +80,11 @@ def test_mobile_cull_filter_frame_and_touch_browser(tmp_path: Path) -> None:
         f"stage context menu cull rows: {acts}",
     )
     check(desk["dialVisible"] is True and desk["contrastLabel"] == "对比" and desk["resetLabel"] == "还原", f"dial/copy: {desk}")
+    check(
+        desk["editAutoKeepPos"] == "留 1/1" and desk["showAllBtnVisible"] is True and desk["editResetAllPos"] == "1 / 3",
+        f"cull->edit auto keep narrow & show-all: {desk}",
+    )
+    check(desk["framedKeptOnHold"] is True and desk["framedHoldShift"] <= 0.5, f"framed compare-hold stability: {desk}")
     check(desk["advancedDistinct"] is True, f"cull auto-advance: {desk}")
     check(desk["rejectToastHasCardNote"] is True, f"grid first reject toast card note missing: {desk}")
     check(desk["editorRejectToastRepeated"] is False, f"reject toast should not repeat in same session: {desk}")
@@ -113,6 +118,8 @@ def test_mobile_cull_filter_frame_and_touch_browser(tmp_path: Path) -> None:
         and phone["phoneFilterCount"] == 0
         and phone["stageJumpPx"] == 0
         and phone["phoneKeepOn"] == "true"
+        and phone["phoneKeepOnlyPos"] == "留 1/1"
+        and phone["phoneNextDisabledInKeep"] is True
         and phone["phoneFrameOpened"] is True,
         f"phone dock, zero stage jump & frame: {phone}",
     )
