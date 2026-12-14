@@ -35,6 +35,7 @@ from gxr_studio.finish.spec import FrameSpec, StampSpec
 from gxr_studio.finish.stamp import format_stamp
 from gxr_studio.render.params import parse_edit
 from gxr_studio.render.service import RenderService
+from support import tiers
 from support.core_cli import require_cli, run_json
 from support.export_pipeline_cases import (
     check,
@@ -146,7 +147,7 @@ def _write(tmp: Path, name: str, obj: Any) -> str:
 
 
 def test_e2e_camera_jpg_shots_match_export_finish(tmp_path: Path, lib: Any, settings: Any, pinned_icc: bytes) -> None:
-    pairs = real_pairs(18)
+    pairs = tiers.tier_pick(real_pairs(18), len(SIDES), key=lambda p: tiers.folder_group(p[0]))
     if not pairs:
         missing("captures/ 真实样本不在本机（export-pipeline）")
     render = RenderService(settings.home_dir, lib)
@@ -291,7 +292,7 @@ def test_defaults_fall_back_like_load_defaults(tmp_path: Path) -> None:
 def test_output_sizes_match_desktop(tmp_path: Path, lib: Any, settings: Any) -> None:
     from gxr_studio.finish.sizes import output_sizes, source_size
 
-    pairs = real_pairs(6)
+    pairs = tiers.tier_pick(real_pairs(6), 5, key=lambda p: tiers.folder_group(p[0]))
     if not pairs:
         missing("captures/ 真实样本不在本机（export-pipeline）")
     render = RenderService(settings.home_dir, lib)

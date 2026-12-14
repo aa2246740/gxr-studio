@@ -8,12 +8,20 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
+
+_SCRIPTS = Path(__file__).resolve().parent
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+from run_tests_timing import record_timing  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 DOTENV_LOCAL = ROOT / ".env.local"
@@ -132,6 +140,49 @@ def git_changed_files(root: Path, base: str | None) -> list[str]:
     return sorted(found)
 
 
+def impacted_tests(changed: list[str], root: Path, *, max_files: int = 12) -> list[str]:
+    """根据 AST 导入图找出直接导入改动 src/gxr_studio 模块的轻量非浏览器测试文件。"""
+    modules: set[str] = set()
+    subpkgs: set[str] = set()
+    for rel in changed:
+        if rel.startswith("src/gxr_studio/") and rel.endswith(".py"):
+            mod = rel.removeprefix("src/").removesuffix(".py").replace("/", ".")
+            if mod.endswith(".__init__"):
+                mod = mod.removesuffix(".__init__")
+            modules.add(mod)
+            parts = mod.split(".")
+            if len(parts) >= 3:
+                subpkgs.add(".".join(parts[:-1]))
+    if not modules:
+        return []
+
+    exact_hits: list[str] = []
+    pkg_hits: list[str] = []
+    tests_dir = root / "tests"
+    for path in sorted(tests_dir.glob("test_*.py")):
+        if "browser" in path.name or path.name.startswith("test_core_parity_"):
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        imported: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    imported.add(alias.name)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module)
+                for alias in node.names:
+                    imported.add(f"{node.module}.{alias.name}")
+        rel_test = path.relative_to(root).as_posix()
+        if any(imp == mod or imp.startswith(f"{mod}.") for mod in modules for imp in imported):
+            exact_hits.append(rel_test)
+        elif subpkgs and any(imp == pkg or imp.startswith(f"{pkg}.") for pkg in subpkgs for imp in imported):
+            pkg_hits.append(rel_test)
+    return (exact_hits + pkg_hits)[:max_files]
+
+
 def plan_checks(changed: list[str], root: Path, *, fast: bool = False, all_mobile: bool = False) -> dict[str, object]:
     """根据改动文件列表推导最小高信号检查集合。"""
     py_files: list[str] = []
@@ -188,6 +239,9 @@ def plan_checks(changed: list[str], root: Path, *, fast: bool = False, all_mobil
         elif rel in ("Makefile", "AGENTS.md"):
             add_if_exists(pytest_unit, "tests/test_verify_infra.py")
 
+    for impacted in impacted_tests(changed, root):
+        add_if_exists(pytest_unit, impacted)
+
     if run_mobile_check and not pytest_unit:
         for default_unit in (
             "tests/test_mobile_device_copy_unit.py",
@@ -214,13 +268,7 @@ def _exec(cmd: list[str], env: dict[str, str]) -> int:
 
 def _build_commands(plan: dict[str, object], *, strict: bool) -> list[list[str]]:
     uv_bin = shutil.which("uv") or "uv"
-    cmds: list[list[str]] = []
-    py_files = list(plan["py_files"])  # type: ignore[arg-type]
-    if py_files:
-        cmds.append([uv_bin, "run", "--frozen", "ruff", "check", *py_files])
-        cmds.append([uv_bin, "run", "--frozen", "ruff", "format", "--check", *py_files])
-    if plan["run_mypy"]:
-        cmds.append(["make", "type"])
+    cmds: list[list[str]] = [[uv_bin, "run", "--frozen", "python", "scripts/run_static_checks.py"]]
     if plan["run_core_test"]:
         cmds.append(["make", "core-test"])
     if plan["run_frontend_check"] or strict:
@@ -228,8 +276,6 @@ def _build_commands(plan: dict[str, object], *, strict: bool) -> list[list[str]]
         cmds.append([uv_bin, "run", "--frozen", "python", "scripts/check_frontend.py", *flag])
     if plan["run_mobile_check"]:
         cmds.append(["make", "mobile-check"])
-    cmds.append([uv_bin, "run", "--frozen", "python", "scripts/check_agents_md.py"])
-    cmds.append([uv_bin, "run", "--frozen", "python", "scripts/large_files.py"])
     unit_tests = list(plan["pytest_unit"])  # type: ignore[arg-type]
     if unit_tests:
         cmds.append([uv_bin, "run", "--frozen", "pytest", "-q", *unit_tests])
@@ -294,11 +340,41 @@ def main(argv: list[str] | None = None) -> int:
             print("  " + " ".join(cmd))
         return 0
 
-    for cmd in cmds:
-        code = _exec(cmd, env)
-        if code != 0:
-            print(f"\nsmoke 失败（退出码 {code}）：{' '.join(cmd)}", file=sys.stderr)
-            return code
+    env.setdefault("GXR_TEST_TIER", "gate")
+    env.setdefault("GXR_NO_COV", "1")
+    t0 = time.monotonic()
+    static_s = 0.0
+    with tempfile.TemporaryDirectory(prefix="gxr-smoke-junit-") as junit_dir:
+        junit_parts: list[Path] = []
+        for idx, cmd in enumerate(cmds):
+            run_cmd = list(cmd)
+            if "pytest" in run_cmd:
+                part = Path(junit_dir) / f"smoke-{idx}.xml"
+                run_cmd.insert(run_cmd.index("pytest") + 1, f"--junitxml={part}")
+                junit_parts.append(part)
+            step_t0 = time.monotonic()
+            code = _exec(run_cmd, env)
+            if "run_static_checks.py" in " ".join(cmd):
+                static_s = time.monotonic() - step_t0
+            if code != 0:
+                record_timing(
+                    kind="smoke",
+                    stage_s={"static": static_s, "total": time.monotonic() - t0},
+                    junit_parts=junit_parts,
+                    workers=1,
+                    browser_lanes=1,
+                    status=code,
+                )
+                print(f"\nsmoke 失败（退出码 {code}）：{' '.join(cmd)}", file=sys.stderr)
+                return code
+        record_timing(
+            kind="smoke",
+            stage_s={"static": static_s, "total": time.monotonic() - t0},
+            junit_parts=junit_parts,
+            workers=1,
+            browser_lanes=1,
+            status=0,
+        )
     print("\nsmoke 全部通过。")
     return 0
 

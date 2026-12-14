@@ -195,19 +195,36 @@ class FullProblem:
         theta[self.matrix_start :] = extra
         return np.clip(theta, self.lower + 1e-9, self.upper - 1e-9)
 
-    def _core(self, state: State, y: np.ndarray, ci: np.ndarray, cl: np.ndarray) -> np.ndarray:
+    def _core_parts(
+        self, state: State, y: np.ndarray, ci: np.ndarray, cl: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None]:
         if self.bw:
-            return np.repeat(y[:, None], 3, axis=1)
+            return np.repeat(y[:, None], 3, axis=1), None, None
         basis = self.table.kernel_weights(mm.hue_deg(cl), abs(cl))
         multiplier = basis @ self.context.S_eff + (basis * self.table.gain) @ (self.context.S_eff * (state.z - 1))
+        return mm.rgb_from_ycc(y, ci * multiplier), basis, multiplier
+
+    def _core(self, state: State, y: np.ndarray, ci: np.ndarray, cl: np.ndarray) -> np.ndarray:
+        return self._core_parts(state, y, ci, cl)[0]
+
+    def _rgb_with_multiplier(self, y: np.ndarray, ci: np.ndarray, multiplier: np.ndarray | None) -> np.ndarray:
+        if self.bw or multiplier is None:
+            return np.repeat(y[:, None], 3, axis=1)
         return mm.rgb_from_ycc(y, ci * multiplier)
 
-    def _forward(self, state: State, pre: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    def _forward_parts(
+        self, state: State, pre: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None, np.ndarray | None]:
         ycc = pre @ (state.matrix / 1024).T + self.row.offsets
         y, ci = ycc[:, 0], ycc[:, 1] - 128 + 1j * (ycc[:, 2] - 128)
         lookup = pre @ self.factory.effective(100.0).T + self.factory.offsets
         cl = lookup[:, 1] - 128 + 1j * (lookup[:, 2] - 128)
-        return self._core(state, y, ci, cl), y, ci, cl
+        rgb, basis, multiplier = self._core_parts(state, y, ci, cl)
+        return rgb, y, ci, cl, basis, multiplier
+
+    def _forward(self, state: State, pre: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        rgb, y, ci, cl, _basis, _multiplier = self._forward_parts(state, pre)
+        return rgb, y, ci, cl
 
     def predict(self, theta: np.ndarray, x: np.ndarray, *, quantized: bool = False) -> np.ndarray:
         state = self.state(theta, quantized=quantized)
@@ -241,50 +258,162 @@ class FullProblem:
             return np.asarray(result * self.sqrtw)
         return np.asarray(colour.de00_components(self.target_lab, lab) * self.sqrtw)
 
-    def evaluate(self, theta: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        if self.cache is not None and np.array_equal(self.cache[0], theta):
-            return self.cache[1], self.cache[2]
+    def _constraint_jacobian(self, theta: np.ndarray, state: State) -> np.ndarray:
+        """稀疏向量化约束雅可比，复刻 constraints(theta ± e_j*1e-5) 的浮点顺序以保持逐位一致。"""
+        eps = 1e-5
+        n_rows = 297 + (0 if self.bw else 48) + 9
+        jac = np.zeros((n_rows, self.size))
+        q0 = state.curves
+        tq = theta[self.qstart : self.qend]
+        qp = self.stock_curve + (tq + eps).reshape(self.nc, 33)
+        qm = self.stock_curve + (tq - eps).reshape(self.nc, 33)
+        k32 = np.arange(32)
+        k33 = np.arange(33)
+        for c in range(3):
+            src = c if self.nc == 3 else 0
+            col0 = self.qstart + (c * 33 if self.nc == 3 else 0)
+            q0c, qpc, qmc = q0[src], qp[src], qm[src]
+            r0 = c * 32 + k32
+            jac[r0, col0 + k32 + 1] = (2 * np.minimum(qpc[1:] - q0c[:-1], 0) - 2 * np.minimum(qmc[1:] - q0c[:-1], 0)) / (2 * eps)
+            jac[r0, col0 + k32] = (2 * np.minimum(q0c[1:] - qpc[:-1], 0) - 2 * np.minimum(q0c[1:] - qmc[:-1], 0)) / (2 * eps)
+            jac[96 + c * 33 + k33, col0 + k33] = (2 * np.minimum(qpc, 0) - 2 * np.minimum(qmc, 0)) / (2 * eps)
+            jac[195 + c * 33 + k33, col0 + k33] = (2 * np.maximum(qpc - 255, 0) - 2 * np.maximum(qmc - 255, 0)) / (2 * eps)
+            jac[294 + c, col0 + 32] = (2 * min(float(qpc[-1]) - 128, 0.0) - 2 * min(float(qmc[-1]) - 128, 0.0)) / (2 * eps)
+        if not self.bw:
+            idx = np.arange(24)
+            r_v, p_v = theta[2:26], theta[26:50]
+            pp = self.context.S_eff * np.exp((r_v + eps) + 1j * p_v) * 32
+            pm = self.context.S_eff * np.exp((r_v - eps) + 1j * p_v) * 32
+            ap, bp = pp.real - self.context.d0, -pp.imag - self.context.d1
+            am, bm = pm.real - self.context.d0, -pm.imag - self.context.d1
+            jac[297 + idx, 2 + idx] = (2 * np.maximum(abs(ap) - 126.8, 0) - 2 * np.maximum(abs(am) - 126.8, 0)) / (2 * eps)
+            jac[321 + idx, 2 + idx] = (2 * np.maximum(abs(bp) - 126.8, 0) - 2 * np.maximum(abs(bm) - 126.8, 0)) / (2 * eps)
+            pp = self.context.S_eff * np.exp(r_v + 1j * (p_v + eps)) * 32
+            pm = self.context.S_eff * np.exp(r_v + 1j * (p_v - eps)) * 32
+            ap, bp = pp.real - self.context.d0, -pp.imag - self.context.d1
+            am, bm = pm.real - self.context.d0, -pm.imag - self.context.d1
+            jac[297 + idx, 26 + idx] = (2 * np.maximum(abs(ap) - 126.8, 0) - 2 * np.maximum(abs(am) - 126.8, 0)) / (2 * eps)
+            jac[321 + idx, 26 + idx] = (2 * np.maximum(abs(bp) - 126.8, 0) - 2 * np.maximum(abs(bm) - 126.8, 0)) / (2 * eps)
+        m_row = 297 if self.bw else 345
+        base = self.row.coef.astype(float)
+        t0, t1, tm = float(theta[0]), float(theta[1]), float(theta[self.matrix_start])
+
+        def _mpen(v: float) -> float:
+            return 5 * max(abs(v) - 2047.0, 0.0) / 1024
+
+        jac[m_row + 0, 0] = (_mpen(base[0, 0] + 1024 * (t0 + eps)) - _mpen(base[0, 0] + 1024 * (t0 - eps))) / (2 * eps)
+        m01_0p = base[0, 1] + 1024 * (-(t0 + eps) - t1) + tm * 1024
+        m01_0m = base[0, 1] + 1024 * (-(t0 - eps) - t1) + tm * 1024
+        jac[m_row + 1, 0] = (_mpen(m01_0p) - _mpen(m01_0m)) / (2 * eps)
+        m01_1p = base[0, 1] + 1024 * (-t0 - (t1 + eps)) + tm * 1024
+        m01_1m = base[0, 1] + 1024 * (-t0 - (t1 - eps)) + tm * 1024
+        jac[m_row + 1, 1] = (_mpen(m01_1p) - _mpen(m01_1m)) / (2 * eps)
+        m01_mp = base[0, 1] + 1024 * (-t0 - t1) + (tm + eps) * 1024
+        m01_mm = base[0, 1] + 1024 * (-t0 - t1) + (tm - eps) * 1024
+        jac[m_row + 1, self.matrix_start] = (_mpen(m01_mp) - _mpen(m01_mm)) / (2 * eps)
+        jac[m_row + 2, 1] = (_mpen(base[0, 2] + 1024 * (t1 + eps)) - _mpen(base[0, 2] + 1024 * (t1 - eps))) / (2 * eps)
+        if not self.bw:
+            k6 = np.arange(6)
+            b6 = base[1:].ravel()
+            t6 = theta[self.matrix_start + 1 :]
+            mp = 5 * np.maximum(abs(b6 + (t6 + eps) * 1024) - 2047, 0) / 1024
+            mm_v = 5 * np.maximum(abs(b6 + (t6 - eps) * 1024) - 2047, 0) / 1024
+            jac[m_row + 3 + k6, self.matrix_start + 1 + k6] = (mp - mm_v) / (2 * eps)
+        return jac
+
+    def _raw_jacobian_block(
+        self,
+        state: State,
+        pre: np.ndarray,
+        y: np.ndarray,
+        ci: np.ndarray,
+        cl: np.ndarray,
+        basis: np.ndarray | None,
+        multiplier: np.ndarray | None,
+        basis_x: np.ndarray,
+    ) -> np.ndarray:
+        eps = 1e-3
+        n = len(pre)
+        core_jac = np.empty((n, 3, 3))
+        core_jac[:, :, 0] = (self._rgb_with_multiplier(y + eps, ci, multiplier) - self._rgb_with_multiplier(y - eps, ci, multiplier)) / (
+            2 * eps
+        )
+        core_jac[:, :, 1] = (self._rgb_with_multiplier(y, ci + eps, multiplier) - self._rgb_with_multiplier(y, ci - eps, multiplier)) / (
+            2 * eps
+        )
+        core_jac[:, :, 2] = (
+            self._rgb_with_multiplier(y, ci + 1j * eps, multiplier) - self._rgb_with_multiplier(y, ci - 1j * eps, multiplier)
+        ) / (2 * eps)
+        jac = np.zeros((n, 3, self.size))
+        jac[:, :, 0] = core_jac[:, :, 0] * (pre[:, 0] - pre[:, 1])[:, None]
+        jac[:, :, 1] = core_jac[:, :, 0] * (pre[:, 2] - pre[:, 1])[:, None]
+        dpre = np.einsum("nrc,cd->nrd", core_jac, state.matrix / 1024)
+        if not self.bw:
+            if basis is None:
+                raise ArithmeticError("missing sector kernel basis")
+            dc = ci[:, None] * (basis * self.table.gain) * (self.context.S_eff * state.z)[None, :]
+            jac[:, :, 2:26], jac[:, :, 26:50] = rgb_jacobian(dc), rgb_jacobian(1j * self.table.k * dc)
+            lookup_jac = np.empty((n, 3, 2))
+            lookup_jac[:, :, 0] = (self._core(state, y, ci, cl + eps) - self._core(state, y, ci, cl - eps)) / (2 * eps)
+            lookup_jac[:, :, 1] = (self._core(state, y, ci, cl + 1j * eps) - self._core(state, y, ci, cl - 1j * eps)) / (2 * eps)
+            dpre += np.einsum("nrc,cd->nrd", lookup_jac, self.factory.effective(100.0)[1:])
+        for channel in range(3):
+            start = self.qstart + (channel * 33 if self.nc == 3 else 0)
+            jac[:, :, start : start + 33] += dpre[:, :, channel, None] * basis_x[:, channel, None, :]
+        jac[:, :, self.matrix_start] = core_jac[:, :, 0] * pre[:, 1, None]
+        if not self.bw:
+            for row in range(2):
+                for channel in range(3):
+                    jac[:, :, self.matrix_start + 1 + row * 3 + channel] = core_jac[:, :, row + 1] * pre[:, channel, None]
+        return jac
+
+    def raw_forward(
+        self, theta: np.ndarray
+    ) -> tuple[State, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None, np.ndarray | None]:
+        """仅计算前向 RGB 与复用的扇区基/倍率，供色相守卫按活跃行按需展开雅可比。"""
         state = self.state(theta)
         curves = np.repeat(state.curves, 3, axis=0) if self.nc == 1 else state.curves
         pre = np.einsum("ncj,cj->nc", self.basis, curves)
-        raw, y, ci, cl = self._forward(state, pre)
+        raw, y, ci, cl, basis, multiplier = self._forward_parts(state, pre)
+        return state, pre, raw, y, ci, cl, basis, multiplier
+
+    def raw_jacobian_rows(
+        self,
+        state: State,
+        pre: np.ndarray,
+        y: np.ndarray,
+        ci: np.ndarray,
+        cl: np.ndarray,
+        basis: np.ndarray | None,
+        multiplier: np.ndarray | None,
+        indices: np.ndarray,
+    ) -> np.ndarray:
+        """只对指定样本行计算与 evaluate() 逐位一致的前向雅可比块。"""
+        return self._raw_jacobian_block(
+            state,
+            pre[indices],
+            y[indices],
+            ci[indices],
+            cl[indices],
+            None if basis is None else basis[indices],
+            None if multiplier is None else multiplier[indices],
+            self.basis[indices],
+        )
+
+    def evaluate(self, theta: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        if self.cache is not None and np.array_equal(self.cache[0], theta):
+            return self.cache[1], self.cache[2]
+        state, pre, raw, y, ci, cl, basis, multiplier = self.raw_forward(theta)
         eps = 1e-3
         loss_jac = np.empty((len(raw), 3, 3))
         for channel in range(3):
             delta = np.zeros_like(raw)
             delta[:, channel] = eps
             loss_jac[:, :, channel] = (self._loss(raw + delta) - self._loss(raw - delta)) / (2 * eps)
-        core_jac = np.empty((len(raw), 3, 3))
-        core_jac[:, :, 0] = (self._core(state, y + eps, ci, cl) - self._core(state, y - eps, ci, cl)) / (2 * eps)
-        core_jac[:, :, 1] = (self._core(state, y, ci + eps, cl) - self._core(state, y, ci - eps, cl)) / (2 * eps)
-        core_jac[:, :, 2] = (self._core(state, y, ci + 1j * eps, cl) - self._core(state, y, ci - 1j * eps, cl)) / (2 * eps)
-        jac = np.zeros((len(raw), 3, self.size))
-        jac[:, :, 0] = core_jac[:, :, 0] * (pre[:, 0] - pre[:, 1])[:, None]
-        jac[:, :, 1] = core_jac[:, :, 0] * (pre[:, 2] - pre[:, 1])[:, None]
-        dpre = np.einsum("nrc,cd->nrd", core_jac, state.matrix / 1024)
-        if not self.bw:
-            basis = self.table.kernel_weights(mm.hue_deg(cl), abs(cl))
-            dc = ci[:, None] * (basis * self.table.gain) * (self.context.S_eff * state.z)[None, :]
-            jac[:, :, 2:26], jac[:, :, 26:50] = rgb_jacobian(dc), rgb_jacobian(1j * self.table.k * dc)
-            lookup_jac = np.empty((len(raw), 3, 2))
-            lookup_jac[:, :, 0] = (self._core(state, y, ci, cl + eps) - self._core(state, y, ci, cl - eps)) / (2 * eps)
-            lookup_jac[:, :, 1] = (self._core(state, y, ci, cl + 1j * eps) - self._core(state, y, ci, cl - 1j * eps)) / (2 * eps)
-            dpre += np.einsum("nrc,cd->nrd", lookup_jac, self.factory.effective(100.0)[1:])
-        for channel in range(3):
-            start = self.qstart + (channel * 33 if self.nc == 3 else 0)
-            jac[:, :, start : start + 33] += dpre[:, :, channel, None] * self.basis[:, channel, None, :]
-        jac[:, :, self.matrix_start] = core_jac[:, :, 0] * pre[:, 1, None]
-        if not self.bw:
-            for row in range(2):
-                for channel in range(3):
-                    jac[:, :, self.matrix_start + 1 + row * 3 + channel] = core_jac[:, :, row + 1] * pre[:, channel, None]
+        jac = self._raw_jacobian_block(state, pre, y, ci, cl, basis, multiplier, self.basis)
         data_jac = np.einsum("nrc,ncp->nrp", loss_jac, jac).reshape(-1, self.size)
         constraints = self.constraints(theta)
-        constraint_jac = np.empty((len(constraints), self.size))
-        for j in range(self.size):
-            delta = np.zeros(self.size)
-            delta[j] = 1e-5
-            constraint_jac[:, j] = (self.constraints(theta + delta) - self.constraints(theta - delta)) / 2e-5
+        constraint_jac = self._constraint_jacobian(theta, state)
         residual = np.r_[self._loss(raw).ravel(), self.regularizer @ (theta - self.theta0), constraints]
         derivative = np.vstack([data_jac, self.regularizer, constraint_jac])
         self.raw_state = theta.copy(), raw.copy(), jac.copy()

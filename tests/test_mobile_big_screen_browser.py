@@ -25,7 +25,7 @@ from test_g250 import _need_g185_or_g250
 from test_mobile_camera_recipe_browser import _card250_pair, _prereq
 from test_mobile_ui_browser import RUNTIME, _need
 
-pytestmark = [pytest.mark.browser_serial, pytest.mark.browser_alone]
+pytestmark = pytest.mark.browser_serial
 
 REPO = Path(__file__).resolve().parents[1]
 DIST = Path(os.environ.get("GXR_BIG_SCREEN_DIST", "") or REPO / "mobile" / "dist")
@@ -59,10 +59,13 @@ def _run(tmp_path: Path) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str
     }
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    from support import shared_browser
+
+    runtime_path, env = shared_browser.runtime_for_driver(RUNTIME, REAL_HOME)
     proc = subprocess.run(
-        ["node", str(DRIVER), str(RUNTIME), str(manifest_path)],
+        ["node", str(DRIVER), str(runtime_path), str(manifest_path)],
         cwd=REPO,
-        env={**os.environ, "HOME": str(REAL_HOME)},
+        env=env,
         check=False,
         capture_output=True,
         text=True,

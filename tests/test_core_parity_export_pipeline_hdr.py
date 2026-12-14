@@ -41,6 +41,7 @@ from support import export_source_cases as xs
 from support import export_source_run as xr
 from support import hdr_parity as hp
 from support import host_libm as hl
+from support import tiers
 from support.core_cli import require_cli, run_json
 from support.export_pipeline_cases import (
     check,
@@ -287,10 +288,16 @@ def test_hdr_real_pairs_match_export_finish(long_edge: int | None, tmp_path: Pat
     h = xs.make_home(tmp_path / "home", DAT)
     tally: dict[str, int] = {}
     libm = {"cases": 0, "values": 0, "unattributed": 0}
-    pairs = _pairs(10)
+    all_pairs = _pairs(10)
+    if tiers.is_full():
+        pairs = all_pairs
+        case_offset = 0
+    else:
+        pairs = tiers.stratified_pick(all_pairs, 3, key=lambda p: tiers.folder_group(p[0]))
+        case_offset = 0 if long_edge is None else 3
     with cjk_fonts((FIXTURE_CJK,)):
         for idx, (dng, jpg) in enumerate(pairs):
-            case = CASES[idx % len(CASES)]
+            case = CASES[(case_offset + idx) % len(CASES)]
             out = run_hdr_case(h, tmp_path, monkeypatch, f"H{long_edge or 0}{idx:02d}", dng, jpg if case[2] else None, case, long_edge)
             key = f"hdr={out['hdr']}/{out['reason']}/{'ink' if out['ink'] else 'no-ink'}/{out['how']}"
             tally[key] = tally.get(key, 0) + 1

@@ -33,6 +33,7 @@ from gxr_studio.hdr import derived as hdr_derived
 from gxr_studio.hdr import gain as g
 from gxr_studio.library.store import Library
 from gxr_studio.raw import open_dng
+from support import tiers
 from test_halfframe_p0 import (
     REPO,
     _clear_desktop_cache,
@@ -140,9 +141,10 @@ def test_field_card250_export_hdr_diptych_singles_both_and_gain_sanity(
     assert len(by_idx) == 6
     lib.close()
 
+    selected_pairs = ((1, 2, "left"), (3, 4, "right"), (5, 6, "left")) if tiers.is_full() else ((1, 2, "left"), (3, 4, "right"))
     max_gains_boosted: list[float] = []
     with TestClient(create_app(settings), base_url=f"http://127.0.0.1:{PORT}", headers={"X-GXR-Token": settings.token}) as client:
-        for i1, i2, want_half in ((1, 2, "left"), (3, 4, "right"), (5, 6, "left")):
+        for i1, i2, want_half in selected_pairs:
             sid2 = by_idx[i2]["shot_id"]
             ori = int(by_idx[i2].get("orientation") or 1)
 

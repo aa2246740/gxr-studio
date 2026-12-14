@@ -268,7 +268,8 @@ async function runHeld() {
   const before = await calibState(a.page);
   let shares = await a.page.evaluate(() => window.__shareLog.calls.length);
   await exportFromGrid(a.page, [manifest.stem], '小', '高', null, { hdr: false });
-  await a.page.waitForTimeout(1000);
+  await a.page.waitForFunction(() => Boolean(window.__gxrBook?.loadingDefault), null, { timeout: 10_000 });
+  await a.page.waitForTimeout(350);
   const waiting = await a.page.evaluate(() => ({ batch: window.__devExport?.flow?.current() != null, loading: window.__gxrBook.loadingDefault }));
   writeFileSync(release, '');
   const heldFiles = await shareReady(a.page, 'held-', shares);
@@ -332,13 +333,14 @@ async function runHeldQuick() {
   const c = await quickPage('quick-C');
   let shares = await c.page.evaluate(() => window.__shareLog.calls.length);
   for (let i = 0; i < 3; i += 1) await tapExport(c.page);
-  await c.page.waitForTimeout(1000);
+  await c.page.waitForFunction(() => Boolean(window.__gxrBook?.loadingDefault), null, { timeout: 10_000 });
+  await c.page.waitForTimeout(350);
   const waiting = await c.page.evaluate(() => ({ batch: window.__devExport?.flow?.current() != null, loading: window.__gxrBook.loadingDefault }));
   writeFileSync(release, '');
   await waitPhase(c.page, ['ready']);
   const ready = await batchNow(c.page);
   const quickFiles = await shareReady(c.page, 'quick-held-', shares);
-  await c.page.waitForTimeout(1500);
+  await c.page.waitForTimeout(450);
   const settled = { batch: await batchNow(c.page), shares: (await c.page.evaluate(() => window.__shareLog.calls.length)) - shares };
   // 默认校准已经落定：再点一次，这一批就是按默认校准做的，和上面那一张应该一样。
   shares = await c.page.evaluate(() => window.__shareLog.calls.length);
@@ -363,7 +365,7 @@ async function runHeldQuick() {
   await waitPhase(d.page, ['ready']);
   const readyD = await batchNow(d.page);
   const timeoutFiles = await shareReady(d.page, 'quick-timeout-', shares);
-  await d.page.waitForTimeout(9000);
+  await d.page.waitForTimeout(5000);
   const laterD = { batch: await batchNow(d.page), shares: (await d.page.evaluate(() => window.__shareLog.calls.length)) - shares, loading: await d.page.evaluate(() => window.__gxrBook.loadingDefault) };
   // 放行之后再点一次：按默认校准做，和到时开始的那一张（中性转换）不同。
   writeFileSync(release, '');
@@ -407,7 +409,8 @@ async function runHeldOffImage() {
   rmSync(release, { force: true });
   const e = await quickPage('off-E');
   await offImageSheet(e.page);
-  await e.page.waitForTimeout(1000);
+  await e.page.waitForFunction(() => Boolean(window.__gxrBook?.loadingDefault), null, { timeout: 10_000 });
+  await e.page.waitForTimeout(350);
   const waiting = await e.page.evaluate(() => ({ ready: document.querySelector('.ms.off-image-sheet')?.dataset.ready === '1', loading: window.__gxrBook.loadingDefault }));
   writeFileSync(release, '');
   const heldFiles = await offImageExport(e.page, 'off-held-');

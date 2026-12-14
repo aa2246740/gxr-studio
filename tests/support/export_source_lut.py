@@ -58,7 +58,9 @@ def _gate_b(py: np.ndarray, rs: np.ndarray, at: np.ndarray, or_u8: np.ndarray, o
 
 def display_gate(tmp: Path, cube: Path, spec: dict[str, Any], base: np.ndarray, py: np.ndarray, rs: np.ndarray, label: str) -> tuple[int, int]:
     flat = base.reshape(-1, 3)
-    uniq, first, inv = np.unique(flat, axis=0, return_index=True, return_inverse=True)
+    packed = (flat[:, 0].astype(np.uint32) << 16) | (flat[:, 1].astype(np.uint32) << 8) | flat[:, 2].astype(np.uint32)
+    _packed_uniq, first, inv = np.unique(packed, return_index=True, return_inverse=True)
+    uniq = flat[first]
     inv = inv.reshape(-1)
     rs_flat, py_flat = rs.reshape(-1, 3), py.reshape(-1, 3)
     rs_uniq = rs_flat[first]

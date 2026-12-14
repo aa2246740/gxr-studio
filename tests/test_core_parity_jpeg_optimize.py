@@ -32,6 +32,7 @@ from PIL.TiffImagePlugin import IFDRational
 from gxr_studio import export as export_mod
 from gxr_studio.export import ExportError, ExportOptions, _finish, source_exif, srgb_icc
 from gxr_studio.finish.compose import load_jpeg
+from support import tiers
 from support.core_cli import require_cli, run_json
 from support.export_pipeline_cases import (
     anon_ids,
@@ -348,9 +349,11 @@ def test_strip_helper_on_synthetic(pinned_icc: bytes) -> None:
 
 
 def test_real_photos_whole_file(tmp_path: Path, pinned_icc: bytes) -> None:
+    target = REAL_COUNT if tiers.is_full() else 5
     pairs = real_pairs(REAL_COUNT)
     if len(pairs) < REAL_COUNT:
         missing("captures/ 真实样本不足 20 张（jpeg-optimize）")
+    pairs = pairs[:target]
     files = 0
     for i, (jpg, _dng) in enumerate(pairs):
         rgb = load_jpeg(jpg, None)
@@ -376,7 +379,7 @@ def test_real_photos_whole_file(tmp_path: Path, pinned_icc: bytes) -> None:
             files += 1
     note("jpeg_optimize_real_photos", len(pairs))
     note("jpeg_optimize_real_files", files)
-    check(files >= REAL_COUNT * len(TIERS), "fewer real files than planned")
+    check(files >= target * len(TIERS), "fewer real files than planned")
 
 
 def _spec(tmp: Path, tag: str, **fields: Any) -> Path:

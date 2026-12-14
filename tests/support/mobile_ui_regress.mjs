@@ -173,7 +173,7 @@ async function openAndRead(page, id) {
     null,
     { timeout: 60_000 },
   );
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(150);
   const sheet = await page.locator('[data-state="unreadable"]').count();
   const out = {
     screen: await page.locator('.app').getAttribute('data-screen'),
@@ -215,7 +215,7 @@ const CASES = {
       await page.waitForSelector('[data-screen="grid"]');
       await pick(page, [{ name: aName, mimeType: 'application/octet-stream', buffer: readFileSync(manifest.dngs[2]) }]);
       await page.locator(`.cell[data-id="${a}"]`).click();
-      await page.waitForTimeout(3000);
+      await page.waitForTimeout(900);
       const queued = await page.evaluate(() => window.__uploads.length);
       await page.getByRole('button', { name: '照片', exact: true }).click();
       await page.waitForSelector('[data-screen="grid"]');
@@ -227,7 +227,8 @@ const CASES = {
       // 放行：旧上传过期不记，排队的新版本落地。提示还开着。
       await page.evaluate(() => window.__gpuRelease());
       await page.waitForFunction(() => window.__uploads.length === 2 && window.__uploads.every((row) => row.done), null, { timeout: 120_000 });
-      await page.waitForTimeout(1000);
+      await page.waitForSelector('[data-state="card-removed"]', { timeout: 10_000 });
+      await page.waitForTimeout(200);
       const after = {
         dialog: await page.locator('[data-state="card-removed"]').innerText(),
         subtitle: await page.locator('.nav small').innerText(),
@@ -289,7 +290,7 @@ const CASES = {
       await page.waitForSelector('[data-screen="start"]');
       const mark = await page.evaluate(() => window.__made.length);
       await page.evaluate(() => window.__thumbHeld.splice(0).forEach((run) => run()));
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(450);
       const after = await page.evaluate((from) => {
         const made = window.__made.slice(from);
         return { made: made.length, open: made.filter((bitmap) => !bitmap.__closed && bitmap.width > 0).length };
@@ -364,12 +365,12 @@ const CASES = {
       await pick(page, [{ name, mimeType: 'application/octet-stream', buffer: newBytes }]);
       await page.locator('.cell').first().click();
       // 给新版本足够时间：旧代码里它会先装好、先出第一帧。
-      await page.waitForTimeout(4000);
+      await page.waitForTimeout(1200);
       const beforeRelease = await page.evaluate(() => ({ uploads: window.__uploads.map((row) => row.done), label: document.querySelector('.editor .lbl')?.textContent ?? '' }));
       const released = await page.evaluate(() => window.__gpuRelease());
       await page.waitForFunction(() => window.__uploads.length >= 2 && window.__uploads.every((row) => row.done), null, { timeout: 120_000 });
       await label();
-      await page.waitForTimeout(500);
+      await page.waitForTimeout(150);
       await page.getByRole('button', { name: '照片', exact: true }).click();
       await page.waitForSelector('[data-screen="grid"]');
       await page.locator('.cell').first().click();
@@ -461,7 +462,7 @@ const CASES = {
           return original(...args);
         };
       });
-      await page.waitForTimeout(2000);
+      await page.waitForTimeout(700);
       const idleCalls = await page.evaluate(() => window.__histCalls);
       const slider = page.locator('input[data-key="exposure_ev"]');
       const box = await slider.boundingBox();
@@ -473,10 +474,10 @@ const CASES = {
       }
       await page.mouse.up();
       await waitDrawn(first.version);
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(450);
       const dragged = await histState();
       const dragCalls = await page.evaluate(() => window.__histCalls);
-      await page.waitForTimeout(2000);
+      await page.waitForTimeout(700);
       const settledCalls = (await page.evaluate(() => window.__histCalls)) - dragCalls;
       const exposure = await page.locator('.editor .band-adjust-hd .val').innerText();
       const title = (await page.locator('.editor').getAttribute('data-photo')) ?? '';
@@ -721,7 +722,7 @@ const CASES = {
           }));
         const fresh = await read();
         const released = await page.evaluate((override) => window.__release(override || undefined), variant.override);
-        await page.waitForTimeout(1500);
+        await page.waitForTimeout(450);
         const after = await read();
         results[label] = { fresh, released, after, errors };
       } finally {
@@ -748,7 +749,7 @@ const CASES = {
       await page.locator('.cell').first().click();
       await page.waitForFunction(() => document.querySelector('.app')?.dataset.frame === '1', null, { timeout: 120_000 });
       const first = await editorState(page);
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(350);
       await swipeLeft(page);
       await page.waitForFunction((prev) => document.querySelector('.editor')?.dataset.photo !== prev, first.title, { timeout: 30_000 });
       await page.waitForFunction(() => document.querySelector('.editor .lbl')?.textContent.includes('中性转换'), null, { timeout: 120_000 });

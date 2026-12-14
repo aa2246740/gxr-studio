@@ -83,23 +83,36 @@ class GuardedProblem:
         delta = np.angle(chroma[self.right] / np.where(abs(chroma[self.left]) > 1e-12, chroma[self.left], 1)) * 180 / np.pi
         reverse = (abs(chroma[self.left]) >= 2) & (abs(chroma[self.right]) >= 2) & (delta / 0.5 < -0.001)
         self.protect = np.asarray(eligible, bool) & ~reverse
+        self._cache: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
 
     def evaluate(self, theta: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        if self._cache is not None and np.array_equal(self._cache[0], theta):
+            return self._cache[1], self._cache[2]
         residual, jacobian = self.primary.evaluate(theta)
-        self.fixture.evaluate(theta)
-        if self.fixture.raw_state is None:
-            raise ArithmeticError("missing fixed-fixture forward state")
-        _point, raw, jac = self.fixture.raw_state
+        state, pre, raw, y, ci, cl, basis, multiplier = self.fixture.raw_forward(theta)
         rgb = np.clip(raw, 0, 255)
-        jac = jac * ((raw > 0) & (raw < 255))[:, :, None]
         chroma = mm.ycbcr(rgb)[1]
-        chroma_derivative = np.array([-0.168736 + 0.5j, -0.331264 - 0.418688j, 0.5 - 0.081312j])
-        dchroma = np.einsum("c,ncp->np", chroma_derivative, jac)
         a, b = self.left, self.right
         delta = np.angle(chroma[b] / np.where(abs(chroma[a]) > 1e-12, chroma[a], 1)) * 180 / np.pi
         active = self.protect & (abs(chroma[a]) >= 2) & (abs(chroma[b]) >= 2) & (delta < 0)
         penalty = 40.0 * np.minimum(delta, 0) * active
-        direction = np.zeros_like(dchroma)
-        np.divide(dchroma, chroma[:, None], out=direction, where=abs(chroma[:, None]) > 1e-12)
-        derivative = 40.0 * (direction[b] - direction[a]).imag * 180 / np.pi * active[:, None]
-        return np.r_[residual, penalty], np.vstack([jacobian, derivative])
+        derivative = np.zeros((len(a), self.primary.size))
+        if active.any():
+            act_rows = np.flatnonzero(active)
+            a_act, b_act = a[act_rows], b[act_rows]
+            need = np.unique(np.r_[a_act, b_act])
+            jac_sub = self.fixture.raw_jacobian_rows(state, pre, y, ci, cl, basis, multiplier, need)
+            raw_sub = raw[need]
+            jac_sub = jac_sub * ((raw_sub > 0) & (raw_sub < 255))[:, :, None]
+            chroma_derivative = np.array([-0.168736 + 0.5j, -0.331264 - 0.418688j, 0.5 - 0.081312j])
+            dchroma_sub = np.einsum("c,ncp->np", chroma_derivative, jac_sub)
+            chroma_sub = chroma[need]
+            direction_sub = np.zeros_like(dchroma_sub)
+            np.divide(dchroma_sub, chroma_sub[:, None], out=direction_sub, where=abs(chroma_sub[:, None]) > 1e-12)
+            pos_a = np.searchsorted(need, a_act)
+            pos_b = np.searchsorted(need, b_act)
+            derivative[act_rows] = 40.0 * (direction_sub[pos_b] - direction_sub[pos_a]).imag * 180 / np.pi
+        out_res = np.r_[residual, penalty]
+        out_jac = np.vstack([jacobian, derivative])
+        self._cache = theta.copy(), out_res, out_jac
+        return out_res, out_jac

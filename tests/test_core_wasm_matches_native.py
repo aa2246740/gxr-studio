@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from support import tiers
 from support.dng_writer import write_dng
 from support.wasm_check import CLI, run_area
 from test_core_parity_raw import REAL, _pattern, hostile_cases, strips_over_the_limit
@@ -29,7 +30,8 @@ def _missing(message: str) -> None:
 def test_wasm_describe_and_half_codes_match_cli(tmp_path: Path) -> None:
     if not REAL:
         _missing("no real DNGs for the wasm comparison")
-    proc = run_area("raw", REAL, tmp_path)
+    picked = REAL if tiers.is_full() else REAL[:4]
+    proc = run_area("raw", picked, tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
 

@@ -14,6 +14,8 @@
 make setup
 make dev
 make check
+make check-static
+make check-full
 make test
 make test-serial
 make lint

@@ -119,11 +119,13 @@ def _verify_display_lut_gate_b(
     quality: int,
     long_edge: int | None,
     label: str,
+    base_cache: dict[str, tuple[np.ndarray, bool, dict[str, str], int]] | None = None,
+    cache_key: str = "",
 ) -> tuple[bool, int]:
     """Display 域 LUT 跑在 RAW 或 JPG-only 上时的 Gate A/B 判定（Manager post-r1 P2-01 规范修订）。
 
     Display LUT 允许以「逐字节相同」或「export-source Gate A=0 + Gate B 逐点归因且用 Rust 底图重走桌面成片逐字节相同」通过；
-    未套 LUT 的相机 JPG 与全部 Log / 场景 LUT 仍严格要求逐字节一致。
+    未套 LUT 的相机 JPG 与全部 Log / 场景 LUT 仍严格要求逐字节一致。同一照片在 full/small 之间共享全尺寸底图与 Gate A/B。
     """
     if phone_bytes == desk_bytes:
         return True, 0
@@ -135,75 +137,81 @@ def _verify_display_lut_gate_b(
     from support import export_source_lut as gates
     from support.core_cli import run_json
 
-    gdir = tmp_path / f"gate-{label}"
-    gdir.mkdir(exist_ok=True)
-    plain_side = {k: v for k, v in side.items() if k != "lut"}
-    b_py, _f1, _l1 = serve_mod.color_image(
-        desk.render, shot, parse_edit(plain_side), max_edge=None, quality=95, lib=desk.lib, base="auto", full=True
-    )
-    py_base, from_raw, base_labels = serve_mod.color_image(
-        desk.render, shot, parse_edit(side), max_edge=None, quality=95, lib=desk.lib, base="auto", full=True
-    )
+    cached = base_cache.get(cache_key) if base_cache is not None and cache_key else None
+    if cached is not None:
+        rs_base, from_raw, base_labels, n_b = cached
+    else:
+        gdir = tmp_path / f"gate-{label}"
+        gdir.mkdir(exist_ok=True)
+        plain_side = {k: v for k, v in side.items() if k != "lut"}
+        b_py, _f1, _l1 = serve_mod.color_image(
+            desk.render, shot, parse_edit(plain_side), max_edge=None, quality=95, lib=desk.lib, base="auto", full=True
+        )
+        py_base, from_raw, base_labels = serve_mod.color_image(
+            desk.render, shot, parse_edit(side), max_edge=None, quality=95, lib=desk.lib, base="auto", full=True
+        )
 
-    shot_json = gdir / "shot.json"
-    side_json = gdir / "side.json"
-    spec_json = gdir / "spec.json"
-    rs_base_npy = gdir / "rsbase.npy"
-    shot_json.write_text(json.dumps(shot), encoding="utf-8")
-    side_json.write_text(json.dumps({k: v for k, v in side.items() if k in ("recipe", "adjust", "lut")}), encoding="utf-8")
-    spec_json.write_text(json.dumps(cube_spec), encoding="utf-8")
+        shot_json = gdir / "shot.json"
+        side_json = gdir / "side.json"
+        spec_json = gdir / "spec.json"
+        rs_base_npy = gdir / "rsbase.npy"
+        shot_json.write_text(json.dumps(shot), encoding="utf-8")
+        side_json.write_text(json.dumps({k: v for k, v in side.items() if k in ("recipe", "adjust", "lut")}), encoding="utf-8")
+        spec_json.write_text(json.dumps(cube_spec), encoding="utf-8")
 
-    dng_rel = (shot.get("files") or {}).get("dng", {}).get("relpath")
-    jpg_rel = (shot.get("files") or {}).get("jpg", {}).get("relpath")
-    dng_path = desk.lib.root / dng_rel if dng_rel else None
-    jpg_path = desk.lib.root / jpg_rel if jpg_rel else None
-    dat_path = desk.home / "camera-data" / "dat-template" / "GXRCE.DAT"
-    check(dat_path.is_file(), "desktop DAT path present")
-    entry_args: list[str] = []
-    if "recipe" in side:
-        r = side["recipe"]
-        sel_json = gdir / "sel.json"
-        sel_json.write_text(json.dumps({k: v for k, v in r.items() if k != "memory"}), encoding="utf-8")
-        entry_bin = gdir / "entry.bin"
-        c_res, p_res = run_json(["color-resolve", "--dat", str(dat_path), "--recipe", str(sel_json)])
-        cli_ok(c_res, p_res, "color-resolve for display LUT gate")
-        entry_bin.write_bytes(bytes.fromhex(p_res["entry"]))
-        entry_args = ["--entry", str(entry_bin)]
+        dng_rel = (shot.get("files") or {}).get("dng", {}).get("relpath")
+        jpg_rel = (shot.get("files") or {}).get("jpg", {}).get("relpath")
+        dng_path = desk.lib.root / dng_rel if dng_rel else None
+        jpg_path = desk.lib.root / jpg_rel if jpg_rel else None
+        dat_path = desk.home / "camera-data" / "dat-template" / "GXRCE.DAT"
+        check(dat_path.is_file(), "desktop DAT path present")
+        entry_args: list[str] = []
+        if "recipe" in side:
+            r = side["recipe"]
+            sel_json = gdir / "sel.json"
+            sel_json.write_text(json.dumps({k: v for k, v in r.items() if k != "memory"}), encoding="utf-8")
+            entry_bin = gdir / "entry.bin"
+            c_res, p_res = run_json(["color-resolve", "--dat", str(dat_path), "--recipe", str(sel_json)])
+            cli_ok(c_res, p_res, "color-resolve for display LUT gate")
+            entry_bin.write_bytes(bytes.fromhex(p_res["entry"]))
+            entry_args = ["--entry", str(entry_bin)]
 
-    args = [
-        "source-color-image",
-        "--shot",
-        str(shot_json),
-        "--edit",
-        str(side_json),
-        "--base",
-        "auto",
-        "--dat",
-        str(dat_path),
-        "--calib",
-        str(calib.calib_dir(desk.home)),
-        "--binding",
-        desk.binding(),
-        "--cube",
-        str(cube_path),
-        "--space",
-        str(spec_json),
-        "--out",
-        str(rs_base_npy),
-        *entry_args,
-    ]
-    if dng_path is not None:
-        args += ["--dng", str(dng_path)]
-    if jpg_path is not None:
-        jpg_npy = gdir / "jpg.npy"
-        np.save(jpg_npy, mx.decoded(jpg_path))
-        args += ["--jpg", str(jpg_npy)]
-    code, payload = run_json(args, timeout=600)
-    cli_ok(code, payload, "source-color-image for display LUT gate")
-    rs_base = np.load(rs_base_npy)
+        args = [
+            "source-color-image",
+            "--shot",
+            str(shot_json),
+            "--edit",
+            str(side_json),
+            "--base",
+            "auto",
+            "--dat",
+            str(dat_path),
+            "--calib",
+            str(calib.calib_dir(desk.home)),
+            "--binding",
+            desk.binding(),
+            "--cube",
+            str(cube_path),
+            "--space",
+            str(spec_json),
+            "--out",
+            str(rs_base_npy),
+            *entry_args,
+        ]
+        if dng_path is not None:
+            args += ["--dng", str(dng_path)]
+        if jpg_path is not None:
+            jpg_npy = gdir / "jpg.npy"
+            np.save(jpg_npy, mx.decoded(jpg_path))
+            args += ["--jpg", str(jpg_npy)]
+        code, payload = run_json(args, timeout=600)
+        cli_ok(code, payload, "source-color-image for display LUT gate")
+        rs_base = np.load(rs_base_npy)
 
-    n_a, n_b = gates.display_gate(gdir, cube_path, cube_spec, np.asarray(b_py), np.asarray(py_base), np.asarray(rs_base), label)
-    check(n_a >= 0 and n_b >= 0, "Gate A/B completed")
+        n_a, n_b = gates.display_gate(gdir, cube_path, cube_spec, np.asarray(b_py), np.asarray(py_base), np.asarray(rs_base), label)
+        check(n_a >= 0 and n_b >= 0, "Gate A/B completed")
+        if base_cache is not None and cache_key:
+            base_cache[cache_key] = (rs_base, from_raw, base_labels, int(n_b))
 
     # 把 Python color_image 替换成 rs_base 再走一次桌面成片，必须和手机文件逐字节相同。
     orig_ci = serve_mod.color_image
@@ -331,6 +339,7 @@ def test_mobile_ui_lut_end_to_end_parity_and_lifecycle(tmp_path: Path, pinned_ic
         exports = steps["exports"]
         gate_b_points: dict[str, int] = {}
         byte_equal: dict[str, bool] = {}
+        gate_base_cache: dict[str, tuple[np.ndarray, bool, dict[str, str], int]] = {}
 
         sdr_specs = [
             ("full-", exports["sdrFull"], 95, None),
@@ -374,6 +383,8 @@ def test_mobile_ui_lut_end_to_end_parity_and_lifecycle(tmp_path: Path, pinned_ic
                         quality,
                         long_edge,
                         case_id,
+                        base_cache=gate_base_cache,
+                        cache_key=stem,
                     )
                     byte_equal[case_id] = exact
                     gate_b_points[case_id] = nb

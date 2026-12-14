@@ -1,24 +1,44 @@
 name: ci
 
-# 全量测试只能手动触发（2026-11-10 机主定的测试规矩）：日常测试全在本地跑，合并前以本地 `make check` 通过为准；
-# GitHub 上的全量 CI 只在重大版本发布、机主明确要求时，到 Actions → ci → Run workflow 手动跑。
-# push 和 PR 不再自动触发。Windows 先不走任何 CI。
+# 全量/重型 CI 默认保留手动触发（2026-11-10 机主定规矩）。
+# 拆分并行 + 缓存后，全流程关键路径目标 <= 16 分钟（红线 <= 20 分钟）。
+# 经机主与统筹拍板后，可直接取消下方 pull_request 注释开启 PR 自动烟测/门禁：
+#   pull_request:
+#     branches: [main]
+#     paths-ignore:
+#       - "docs/**"
+#       - "**/*.md"
 on:
   workflow_dispatch:
+    inputs:
+      tier:
+        description: "Test tier (gate <= 20m, full = nightly exhaustive)"
+        required: false
+        default: "gate"
+        type: choice
+        options:
+          - gate
+          - full
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GXR_TEST_TIER: ${{ inputs.tier || 'gate' }}
+  GXR_FUZZ_JOBS: "4"
 
 jobs:
-  check:
+  static:
+    name: Static checks (lint, mypy, security, arch)
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
           python-version: "3.14"
-      - name: Time the locked install
-        run: python -c "import subprocess, time; started=time.perf_counter(); subprocess.check_call(['uv','sync','--frozen']); print(f'uv_sync_seconds {time.perf_counter()-started:.3f}')"
-      # 显卡预览引擎：核对提交的 web/assets/gpu/ 与 frontend/ 源码一致；一致性测试用 Chrome 的 SwiftShader（不需要显卡）
       - uses: pnpm/action-setup@v4
         with:
           version: 10.33.2
@@ -27,35 +47,232 @@ jobs:
           node-version: "22"
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      - name: Install frontend build tools
-        run: pnpm -C frontend install --frozen-lockfile
-      - name: Install mobile build tools
-        run: pnpm -C mobile install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: .mypy_cache_ci
+          key: mypy-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'uv.lock', 'src/**/*.py', 'src/**/*.pyi') }}
+          restore-keys: mypy-${{ runner.os }}-
+      - run: uv sync --frozen
+      - run: pnpm -C frontend install --frozen-lockfile
+      - name: Run parallel static checks
+        env:
+          MYPY_CACHE_DIR: .mypy_cache_ci
+          GXR_REQUIRE_FRONTEND: "1"
+        run: make check-static
+
+  core-and-mobile:
+    name: Build Rust CLI, WASM, and mobile dist
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.14"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: "1.93.1"
           targets: wasm32-unknown-unknown
           components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - uses: actions/cache@v4
+        id: wasm-bindgen-cache
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-0.2.130
       - name: Install wasm-bindgen-cli 0.2.130
+        if: steps.wasm-bindgen-cache.outputs.cache-hit != 'true'
         run: cargo install --locked wasm-bindgen-cli --version 0.2.130
-      - name: Lint, types, security, coverage
-        env:
-          PYTEST_ADDOPTS: "--force-reruns 0"
-          GXR_REQUIRE_FRONTEND: "1"
-          GXR_REQUIRE_GPU_TEST: "1"
-          GXR_FUZZ_JOBS: "4"
-        run: make check
-      - name: DAST-style endpoint checks
-        run: make dast
-      - name: Coverage and timing artifacts
-        if: always()
-        run: mkdir -p artifacts && cp -f .coverage artifacts/coverage.sqlite || true
+      - run: uv sync --frozen
+      - run: pnpm -C mobile install --frozen-lockfile
+      - name: Build and verify core + wasm + mobile
+        run: make core core-test core-wasm mobile-check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-mobile-dist
+          retention-days: 1
+          path: |
+            core/target/release/gxr-cli
+            mobile/src/wasm-pkg
+            mobile/dist
 
-  # macOS 完整测试套件。显卡一致性用 Chrome 的软件适配器，找不到适配器就失败（GXR_REQUIRE_GPU_TEST=1）。
-  tests:
+  test-compute:
+    name: Compute shards (${{ matrix.shard }}/3)
+    needs: core-and-mobile
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-mobile-dist
+      - run: chmod +x core/target/release/gxr-cli
+      - run: uv sync --frozen
+      - name: Run compute shard ${{ matrix.shard }}
+        env:
+          GXR_REQUIRE_CORE: "1"
+          GXR_REQUIRE_GPU_TEST: "1"
+        run: |
+          uv run --frozen python - <<'PY'
+          import os, subprocess, sys
+          shard = int("${{ matrix.shard }}")
+          total = 3
+          col = subprocess.check_output(
+              [sys.executable, "-I", "scripts/run_tests.py", "--collect-ids", "--collect-only", "-p", "no:cacheprovider"],
+              text=True,
+          )
+          normal = [line.split(" ", 2)[2] for line in col.splitlines() if line.startswith("NODEID normal ")]
+          by_file: dict[str, list[str]] = {}
+          for nid in normal:
+              by_file.setdefault(nid.split("::", 1)[0], []).append(nid)
+          files = sorted(by_file)
+          mine = [nid for idx, f in enumerate(files) if idx % total == shard for nid in by_file[f]]
+          plan = f"/tmp/ci-compute-{shard}.txt"
+          open(plan, "w", encoding="utf-8").write("\n".join(mine) + "\n")
+          env = {**os.environ, "COVERAGE_FILE": f".coverage.shard{shard}"}
+          rc = subprocess.call(
+              [
+                  sys.executable, "-I", "scripts/run_tests.py", "--exec-plan", plan, "--",
+                  "-q", "--durations=20", "--force-reruns", "0",
+                  "--cov=gxr_studio", "--cov-report=", "--cov-fail-under=0",
+                  *sorted({nid.split("::", 1)[0] for nid in mine}),
+              ],
+              env=env,
+          )
+          sys.exit(rc)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cov-shard-${{ matrix.shard }}
+          retention-days: 1
+          path: .coverage.shard${{ matrix.shard }}
+
+  test-browser:
+    name: Browser & DAST (${{ matrix.lane }}/2)
+    needs: core-and-mobile
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.14"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-mobile-dist
+      - run: chmod +x core/target/release/gxr-cli
+      - run: uv sync --frozen
+      - run: pnpm -C mobile install --frozen-lockfile
+      - name: Run browser lane ${{ matrix.lane }}
+        env:
+          GXR_REQUIRE_CORE: "1"
+          GXR_REQUIRE_GPU_TEST: "1"
+        run: |
+          uv run --frozen python - <<'PY'
+          import os, subprocess, sys
+          lane = int("${{ matrix.lane }}")
+          total = 2
+          col = subprocess.check_output(
+              [sys.executable, "-I", "scripts/run_tests.py", "--collect-ids", "--collect-only", "-p", "no:cacheprovider"],
+              text=True,
+          )
+          browser = [
+              line.split(" ", 2)[2]
+              for line in col.splitlines()
+              if line.startswith(("NODEID browser ", "NODEID alone "))
+          ]
+          by_file: dict[str, list[str]] = {}
+          for nid in browser:
+              by_file.setdefault(nid.split("::", 1)[0], []).append(nid)
+          files = sorted(by_file)
+          mine = [nid for idx, f in enumerate(files) if idx % total == lane for nid in by_file[f]]
+          if not mine:
+              sys.exit(0)
+          plan = f"/tmp/ci-browser-{lane}.txt"
+          open(plan, "w", encoding="utf-8").write("\n".join(mine) + "\n")
+          env = {**os.environ, "COVERAGE_FILE": f".coverage.browser{lane}"}
+          rc = subprocess.call(
+              [
+                  sys.executable, "-I", "scripts/run_tests.py", "--exec-plan", plan, "--",
+                  "-q", "--durations=20", "--force-reruns", "0",
+                  "--cov=gxr_studio", "--cov-report=", "--cov-fail-under=0",
+                  *sorted({nid.split("::", 1)[0] for nid in mine}),
+              ],
+              env=env,
+          )
+          sys.exit(rc)
+          PY
+      - name: DAST-style endpoint checks
+        if: matrix.lane == 0
+        run: make dast
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cov-browser-${{ matrix.lane }}
+          retention-days: 1
+          path: .coverage.browser${{ matrix.lane }}
+
+  coverage-gate:
+    name: Coverage >= 85%
+    needs: [test-compute, test-browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.14"
+      - run: uv sync --frozen
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cov-*
+          merge-multiple: true
+      - name: Combine and enforce coverage >= 85%
+        run: |
+          uv run --frozen coverage combine .coverage.*
+          uv run --frozen coverage report --fail-under=85
+
+  macos-gpu-verify:
+    name: macOS WebGPU & exclusive checks
     runs-on: macos-latest
-    # 限时，并在单个测试超过 5 分钟时打印所有线程的调用栈
-    timeout-minutes: 120
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -66,17 +283,18 @@ jobs:
         with:
           node-version: "22"
       - run: uv sync --frozen
-      - name: Full test suite
+      - name: Run macOS GPU and exclusive suite
         env:
-          PYTEST_ADDOPTS: "--force-reruns 0 -vv --maxfail=10 --durations=20 -o faulthandler_timeout=300"
+          PYTEST_ADDOPTS: "--force-reruns 0 --durations=20 -o faulthandler_timeout=300"
           GXR_REQUIRE_GPU_TEST: "1"
-          # 一次性的 CI 机器上显式指定浏览器；测试本身在 macOS 上不再自动退回系统 Chrome。
           GXR_CHROME: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-          GXR_FUZZ_JOBS: "4"
+          GXR_BROWSER_LANES: "2"
         run: uv run --frozen python -I scripts/run_tests.py
 
   security-report:
+    name: Bandit report artifact
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5

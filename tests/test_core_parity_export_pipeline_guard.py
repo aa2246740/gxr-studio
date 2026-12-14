@@ -27,213 +27,38 @@ Arguments are looked up the same way for every call: the positional slot first, 
 
 from __future__ import annotations
 
-import ast
+import importlib.util
 from pathlib import Path
+from typing import Any
 
 from support.export_pipeline_cases import check, lint_report
 
-TESTS = Path(__file__).resolve().parent
-SHORT = 40
+ROOT = Path(__file__).resolve().parents[1]
+TESTS = ROOT / "tests"
+
+
+def _redaction_mod() -> Any:
+    spec = importlib.util.spec_from_file_location("gxr_lint_test_redaction", ROOT / "scripts" / "lint_test_redaction.py")
+    check(spec is not None and spec.loader is not None, "redaction lint script missing")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("redaction lint script missing")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_REDACTION = _redaction_mod()
+lint = _REDACTION.lint
+PROBE = _REDACTION.PROBE
+SLIP_MARK = _REDACTION.SLIP_MARK
 
 
 def _files() -> list[Path]:
-    return sorted(
-        [
-            *TESTS.glob("test_core_parity_export_pipeline*.py"),
-            *TESTS.glob("test_core_parity_ink*.py"),
-            *TESTS.glob("test_mobile_ui_export*.py"),
-            *TESTS.glob("test_mobile_ui_crop*.py"),
-            *TESTS.glob("test_mobile_ui_lut*.py"),
-            TESTS / "test_core_parity_jpeg_optimize.py",
-            *(TESTS / "support").glob("export_pipeline_canary*.py"),
-        ]
-    )
-
-
-def _literal(node: ast.expr | None) -> bool:
-    if node is None:
-        return True
-    try:
-        ast.literal_eval(node)
-    except ValueError:
-        return False
-    return True
-
-
-def _literal_str(node: ast.expr | None) -> bool:
-    return isinstance(node, ast.Constant) and isinstance(node.value, str)
-
-
-def _plain(node: ast.expr) -> bool:
-    if isinstance(node, ast.Constant):
-        v = node.value
-        return v is None or isinstance(v, (bool, int, float)) or (isinstance(v, str) and len(v) <= SHORT)
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
-        return _plain(node.operand)
-    if isinstance(node, (ast.Tuple, ast.List)):
-        return all(_plain(e) for e in node.elts)
-    if isinstance(node, ast.Call):
-        return (
-            isinstance(node.func, ast.Name)
-            and node.func.id == "len"
-            and len(node.args) == 1
-            and not node.keywords
-            and isinstance(node.args[0], (ast.Constant, ast.Tuple, ast.List))
-            and _plain(node.args[0])
-        )
-    return False
-
-
-def _operands(test: ast.expr) -> list[ast.expr]:
-    if isinstance(test, ast.Compare):
-        return [test.left, *test.comparators]
-    if isinstance(test, ast.BoolOp):
-        return [o for v in test.values for o in _operands(v)]
-    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-        return _operands(test.operand)
-    return [test]
-
-
-def _joined_ok(js: ast.JoinedStr) -> bool:
-    for v in js.values:
-        if isinstance(v, ast.FormattedValue):
-            if not _plain(v.value):
-                return False
-            if v.format_spec is not None and not _joined_ok(v.format_spec):
-                return False
-    return True
-
-
-def _message_ok(msg: ast.expr | None) -> bool:
-    if msg is None or _literal_str(msg):
-        return True
-    return isinstance(msg, ast.JoinedStr) and _joined_ok(msg)
-
-
-def _anon_ids_ok(node: ast.expr) -> bool:
-    """``anon_ids(<int>)``, ``anon_ids(len(NAME))`` or ``anon_ids(len(NAME) + <int>)``: a count only."""
-    if not (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "anon_ids"
-        and len(node.args) == 1
-        and not node.keywords
-    ):
-        return False
-    arg = node.args[0]
-
-    def count(n: ast.expr) -> bool:
-        if isinstance(n, ast.Constant) and isinstance(n.value, int):
-            return True
-        if (
-            isinstance(n, ast.Call)
-            and isinstance(n.func, ast.Name)
-            and n.func.id == "len"
-            and len(n.args) == 1
-            and isinstance(n.args[0], ast.Name)
-        ):
-            return True
-        return isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add) and count(n.left) and count(n.right)
-
-    return count(arg)
-
-
-def _ids_ok(ids: ast.expr | None) -> bool:
-    if ids is None:
-        return False
-    if isinstance(ids, (ast.List, ast.Tuple)):
-        return all(_literal_str(e) for e in ids.elts)
-    return _anon_ids_ok(ids)
-
-
-_UNKNOWN = ast.Constant(value=None)  # stands for an argument hidden behind *args / **kwargs
-SYNTHETIC_OK = "test_core_parity_export_pipeline_wasm.py"
-
-
-def _arg(node: ast.Call, pos: int, *names: str) -> ast.expr | None:
-    """The argument in positional slot ``pos`` or under one of ``names``; ``_UNKNOWN`` when
-    ``*args`` / ``**kwargs`` could hold it; ``None`` when it is not given."""
-    for i, a in enumerate(node.args):
-        if isinstance(a, ast.Starred):
-            return _UNKNOWN
-        if i == pos:
-            return a
-    for k in node.keywords:
-        if k.arg is None:
-            return _UNKNOWN
-        if k.arg in names:
-            return k.value
-    return None
-
-
-def _nptest(node: ast.AST) -> bool:
-    if isinstance(node, ast.Attribute) and node.attr == "testing" and ast.unparse(node.value) in ("np", "numpy"):
-        return True
-    if isinstance(node, ast.Call):
-        last = ast.unparse(node.func).rsplit(".", 1)[-1]
-        return last.startswith("assert_array_") or last == "assert_allclose"
-    if isinstance(node, ast.ImportFrom):
-        return (node.module or "").startswith("numpy.testing") or (node.module == "numpy" and any(a.name == "testing" for a in node.names))
-    return isinstance(node, ast.Import) and any(a.name.startswith("numpy.testing") for a in node.names)
-
-
-def lint(source: str, name: str) -> list[str]:
-    """Each accidental-leak pattern in ``source`` as ``E_RULE name:line``."""
-    out: list[str] = []
-    for node in ast.walk(ast.parse(source)):
-        at = getattr(node, "lineno", 0)
-        if isinstance(node, ast.Assert) and (not all(_plain(o) for o in _operands(node.test)) or not _message_ok(node.msg)):
-            out.append(f"E_ASSERT {name}:{at}")
-        if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and ast.unparse(node.exc.func) == "AssertionError":
-            if not all(_literal(a) for a in node.exc.args):
-                out.append(f"E_RAISE {name}:{at}")
-        if isinstance(node, ast.Call):
-            func = ast.unparse(node.func)
-            if func == "pytest.fail":
-                message = _arg(node, 0, "reason", "msg")
-                if message is not None and not _literal_str(message):
-                    out.append(f"E_RAISE {name}:{at}")
-            if func == "print" or func.startswith("logging.") or func in ("warnings.warn", "sys.stdout.write", "sys.stderr.write"):
-                out.append(f"E_OUTPUT {name}:{at}")
-            if func.endswith("parametrize"):
-                ids = next((k.value for k in node.keywords if k.arg == "ids"), None)
-                values = node.args[1] if len(node.args) > 1 else None
-                if not (_ids_ok(ids) or (ids is None and values is not None and _literal(values))):
-                    out.append(f"E_IDS {name}:{at}")
-            if func == "pytest.param" and any(k.arg == "id" and not _literal_str(k.value) for k in node.keywords):
-                out.append(f"E_IDS {name}:{at}")
-            if func.endswith("fixture") and any(k.arg in ("params", "ids") and not _literal(k.value) for k in node.keywords):
-                out.append(f"E_IDS {name}:{at}")
-            if func == "check" and not _literal_str(_arg(node, 1, "label")):
-                out.append(f"E_LABEL {name}:{at}")
-            if func == "synthetic_failure" and name != SYNTHETIC_OK:
-                out.append(f"E_SYNTHETIC {name}:{at}")
-        if _nptest(node):
-            out.append(f"E_NPTEST {name}:{at}")
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            mods = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
-            if any(m == "logging" or m.startswith("logging.") for m in mods):
-                out.append(f"E_OUTPUT {name}:{at}")
-        if (
-            isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "sys"
-            and node.attr in ("stdout", "stderr")
-        ):
-            out.append(f"E_OUTPUT {name}:{at}")
-    return sorted(set(out), key=lambda v: (v.split()[1], v))
-
-
-PROBE = "export_pipeline_canary_probe.py"
-SLIP_MARK = "# canary slip"
+    return list(_REDACTION.target_files(TESTS))
 
 
 def _deliberate(f: Path, violation: str) -> bool:
-    """A slip the canary probe makes on purpose: only in that file, only on a line ending in the marker."""
-    if f.name != PROBE:
-        return False
-    line = int(violation.rsplit(":", 1)[1])
-    return f.read_text(encoding="utf-8").split("\n")[line - 1].rstrip().endswith(SLIP_MARK)
+    return bool(_REDACTION.is_deliberate_probe(f, violation))
 
 
 def test_export_pipeline_tests_pass_the_lint() -> None:

@@ -33,87 +33,28 @@ if str(_SCRIPTS) not in sys.path:
 from run_tests_plan import STOP_ENV, browser_lanes, browser_plan, final_status, halted, lane_plan, lock_cmd, shard_plan, stop_on_failure  # noqa: E402
 from run_tests_quiet import BUDGET_ENV, exclusive_plugin, load_gate, make_gate, run_exclusive  # noqa: E402
 from run_tests_report import combine_coverage, merge_junit  # noqa: E402
+from run_tests_timing import record_timing  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 LOADGATE_ENV = "GXR_LOADGATE"
 LOCK_PATH = "/tmp/gxr-heavy.lock"
 MAX_SHARDS = 6
-FALLBACK_CAP = 4
+FALLBACK_CAP = 6
 _GRACE_S = 1.0
 _ALLOWED = ("python", "pytest", "node", "sleep", "lockf", "flock", "chrome", "chromium", "headless")
-_TAKES_VALUE = {
-    "-k",
-    "--keyword",
-    "-m",
-    "--markexpr",
-    "-o",
-    "--override-ini",
-    "-p",
-    "-c",
-    "--config-file",
-    "-W",
-    "--pythonwarnings",
-    "-r",
-    "--report-chars",
-    "--basetemp",
-    "--junitxml",
-    "--junit-xml",
-    "--junitprefix",
-    "--junit-prefix",
-    "--cov",
-    "--cov-report",
-    "--cov-config",
-    "--cov-fail-under",
-    "--cov-precision",
-    "--cov-context",
-    "--reruns",
-    "--force-reruns",
-    "--only-rerun",
-    "--reruns-delay",
-    "--reruns-delay-backoff-factor",
-    "--rerun-except",
-    "--rerun-exclude-path",
-    "--reruns-mode",
-    "--max-suite-reruns",
-    "--durations",
-    "--durations-min",
-    "--tb",
-    "--rootdir",
-    "--confcutdir",
-    "--deselect",
-    "--ignore",
-    "--ignore-glob",
-    "--import-mode",
-    "--capture",
-    "--maxfail",
-    "--max-warnings",
-    "--log-file",
-    "--log-file-mode",
-    "--log-file-level",
-    "--log-file-format",
-    "--log-file-date-format",
-    "--log-level",
-    "--log-format",
-    "--log-date-format",
-    "--log-cli-level",
-    "--log-cli-format",
-    "--log-cli-date-format",
-    "--log-auto-indent",
-    "--log-disable",
-    "--verbosity",
-    "--color",
-    "--code-highlight",
-    "--show-capture",
-    "--assert",
-    "--pastebin",
-    "--doctest-glob",
-    "--doctest-report",
-    "--pdbcls",
-    "--lfnf",
-    "--last-failed-no-failures",
-    "--cache-show",
-    "--debug",
-}
+_TAKES_VALUE = set(
+    "-k --keyword -m --markexpr -o --override-ini -p -c --config-file -W --pythonwarnings "
+    "-r --report-chars --basetemp --junitxml --junit-xml --junitprefix --junit-prefix "
+    "--cov --cov-report --cov-config --cov-fail-under --cov-precision --cov-context "
+    "--reruns --force-reruns --only-rerun --reruns-delay --reruns-delay-backoff-factor "
+    "--rerun-except --rerun-exclude-path --reruns-mode --max-suite-reruns "
+    "--durations --durations-min --tb --rootdir --confcutdir --deselect --ignore --ignore-glob "
+    "--import-mode --capture --maxfail --max-warnings --log-file --log-file-mode --log-file-level "
+    "--log-file-format --log-file-date-format --log-level --log-format --log-date-format "
+    "--log-cli-level --log-cli-format --log-cli-date-format --log-auto-indent --log-disable "
+    "--verbosity --color --code-highlight --show-capture --assert --pastebin --doctest-glob "
+    "--doctest-report --pdbcls --lfnf --last-failed-no-failures --cache-show --debug".split()
+)
 _SELECTION = {"-k", "--keyword", "-m", "--markexpr", "--deselect"}
 _SELECTION_EQ = ("-k=", "--keyword=", "-m=", "--markexpr=", "--deselect=")
 
@@ -568,7 +509,8 @@ def _files_of(node_ids: list[str]) -> list[str]:
 
 
 def _stage_cmd(plan: Path, extra: list[str], files: list[str]) -> list[str]:
-    pytest_args = ["-q", "--durations=20", "--reruns", "1", "--cov=gxr_studio", "--cov-report=", "--cov-fail-under=0", *extra, *files]
+    cov = [] if os.environ.get("GXR_NO_COV") == "1" else ["--cov=gxr_studio", "--cov-report=", "--cov-fail-under=0"]
+    pytest_args = ["-q", "--durations=20", "--reruns", "1", *cov, *extra, *files]
     return [sys.executable, "-I", str(Path(__file__).resolve()), "--exec-plan", str(plan), "--", *pytest_args]
 
 
@@ -705,6 +647,7 @@ def _browser(work: Path, ids: list[str], alone: list[str], cpus: int, env: dict[
 
 
 def _run(parsed: Addopts) -> int:
+    run_t0 = time.monotonic()
     workers = decide_workers()
     if workers is None:
         return 128 + int(_shutdown)
@@ -716,7 +659,9 @@ def _run(parsed: Addopts) -> int:
     child_env["PYTEST_ADDOPTS"] = shlex.join(parsed.kept)
     collect_env = dict(child_env)
     collect_env["PYTEST_ADDOPTS"] = shlex.join([*parsed.kept, *parsed.selection])
+    t0 = time.monotonic()
     normal, browser, exclusive, alone = _partition(_collect(collect_env))
+    stage_s: dict[str, float] = {"collect": time.monotonic() - t0}
     if (stopped := _stopped()) is not None:
         return stopped
     lock: list[str] | None = None
@@ -732,6 +677,7 @@ def _run(parsed: Addopts) -> int:
     codes: list[int] = []
     stop = stop_on_failure(os.environ)
     halt = ("-x",) if stop else ()  # 只给计算分片和浏览器阶段，不走 PYTEST_ADDOPTS，exclusive 拿不到
+    t_compute = time.monotonic()
     if normal:
         jobs = [
             _start_stage(f"shard-{index}", work, ids, child_env, junit_parts, coverage_files, extra=halt)
@@ -740,32 +686,37 @@ def _run(parsed: Addopts) -> int:
         codes.extend(_wait_all(jobs, stop))
     else:
         print("没有普通测试。", flush=True)
+    stage_s["compute"] = time.monotonic() - t_compute
     if (stopped := _stopped()) is not None:
         return stopped
+    t_browser = time.monotonic()
+    used_lanes = browser_lanes(os.environ, workers) if browser else 0
     if not browser:
         print("没有浏览器阶段。", flush=True)
     elif not halted(stop, codes, "浏览器阶段"):
         codes.extend(_browser(work, browser, alone, workers, child_env, junit_parts, coverage_files, stop))
+    stage_s["browser"] = time.monotonic() - t_browser
     if (stopped := _stopped()) is not None:
         return stopped
+    t_excl = time.monotonic()
     if not exclusive:
         print("没有 exclusive 测试。", flush=True)
     elif not halted(stop, codes, "exclusive 阶段"):
         assert lock is not None
         codes.append(_exclusive(work, exclusive, child_env, junit_parts, coverage_files, lock))
+    stage_s["exclusive"] = time.monotonic() - t_excl
     if (stopped := _stopped()) is not None:
         return stopped
     if parsed.junit:
         merge_junit(junit_parts, Path(parsed.junit))
     status = final_status(codes, stop)
-    # --cov-config 原样转交：字面量 .coveragerc 是 coverage 的默认查找，*.toml 靠文件名认格式，
-    # 解析成绝对路径或链接目标都会改掉这两条。父子进程的 cwd 都是 ROOT，相对路径指向同一个文件。
-    coverage_status = combine_coverage(coverage_files, parsed.cov_reports, parsed.cov_config)
+    coverage_status = 0 if os.environ.get("GXR_NO_COV") == "1" else combine_coverage(coverage_files, parsed.cov_reports, parsed.cov_config)
     if (stopped := _stopped()) is not None:
         return stopped
-    if status != 0:
-        return status
-    return coverage_status
+    final_code = status if status != 0 else coverage_status
+    stage_s["total"] = time.monotonic() - run_t0
+    record_timing(kind="test", stage_s=stage_s, junit_parts=junit_parts, workers=workers, browser_lanes=used_lanes, status=final_code)
+    return final_code
 
 
 def main() -> int:

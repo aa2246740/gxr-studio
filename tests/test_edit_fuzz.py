@@ -37,7 +37,7 @@ from fastapi.testclient import TestClient
 
 from conftest import PORT
 from gxr_studio.app import create_app
-from support import fit_checks
+from support import fit_checks, tiers
 from test_api import find, import_all
 from test_edit_route import SUPPORT, prepare
 
@@ -47,15 +47,15 @@ CHUNK = 20  # 一个 node 进程跑的条数：每条序列都开一张新照片
 
 
 def jobs(available: int) -> int:
-    """同时跑几个 node 进程。GXR_FUZZ_JOBS 优先（CI 设成 4）；没设就看机器忙不忙：1 分钟负载 5 以上只跑 1 个，不然 4 个。
-    种子按块固定（块的起点和条数不随进程数变），所以进程数不影响结果。"""
+    """同时跑几个 node 进程。GXR_FUZZ_JOBS 优先；默认并行期间负载高时保底 2 进程，避免退化回单线程。"""
     wanted = os.environ.get("GXR_FUZZ_JOBS")
     if wanted:
         return max(1, min(int(wanted), available))
-    return 1 if os.getloadavg()[0] >= 5 else min(4, available)
+    return min(2, available) if os.getloadavg()[0] >= 10 else min(4, available)
 
 
-START, COUNT = (int(x) for x in os.environ.get("GXR_FUZZ_SEEDS", "1:200").split(":"))
+_DEFAULT_SEEDS = "1:200" if tiers.is_full() else "1:60"
+START, COUNT = (int(x) for x in os.environ.get("GXR_FUZZ_SEEDS", _DEFAULT_SEEDS).split(":"))
 
 
 @pytest.fixture
@@ -140,7 +140,7 @@ def run_all(tmp_path: Path, server: dict, start: int, count: int, chunk: int, wo
 def test_same_seeds_give_the_same_request_traces_whatever_the_process_count(tmp_path, server):
     """谁先回来由种子决定，不由真实时间决定：同一段种子，1 个进程（每块 20 条）和 4 个进程（每块 10 条）跑，
     每条序列的请求记录（发了什么、服务器回了什么、先后顺序）逐条一致。"""
-    count = min(COUNT, 40)
+    count = min(COUNT, 40 if tiers.is_full() else 20)
     one = run_all(tmp_path / "one", server, START, count, 20, 1)
     four = run_all(tmp_path / "four", server, START, count, 10, 4)
     a = {k: v for out in one for k, v in out["digests"].items()}

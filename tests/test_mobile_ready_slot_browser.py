@@ -9,9 +9,7 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
@@ -23,32 +21,12 @@ from gxr_studio.camdata import calib_export, store
 from support.mobile_ui_calib import pack_files
 from test_g250 import _need_g185_or_g250
 from test_mobile_camera_recipe_browser import _card250_pair
-from test_mobile_ui_browser import MODULES, PKG, RUNTIME, SAMPLES, _free_port, _need
+from test_mobile_ui_browser import MODULES, PKG, RUNTIME, SAMPLES, _need
 
 pytestmark = pytest.mark.browser_serial
 
 REPO = Path(__file__).resolve().parents[1]
 DRIVER = REPO / "tests" / "support" / "mobile_ready_slot_browser.mjs"
-FORBIDDEN_PORTS = {60887, 18772, 18801, 18802, 18803, 5290}
-
-
-def _port() -> int:
-    for _ in range(20):
-        port = _free_port()
-        if port not in FORBIDDEN_PORTS:
-            return port
-    pytest.fail("no free port")
-
-
-def _stop(proc: subprocess.Popen[str] | None) -> None:
-    if proc is None or proc.poll() is not None:
-        return
-    os.killpg(proc.pid, signal.SIGTERM)
-    try:
-        proc.wait(timeout=15)
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait(timeout=10)
 
 
 def _redacted_tail(text: str) -> str:
@@ -125,55 +103,19 @@ def test_mobile_ready_slot_acceptance(tmp_path: Path) -> None:
     manifest_path = tmp_path / "ready-slot-manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    port = _port()
-    env = os.environ.copy()
-    env["GXR_MOBILE_SAMPLES"] = str(SAMPLES)
-    env["HOME"] = str(REAL_HOME)
-    log = tmp_path / "vite.log"
-    vite: subprocess.Popen[str] | None = None
-    try:
-        with log.open("w", encoding="utf-8") as stream:
-            vite = subprocess.Popen(
-                ["node", str(MODULES / "vite" / "bin" / "vite.js"), "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
-                cwd=REPO / "mobile",
-                env=env,
-                stdout=stream,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            if vite.poll() is not None:
-                pytest.fail(f"vite exited {vite.returncode}")
-            probe = subprocess.run(
-                [
-                    "node",
-                    "-e",
-                    "fetch(process.argv[1]).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
-                    f"http://127.0.0.1:{port}/",
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            if probe.returncode == 0:
-                break
-            time.sleep(0.4)
-        else:
-            pytest.fail("vite did not answer")
+    from support import shared_browser
 
-        result = subprocess.run(
-            ["node", str(DRIVER), str(RUNTIME), f"http://127.0.0.1:{port}", str(manifest_path)],
-            cwd=REPO,
-            env={**os.environ, "HOME": str(REAL_HOME)},
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=600,
-        )
-    finally:
-        _stop(vite)
+    base_url, _log = shared_browser.get_vite(SAMPLES)
+    runtime_path, env = shared_browser.runtime_for_driver(RUNTIME, REAL_HOME)
+    result = subprocess.run(
+        ["node", str(DRIVER), str(runtime_path), base_url, str(manifest_path)],
+        cwd=REPO,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
 
     line = result.stdout.strip().splitlines()[-1] if result.stdout.strip() else ""
     if line.startswith("{"):

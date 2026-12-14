@@ -28,7 +28,7 @@ from conftest import REAL_HOME
 from support.dng_writer import write_dng
 from test_mobile_ui_browser import MODULES, PKG, RUNTIME, _need
 
-pytestmark = [pytest.mark.browser_serial, pytest.mark.browser_alone]
+pytestmark = pytest.mark.browser_serial
 
 REPO = Path(__file__).resolve().parents[1]
 DIST = REPO / "mobile" / "dist"
@@ -55,10 +55,13 @@ def _run_driver(
     manifest_path = tmp_path / f"{mode}-manifest.json"
     payload = {**manifest, "out": str(out_path)}
     manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+    from support import shared_browser
+
+    runtime_path, env = shared_browser.runtime_for_driver(RUNTIME, REAL_HOME)
     proc = subprocess.run(
-        ["node", str(driver), str(RUNTIME), mode, str(manifest_path)],
+        ["node", str(driver), str(runtime_path), mode, str(manifest_path)],
         cwd=REPO,
-        env={**os.environ, "HOME": str(REAL_HOME)},
+        env=env,
         check=False,
         capture_output=True,
         text=True,

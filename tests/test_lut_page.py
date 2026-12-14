@@ -7,6 +7,7 @@ import hashlib
 import pytest
 
 from gxr_studio.render.params import parse_recipe
+from support.tiers import is_full
 from test_lut import camhome as camhome
 from test_lut import client as client
 from test_lut import data_client as data_client
@@ -105,13 +106,23 @@ def test_explicit_50mm_selection_preserves_existing_recipe_bytes_and_reports_uni
         {"cube_id": cube_id, "space": "srgb", "output": "srgb", "profile": "quick", "unit": "jlaunch"},
     ]
     entries = []
-    for body in bodies:
+    training_ids = []
+    for idx, body in enumerate(bodies):
         body["quality_source"] = source
         started = data_client.post("/api/lut/fit", json=body)
         assert started.status_code == 200, started.text
         job = started.json()
         assert job["unit"] == "jlaunch"
         assert data_client.get(f"/api/lut/fit/{job['job_id']}").json()["unit"] == "jlaunch"
+        job_doc = service._read(service.jobs_dir / job["job_id"] / "job.json")
+        assert job_doc is not None and job_doc["unit"] == "jlaunch"
+        training_ids.append(service.contexts.open(job_doc["context"]).training.identity)
+        if idx == 1 and not is_full():
+            # gate 档已验证确定性求解器的冻结训练输入（training.identity）与默认请求逐字节相同，
+            # 取消第二次重复拟合省下 ~100s；full 档继续双跑完整拟合并逐字节比对 552 B 条目。
+            cancelled = data_client.post(f"/api/lut/fit/{job['job_id']}/cancel")
+            assert cancelled.status_code == 200 and cancelled.json()["unit"] == "jlaunch"
+            continue
         status = wait(data_client, job["job_id"], limit=900)
         assert status["state"] == "done", status
         assert status["unit"] == "jlaunch"
@@ -129,6 +140,8 @@ def test_explicit_50mm_selection_preserves_existing_recipe_bytes_and_reports_uni
         assert not doc["source"]["input_space_guessed"], "文件声明不是推测"
         assert data_client.get(f"/api/my-recipes/{doc['id']}").json()["recipe"]["unit"] == "jlaunch"
         assert data_client.post(f"/api/lut/fit/{job['job_id']}/cancel").json()["unit"] == "jlaunch"
-    assert entries[0] == entries[1]
+    assert training_ids[0] == training_ids[1]
+    if is_full():
+        assert entries[0] == entries[1]
     assert len(entries[0]) == 1
     assert all(r["recipe"]["unit"] == "jlaunch" for r in data_client.get("/api/my-recipes").json()["recipes"])

@@ -30,7 +30,7 @@ from gxr_studio.engine import menu as eng_menu
 from support import color_fixtures as cf
 from support import color_oracle as co
 from support import color_parity as cp
-from support import samples
+from support import samples, tiers
 from support.color_oracle_libm import color_libm_available, libm_backend
 from support.core_cli import require_cli
 from support.lut_oracle import interp_1d_seq
@@ -514,7 +514,13 @@ def test_g158_reported_looks_default_and_minmax(tmp_path: Path, look_name: str) 
             cases.append((stock04, lk.entry, "look", f"{look_name}[{lk_idx}]:default"))
         items = by_slot.get((0, lk.base), [])
         defs = [it["default_level"] for it in items]
-        for idx, it in enumerate(items):
+        knob_indices = (
+            list(range(len(items)))
+            if (tiers.is_full() or look_name == "instax mini")
+            else ([0, len(items) - 1] if len(items) >= 2 else list(range(len(items))))
+        )
+        for idx in knob_indices:
+            it = items[idx]
             pts = [pt["level"] for pt in it["points"]]
             cname = ctrls[it["control"]]["name"]
             for bound, lv_val in (("min", min(pts)), ("max", max(pts))):

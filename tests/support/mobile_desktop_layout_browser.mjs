@@ -127,19 +127,19 @@ async function open(page, engine) {
   const media = engine === 'metal' ? '.editor .stage .pv canvas.gpu:not([hidden])' : '.editor .stage .pv canvas.still:not([hidden])';
   await page.waitForSelector(media, { timeout: 120_000 });
   if (engine === 'metal') await page.waitForFunction(() => Boolean(document.querySelector('.editor .stage .pv canvas.gpu')?.style.width), null, { timeout: 60_000 });
-  await settle(page, 1_200);
+  await settle(page, 350);
   await dismissAsk(page);
 }
 
 async function resize(page, vp) {
   await page.setViewportSize(vp);
   await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [vp.width, vp.height]);
-  await settle(page, 600);
+  await settle(page, 200);
 }
 
 async function tool(page, id) {
   await page.locator(`.editor .toolbar .tbtn[data-tool="${id}"]`).first().click();
-  await settle(page, 400);
+  await settle(page, 150);
 }
 
 async function shot(page, name) {
@@ -793,7 +793,7 @@ async function noteGroup(browser, url, kind, vp) {
     await page.locator(ipad ? '.more-panel [data-more="frame"]' : '.more-sheet [data-more="frame"]').first().click();
     await page.locator('.panel.frame .rc[data-style="leica"]').first().click();
     await page.waitForSelector('.editor .stage .pv[data-decor="1"]', { timeout: 30_000 });
-    await settle(page, 800);
+    await settle(page, 250);
     out.framed = await readNote(page);
   } finally {
     await ctx.close();
@@ -801,23 +801,36 @@ async function noteGroup(browser, url, kind, vp) {
   return { ...out, errors };
 }
 
-async function withBrowser(engine, run) {
+const browserPool = new Map();
+
+async function getPooledBrowser(engine) {
+  if (browserPool.has(engine)) return browserPool.get(engine);
   if (engine === 'webkit') {
     const exe = resolveWebKitExecutable();
-    if (!exe) return { skipped: 'pinned Playwright WebKit is not installed' };
-    const browser = await webkit.launch({ headless: true, executablePath: exe });
-    try {
-      return await run(browser);
-    } finally {
-      await browser.close();
+    if (!exe) {
+      browserPool.set(engine, null);
+      return null;
     }
+    const browser = await webkit.launch({ headless: true, executablePath: exe });
+    browserPool.set(engine, browser);
+    return browser;
   }
   const browser = await launchPinnedChromium({ args: engine === 'metal' ? METAL_ARGS : ['--disable-gpu'] });
-  try {
-    return await run(browser);
-  } finally {
-    await browser.close();
+  browserPool.set(engine, browser);
+  return browser;
+}
+
+async function closePooledBrowsers() {
+  for (const browser of browserPool.values()) {
+    if (browser) await browser.close().catch(() => {});
   }
+  browserPool.clear();
+}
+
+async function withBrowser(engine, run) {
+  const browser = await getPooledBrowser(engine);
+  if (!browser) return { skipped: 'pinned Playwright WebKit is not installed' };
+  return run(browser);
 }
 
 const GROUPS = {
@@ -912,6 +925,7 @@ try {
     }
   }
 } finally {
+  await closePooledBrowsers();
   await server.close();
 }
 fs.writeFileSync(manifest.out, JSON.stringify(report));

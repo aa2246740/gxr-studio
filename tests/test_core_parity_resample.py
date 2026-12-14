@@ -19,6 +19,7 @@ from gxr_studio.finish.layout import fit_size
 from gxr_studio.hdr.gain import block_mean
 from gxr_studio.raw import NEUTRAL, RawDecodeError, open_dng, render_full
 from support import samples as sample_files
+from support import tiers
 from support.core_cli import error_of, require_cli, run_json, run_npy
 from support.resample_alloc import run_resample_oom_probe
 from support.resample_oracle import oracle_pixel_f32, oracle_resample_f32, precompute_coeffs_seq
@@ -210,9 +211,11 @@ def test_rgba_alpha_zero_and_ramp_edge_cases(tmp_path: Path) -> None:
 
 def test_uint8_real_exports_fit_size_lanczos(tmp_path: Path) -> None:
     require_cli()
-    jpgs, dngs = _collect_real_images(limit_per_kind=12)
-    if len(jpgs) + len(dngs) < 20:
-        msg = f"need >= 20 real images under {CAPTURES}, found {len(jpgs)} jpg + {len(dngs)} dng"
+    limit = 12 if tiers.is_full() else 3
+    min_need = 20 if tiers.is_full() else 6
+    jpgs, dngs = _collect_real_images(limit_per_kind=limit)
+    if len(jpgs) + len(dngs) < min_need:
+        msg = f"need >= {min_need} real images under {CAPTURES}, found {len(jpgs)} jpg + {len(dngs)} dng"
         if os.environ.get("GXR_REQUIRE_CORE") == "1":
             pytest.fail(msg)
         sample_files.missing(msg)
@@ -235,7 +238,7 @@ def test_uint8_real_exports_fit_size_lanczos(tmp_path: Path) -> None:
             dng.release()
         images.append((f"dng:{p.name}", np.ascontiguousarray(rgb)))
 
-    assert len(images) >= 20
+    assert len(images) >= min_need
     checked = 0
     for idx, (label, rgb) in enumerate(images):
         h, w = rgb.shape[:2]

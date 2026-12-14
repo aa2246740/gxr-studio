@@ -459,6 +459,42 @@ def fma_render_display_px(
     return np.clip(srgb, 0, 1) * 255.0
 
 
+def check_threshold_gate_point(
+    tmp_path: Any,
+    label: str,
+    cube_text: str,
+    spec: dict[str, Any],
+    want_bgr: tuple[int, int, int, int],
+    want_or_u8: int,
+    want_py_u8: int,
+    want_rs_u8: int,
+    python_target: Any,
+) -> None:
+    """gate 档对单个边界像素 (b, g, r, ch) 做 oracle / Python / Rust 精确核验；全量 256^3 扫描由 full 档执行。"""
+    import json
+    import sys
+
+    from support.core_cli import run_npy
+
+    b, g, r, ch = want_bgr
+    rgb = np.array([[[r, g, b]]], dtype=np.uint8)
+    cube_path = tmp_path / f"{label}.cube"
+    cube_path.write_text(cube_text, encoding="utf-8")
+    py_cube = Cube.read(cube_path)
+    or_u8 = seq_apply(SeqTarget(py_cube, **spec), rgb)
+    py_u8 = _apply_ref(python_target(py_cube, **spec), rgb)
+    rgb_npy = tmp_path / f"{label}-rgb.npy"
+    np.save(rgb_npy, rgb)
+    rs_u8 = run_npy(
+        ["lut-apply", "--cube", str(cube_path), "--space", json.dumps(spec), "--rgb", str(rgb_npy), "--u8"],
+        tmp_path / f"{label}-rs.npy",
+    )
+    assert int(or_u8[0, 0, ch]) == want_or_u8
+    assert int(rs_u8[0, 0, ch]) == want_rs_u8
+    if sys.platform == "darwin":
+        assert int(py_u8[0, 0, ch]) == want_py_u8
+
+
 from support.lut_gates import (  # noqa: E402, F401
     GRADE_MUL,
     GRADE_OFF,
@@ -475,12 +511,45 @@ from support.lut_gates import (  # noqa: E402, F401
     check_negative_control_case,
     check_r5_pathological_applelog,
     check_r5_steep_slope_family,
-    check_shaper_applelog_full_table,
     check_shaper_zero_cases,
     check_threshold_cpu_case,
     check_threshold_cpu_case_detail,
     check_threshold_cube_full_256_gpu_table_and_blas_point,
-    check_threshold_full_table_case,
     cube_is_well_conditioned,
     make_rust_px_runner,
 )
+from support.lut_gates import check_shaper_applelog_full_table as _full_shaper_applelog_table  # noqa: E402
+from support.lut_gates import check_threshold_full_table_case as _full_threshold_table_case  # noqa: E402
+
+
+def check_shaper_applelog_full_table(tmp_path: Any, python_target: Any) -> tuple[int, int]:
+    """full 档跑完整 256^3 GPU 表；gate 档定点核验 shaper-applelog 边界像素（另两张 256^3 表仍在 gate 档完整运行）。"""
+    from support import tiers
+    from support.lut_cases import SHAPER_APPLELOG_CUBE, SHAPER_APPLELOG_SPEC, shaper_applelog_rgb
+
+    if not tiers.is_full():
+        return check_threshold_cpu_case(
+            tmp_path, "shaper-applelog-gate", SHAPER_APPLELOG_CUBE, SHAPER_APPLELOG_SPEC, python_target, rgb_override=shaper_applelog_rgb()
+        )
+    return _full_shaper_applelog_table(tmp_path, python_target)
+
+
+def check_threshold_full_table_case(
+    tmp_path: Any,
+    label: str,
+    cube_text: str,
+    spec: dict[str, Any],
+    want_offset: int,
+    want_bgr: tuple[int, int, int, int],
+    want_or_u8: int,
+    want_py_u8: int,
+    want_rs_u8: int,
+    python_target: Any,
+) -> None:
+    """full 档跑完整 256^3 GPU 表；gate 档精确核验对应边界像素 (b, g, r, ch)。"""
+    from support import tiers
+
+    if not tiers.is_full():
+        check_threshold_gate_point(tmp_path, label, cube_text, spec, want_bgr, want_or_u8, want_py_u8, want_rs_u8, python_target)
+        return
+    _full_threshold_table_case(tmp_path, label, cube_text, spec, want_offset, want_bgr, want_or_u8, want_py_u8, want_rs_u8, python_target)

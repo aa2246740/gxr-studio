@@ -28,7 +28,7 @@ from gxr_studio.lut.page import input_choice
 from gxr_studio.lut.photo import _apply
 from gxr_studio.lut.service import LutService
 from gxr_studio.render.params import EditError
-from support import lut_cases, samples
+from support import lut_cases, samples, tiers
 from support.core_cli import error_of, require_cli, run_json, run_npy
 from support.dng_writer import write_dng
 from support.lut_cases import (
@@ -75,7 +75,7 @@ CAPTURES = _PARENT / "captures"
 _CAP = 60
 
 
-REAL = _real_dngs(CAPTURES, _CAP)
+REAL = tiers.tier_pick(_real_dngs(CAPTURES, _CAP), 6, key=tiers.folder_group)
 
 
 def _real_id(path: Path) -> str:
@@ -442,7 +442,7 @@ def test_shaper_applelog_full_256_gpu_table(tmp_path: Path) -> None:
     n_or, n_py = check_shaper_applelog_full_table(tmp_path, _python_target)
     assert n_or == 0
     if sys.platform == "darwin":
-        assert n_py == 28820
+        assert n_py == (28820 if tiers.is_full() else 1)
 
 
 @pytest.mark.parametrize(

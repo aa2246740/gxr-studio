@@ -16,6 +16,7 @@ from gxr_studio.finish.fonts import FontMetrics
 from gxr_studio.finish.layout import frame_layout
 from gxr_studio.finish.spec import FRAME_STYLES, FrameSpec
 from support import frame_cases as fc
+from support import tiers
 from support.core_cli import run_json, run_npy
 from support.export_pipeline_cases import anon_ids, check, same_pixels
 
@@ -217,7 +218,25 @@ def _collect_layout_batches() -> list[tuple[int, int, list[dict[str, Any]]]]:
             record(w, h, spec, {})
         record(w, h, FrameSpec(style="darkroom", color="black", weight="medium", table="dark", output_ratio="4:5"), {})
 
-    return [(cw, ch, list(items.values())) for (cw, ch), items in sorted(grouped.items())]
+    all_batches = [(cw, ch, list(items.values())) for (cw, ch), items in sorted(grouped.items())]
+    if tiers.is_full() or len(all_batches) <= 72:
+        return all_batches
+
+    # gate 档按 (超采样档位, 形状类别集合) 分层抽样，并强制保留最大画幅批次（含 4288×2848 级画布）。
+    def _bucket(batch: tuple[int, int, list[dict[str, Any]]]) -> str:
+        cw, ch, items = batch
+        area = cw * ch
+        ss = "ss4" if area <= 250_000 else ("ss3" if area <= 1_000_000 else ("ss2" if area <= 4_000_000 else "big"))
+        kinds = "+".join(sorted({str(it.get("k")) for it in items}))
+        return f"{ss}:{kinds}"
+
+    picked = tiers.stratified_pick(all_batches, 68, _bucket)
+    seen = {(cw, ch) for cw, ch, _ in picked}
+    for batch in sorted(all_batches, key=lambda b: b[0] * b[1], reverse=True)[:4]:
+        if (batch[0], batch[1]) not in seen:
+            picked.append(batch)
+            seen.add((batch[0], batch[1]))
+    return sorted(picked, key=lambda b: (b[0], b[1]))
 
 
 LAYOUT_BATCHES = _collect_layout_batches()

@@ -6,9 +6,7 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
-import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -16,8 +14,8 @@ from typing import Any
 import pytest
 
 from conftest import REAL_HOME
-from support import samples
-from test_mobile_ui_browser import MODULES, PKG, RUNTIME, SAMPLES, _free_port, _need, _pairs, _stop
+from support import samples, shared_browser
+from test_mobile_ui_browser import MODULES, PKG, RUNTIME, SAMPLES, _need, _pairs
 
 pytestmark = pytest.mark.browser_serial
 
@@ -43,53 +41,17 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]
     manifest = tmp / "files.json"
     listing = {"pairs": [str(path) for path in files], "dngs": dngs, "jpgs": jpgs, "jpg": jpgs[0], "dng": dngs[0]}
     manifest.write_text(json.dumps(listing), encoding="utf-8")
-    port = _free_port()
-    env = os.environ.copy()
-    env["GXR_MOBILE_SAMPLES"] = str(SAMPLES)
-    log = tmp / "vite.log"
-    vite: subprocess.Popen[str] | None = None
-    try:
-        with log.open("w", encoding="utf-8") as stream:
-            vite = subprocess.Popen(
-                ["node", str(MODULES / "vite" / "bin" / "vite.js"), "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
-                cwd=REPO / "mobile",
-                env=env,
-                stdout=stream,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            if vite.poll() is not None:
-                pytest.fail(f"vite exited {vite.returncode}\n{log.read_text(encoding='utf-8', errors='replace')[-2000:]}")
-            probe = subprocess.run(
-                [
-                    "node",
-                    "-e",
-                    "fetch(process.argv[1]).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
-                    f"http://127.0.0.1:{port}/",
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            if probe.returncode == 0:
-                break
-            time.sleep(0.4)
-        else:
-            pytest.fail("vite did not answer")
-        yield {"base": f"http://127.0.0.1:{port}", "manifest": manifest, "log": log}
-    finally:
-        _stop(vite)
+    base, log = shared_browser.get_vite(SAMPLES)
+    yield {"base": base, "manifest": manifest, "log": log}
 
 
 def run_case(server: dict[str, Any], name: str) -> dict[str, Any]:
+    runtime_path, env = shared_browser.runtime_for_driver(RUNTIME, REAL_HOME)
     try:
         result = subprocess.run(
-            ["node", str(DRIVER), str(RUNTIME), server["base"], str(server["manifest"]), name],
+            ["node", str(DRIVER), str(runtime_path), server["base"], str(server["manifest"]), name],
             cwd=REPO,
-            env={**os.environ, "HOME": str(REAL_HOME)},
+            env=env,
             check=False,
             capture_output=True,
             text=True,

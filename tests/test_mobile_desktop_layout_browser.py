@@ -22,7 +22,7 @@ from test_g250 import _need_g185_or_g250
 from test_mobile_camera_recipe_browser import _card250_pair, _prereq
 from test_mobile_ui_browser import RUNTIME, _need
 
-pytestmark = [pytest.mark.browser_serial, pytest.mark.browser_alone]
+pytestmark = pytest.mark.browser_serial
 
 REPO = Path(__file__).resolve().parents[1]
 DIST = Path(os.environ.get("GXR_DESKTOP_LAYOUT_DIST", "") or REPO / "mobile" / "dist")
@@ -82,10 +82,13 @@ def _run(tmp_path: Path, groups: list[str]) -> dict[str, Any]:
     }
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    from support import shared_browser
+
+    runtime_path, env = shared_browser.runtime_for_driver(RUNTIME, REAL_HOME)
     proc = subprocess.run(
-        ["node", str(DRIVER), str(RUNTIME), str(manifest_path)],
+        ["node", str(DRIVER), str(runtime_path), str(manifest_path)],
         cwd=REPO,
-        env={**os.environ, "HOME": str(REAL_HOME)},
+        env=env,
         check=False,
         capture_output=True,
         text=True,
@@ -137,8 +140,31 @@ def _near(a: Rect, b: Rect, what: str) -> None:
     check(worst <= TOL, f"{what}: rectangles differ by {worst:.1f} px ({a} vs {b})")
 
 
-def test_mobile_desktop_no_gpu_photo_fit(tmp_path: Path) -> None:
-    groups = _run(tmp_path, ["fit"])["fit"]
+_TEST_TO_GROUP: dict[str, str] = {
+    "test_mobile_desktop_no_gpu_photo_fit": "fit",
+    "test_mobile_desktop_touch_fit_unchanged": "fitTouch",
+    "test_mobile_desktop_short_windows": "short",
+    "test_mobile_desktop_hover_and_cursors": "hover",
+    "test_mobile_desktop_no_gpu_locks_fine_tune_and_curves": "lock",
+    "test_mobile_desktop_adjust_slider_names": "names",
+    "test_mobile_desktop_crop_ruler_labels_never_cut": "ruler",
+    "test_mobile_desktop_start_buttons_follow_the_content": "start",
+    "test_mobile_desktop_wheel_scrolls_strips": "wheel",
+    "test_mobile_desktop_side_panel_scroll_cue": "panel",
+    "test_mobile_desktop_hdr_note_clear_of_frame_caption": "note",
+}
+
+
+@pytest.fixture(scope="module")
+def layout_groups(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """整模块只拉起一次驱动，按本次会话实际选中的测试组批量运行，避免 11 遍冷启动三内核浏览器。"""
+    needed = [_TEST_TO_GROUP[item.originalname] for item in request.session.items if item.originalname in _TEST_TO_GROUP]
+    groups = list(dict.fromkeys(needed)) or list(_TEST_TO_GROUP.values())
+    return _run(tmp_path_factory.mktemp("desktop-layout"), groups)
+
+
+def test_mobile_desktop_no_gpu_photo_fit(layout_groups: dict[str, Any]) -> None:
+    groups = layout_groups["fit"]
     metal = groups["metal"]
     check(
         metal.get("adapter") is not None and metal["adapter"]["fallback"] is False, f"Metal Chromium has a real adapter: {metal.get('adapter')}"
@@ -167,9 +193,9 @@ def test_mobile_desktop_no_gpu_photo_fit(tmp_path: Path) -> None:
             _near(crop["cbox"], ref[size]["crop"]["cbox"], f"{engine} {size} crop frame vs Metal")
 
 
-def test_mobile_desktop_touch_fit_unchanged(tmp_path: Path) -> None:
+def test_mobile_desktop_touch_fit_unchanged(layout_groups: dict[str, Any]) -> None:
     """iPad（Mac UA + 触摸）和手机尺寸：照片仍在舞台里按 contain 摆放，裁剪框贴着照片。"""
-    groups = _run(tmp_path, ["fitTouch"])["fitTouch"]
+    groups = layout_groups["fitTouch"]
     if groups.get("skipped"):
         pytest.skip(groups["skipped"])
     want = {"1180x820": "ipad-landscape", "1024x1366": "ipad-portrait", "390x844": "phone-portrait", "844x390": "phone-landscape"}
@@ -183,9 +209,9 @@ def test_mobile_desktop_touch_fit_unchanged(tmp_path: Path) -> None:
             _near(row["crop"]["cbox"], row["crop"]["photo"], f"{kind} {size} crop frame")
 
 
-def test_mobile_desktop_short_windows(tmp_path: Path) -> None:
+def test_mobile_desktop_short_windows(layout_groups: dict[str, Any]) -> None:
     """L2：电脑上 1093×614、1280×600、1366×650、960×600、1280×650 用 iPad/电脑版式，网格和编辑器都不裁，胶片条能用。"""
-    groups = _run(tmp_path, ["short"])["short"]
+    groups = layout_groups["short"]
     check(groups["errors"] == [], f"no page errors: {groups['errors']}")
     for row in groups["rows"]:
         size = row["size"]
@@ -230,9 +256,9 @@ HOVER_POINTER = ("tab", "download", "more", "back", "recipeCard", "stripSwitch",
 RESIZE_CURSORS = {"cornerTL": "nwse-resize", "cornerTR": "nesw-resize", "edgeT": "ns-resize", "edgeL": "ew-resize", "ruler": "ew-resize"}
 
 
-def test_mobile_desktop_hover_and_cursors(tmp_path: Path) -> None:
+def test_mobile_desktop_hover_and_cursors(layout_groups: dict[str, Any]) -> None:
     """L5：电脑上按钮、配方卡、胶囊和胶片条有手形光标和悬停提示，裁剪手柄和拉直尺有方向光标；iPad（有触摸）不变。"""
-    groups = _run(tmp_path, ["hover"])["hover"]
+    groups = layout_groups["hover"]
     for engine in ("computer", "webkit"):
         pc = groups[engine]
         if pc.get("skipped"):
@@ -265,9 +291,9 @@ def test_mobile_desktop_hover_and_cursors(tmp_path: Path) -> None:
 NO_GPU_NOTE = "无显卡预览，暂不能调整"
 
 
-def test_mobile_desktop_no_gpu_locks_fine_tune_and_curves(tmp_path: Path) -> None:
+def test_mobile_desktop_no_gpu_locks_fine_tune_and_curves(layout_groups: dict[str, Any]) -> None:
     """L7 / P2-9：没有显卡预览时配方微调滑块和曲线入口和「调整」一样停用、说同一句话；配方卡照样能选。Metal 下都能用。"""
-    groups = _run(tmp_path, ["lock"])["lock"]
+    groups = layout_groups["lock"]
     metal = groups["metal"]
     check(metal["errors"] == [], f"metal: no page errors: {metal['errors']}")
     check(metal["recipe"]["knobCount"] >= 3 and metal["recipe"]["knobsDisabled"] == 0, f"metal: fine-tune sliders live: {metal['recipe']}")
@@ -305,9 +331,9 @@ def test_mobile_desktop_no_gpu_locks_fine_tune_and_curves(tmp_path: Path) -> Non
             check(groups[name]["cardSwitched"] is True, f"{name}: recipe cards stay selectable")
 
 
-def test_mobile_desktop_adjust_slider_names(tmp_path: Path) -> None:
+def test_mobile_desktop_adjust_slider_names(layout_groups: dict[str, Any]) -> None:
     """L11：调整的每根滑块都叫看得见的名字，aria-valuetext 是看得见的数值（曝光加 EV）。电脑和手机版式都查。"""
-    groups = _run(tmp_path, ["names"])["names"]
+    groups = layout_groups["names"]
     for kind in ("computer", "phone"):
         res = groups[kind]
         check(res["errors"] == [], f"{kind}: no page errors: {res['errors']}")
@@ -321,9 +347,9 @@ def test_mobile_desktop_adjust_slider_names(tmp_path: Path) -> None:
             check(row["value"] not in ("0", "0.0"), f"{kind} {key}: ArrowRight moved the value: {row}")
 
 
-def test_mobile_desktop_crop_ruler_labels_never_cut(tmp_path: Path) -> None:
+def test_mobile_desktop_crop_ruler_labels_never_cut(layout_groups: dict[str, Any]) -> None:
     """L12：拉直尺上的度数要么整个看得见、要么藏起来；电脑、iPad、手机尺寸，0° 和转过几度后都查。"""
-    groups = _run(tmp_path, ["ruler"])["ruler"]
+    groups = layout_groups["ruler"]
     for kind in ("computer", "ipad", "phone"):
         res = groups[kind]
         check(res["errors"] == [], f"{kind}: no page errors: {res['errors']}")
@@ -338,9 +364,9 @@ def test_mobile_desktop_crop_ruler_labels_never_cut(tmp_path: Path) -> None:
             check(row["turned"]["angle"] != row["rest"]["angle"], f"{kind} {row['size']}: arrow keys turned the ruler")
 
 
-def test_mobile_desktop_start_buttons_follow_the_content(tmp_path: Path) -> None:
+def test_mobile_desktop_start_buttons_follow_the_content(layout_groups: dict[str, Any]) -> None:
     """L14：电脑大屏首屏上按钮紧跟内容（不再隔几百像素贴底），矮窗口不出滚动条；iPad（有触摸）和手机照旧贴底。"""
-    groups = _run(tmp_path, ["start"])["start"]
+    groups = layout_groups["start"]
     for row in groups["computer"]["rows"]:
         check(row["layout"] == "ipad-landscape", f"computer {row['size']}: desktop layout ({row['layout']})")
         check(row["gap"] <= 40, f"computer {row['size']}: buttons sit right under the content ({row})")
@@ -352,9 +378,9 @@ def test_mobile_desktop_start_buttons_follow_the_content(tmp_path: Path) -> None
             check(row["bottomSpace"] <= 28 and row["gap"] > 100, f"{kind} {row['size']}: buttons still at the bottom ({row})")
 
 
-def test_mobile_desktop_wheel_scrolls_strips(tmp_path: Path) -> None:
+def test_mobile_desktop_wheel_scrolls_strips(layout_groups: dict[str, Any]) -> None:
     """P2-6：电脑上竖向滚轮让配方条（和溢出的胶片条）左右滚，滚不动时不拦，露细滚动条；iPad 触摸照旧。"""
-    groups = _run(tmp_path, ["wheel"])["wheel"]
+    groups = layout_groups["wheel"]
     for name in ("computer", "webkit"):
         res = groups[name]
         if res.get("skipped"):
@@ -387,10 +413,10 @@ def test_mobile_desktop_wheel_scrolls_strips(tmp_path: Path) -> None:
         check(row["scrollbar"] == "none" and row["bar"] == 0, f"ipad {key}: scrollbar still hidden: {row}")
 
 
-def test_mobile_desktop_side_panel_scroll_cue(tmp_path: Path) -> None:
+def test_mobile_desktop_side_panel_scroll_cue(layout_groups: dict[str, Any]) -> None:
     """P3-13：1440×900 和 1024×768 上侧边面板放不下时，电脑上有常驻滚动条（WebKit 量得出），
     滚到底「全部重置」和最后一根微调整个露出来；iPad 触摸不变。"""
-    groups = _run(tmp_path, ["panel"])["panel"]
+    groups = layout_groups["panel"]
     for name in ("metal", "webkit"):
         res = groups[name]
         if res.get("skipped"):
@@ -411,9 +437,9 @@ def test_mobile_desktop_side_panel_scroll_cue(tmp_path: Path) -> None:
                 check(row[view]["bar"] == 0, f"ipad {row['size']} {view}: touch keeps the overlay scrollbar: {row[view]}")
 
 
-def test_mobile_desktop_hdr_note_clear_of_frame_caption(tmp_path: Path) -> None:
+def test_mobile_desktop_hdr_note_clear_of_frame_caption(layout_groups: dict[str, Any]) -> None:
     """无常驻舞台 HDR 叠字：普通与徕卡边框下均不在舞台叠字，仅在顶栏 HDR 胶囊显示黄点，且不压边框下沿说明文字。"""
-    groups = _run(tmp_path, ["note"])["note"]
+    groups = layout_groups["note"]
     for kind in ("computer", "phone"):
         res = groups[kind]
         check(res["errors"] == [], f"{kind}: no page errors: {res['errors']}")

@@ -23,7 +23,7 @@ from gxr_studio.finish.geometry import crop_valid, warp_float
 from gxr_studio.finish.hdr_export import HdrTrack
 from gxr_studio.finish.spec import FRAME_STYLES, FrameSpec, Geometry, StampSpec
 from support import hdr_parity as hp
-from support import samples
+from support import samples, tiers
 from support.core_cli import require_cli
 from support.frame_cases import FIXTURE_CJK, LOGO_JSON, SAMPLE_LOGOS, cjk_fonts, desktop_mark, font_args
 
@@ -181,14 +181,15 @@ def test_warp_float_2d_and_crop_valid_f32_parity(tmp_path: Path) -> None:
 
 
 def test_begin_on_real_pairs_matches_python_bit_for_bit(tmp_path: Path) -> None:
-    pairs = _spread_pairs(20)
+    all_pairs = _spread_pairs(20)
     samples.need_sample(CAPTURES.is_dir(), f"no {CAPTURES} directory on this host")
     if CAPTURES.is_dir():
-        assert len(pairs) >= 20, f"expected >= 20 real pairs in {CAPTURES}, got {len(pairs)}"
+        assert len(all_pairs) >= 20, f"expected >= 20 real pairs in {CAPTURES}, got {len(all_pairs)}"
     else:
         if os.environ.get("GXR_REQUIRE_CORE") == "1":
             pytest.skip(f"no {CAPTURES} directory on this host")
         pytest.skip("no real pairs")
+    pairs = tiers.tier_pick(all_pairs, 6, key=lambda p: tiers.folder_group(p[1]))
 
     for i, (jpg, dng) in enumerate(pairs):
         rgb = load_jpeg(jpg, None)
