@@ -362,7 +362,8 @@ test('2. GridView: update(id) updates single cell keeping DOM identity, re-sorts
     hasDat: () => false,
     loading: () => ({ done: photos.filter((p) => p.status !== 'pending').length, total: photos.length }),
     cardOut: () => false,
-    book: () => ({ datError: null, datNote: null, pack: null, loadingDefault: false }),
+    book: () => ({ datError: null, datNote: null, pack: null, loadingDefault: false, generationId: () => 0 }),
+    lutBook: () => ({ get: () => undefined, renderToken: () => null }),
     watch: () => {},
     open: () => {},
     remove: () => {},
@@ -473,6 +474,8 @@ test('4. Large-library: desktop gallery eager/high-priority first 16 thumbs + co
       order: () => 'oldest',
       open: () => {},
       session: () => 1, // 胶片条按网格的筛选排（grid-format-badge）
+      book: () => ({ generationId: () => 0 }),
+      lutBook: () => ({ get: () => undefined, renderToken: () => null }),
     },
     'f0',
   );

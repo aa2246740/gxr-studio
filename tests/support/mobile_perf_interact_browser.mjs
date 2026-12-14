@@ -192,12 +192,44 @@ async function frame(page, n = 2) {
       );
     }
 
-    // 真 Tab 键从顶栏最后一个按钮（⋯）按一次 Tab，焦点必须先落进 .toolbar 而不是 .band
+    // 真 Tab 键从顶栏最后一个按钮（⋯）连续按 Tab：新版舞台内置独立底轨（.stage-dock），
+    // 允许先穿过 .stage-dock，但离开舞台后必须先落进 .toolbar 而不是 .band
     await page.locator('.editor .nav [data-act="editor-more"]').focus();
-    await page.keyboard.press('Tab');
-    const tabLandedInBar = await page.evaluate(() => Boolean(document.querySelector('.editor > .toolbar')?.contains(document.activeElement)));
+    const tabTrace = [];
+    let tabLandedInBar = false;
+    let bandBeforeBar = false;
+    for (let step = 0; step < 24; step += 1) {
+      await page.keyboard.press('Tab');
+      const hit = await page.evaluate(() => {
+        const el = document.activeElement;
+        const bar = document.querySelector('.editor > .toolbar');
+        const band = document.querySelector('.editor > .band');
+        const dock = document.querySelector('.editor > .stage .stage-dock');
+        return {
+          inBar: Boolean(bar?.contains(el)),
+          inBand: Boolean(band?.contains(el)),
+          inStageDock: Boolean(dock?.contains(el)),
+          tag: el?.tagName ?? '',
+          cls: typeof el?.className === 'string' ? el.className : '',
+        };
+      });
+      tabTrace.push(hit);
+      if (hit.inBand) {
+        bandBeforeBar = true;
+        break;
+      }
+      if (hit.inBar) {
+        tabLandedInBar = true;
+        break;
+      }
+    }
     summary.tabLandedInBar = tabLandedInBar;
-    check(tabLandedInBar, 'Tab from nav more button in phone landscape did not land in toolbar');
+    summary.tabTrace = tabTrace;
+    const sawStageDock = tabTrace.some((hit) => hit.inStageDock);
+    check(
+      sawStageDock && tabLandedInBar && !bandBeforeBar,
+      `Tab from nav more button in phone landscape must pass through stage-dock and reach toolbar before band: ${JSON.stringify(tabTrace)}`,
+    );
 
     // 先聚焦配方面板内可见配方卡按钮再旋回竖屏 390×844：焦点必须保留且 .band 恢复在 .toolbar 之前
     await page.locator('.editor > .band .strip[data-recipes] .rc:not([disabled])').first().focus();

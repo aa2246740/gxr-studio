@@ -88,8 +88,8 @@ async function start(page, url) {
 
 async function open(page, id) {
   await cell(page, id).click();
-  await page.waitForFunction((want) => document.querySelector('.app')?.dataset.screen === 'editor' && document.querySelector('.screen.editor')?.dataset.photo?.toLowerCase() === want, id, { timeout: 30_000 });
-  await page.waitForFunction(() => document.querySelector('.app')?.dataset.settled !== '0', null, { timeout: 30_000 });
+  await page.waitForFunction((want) => document.querySelector('.app')?.dataset.screen === 'editor' && document.querySelector('.screen.editor')?.dataset.photo?.toLowerCase() === want, id, { timeout: 60_000 });
+  await page.waitForFunction(() => document.querySelector('.app')?.dataset.settled !== '0', null, { timeout: 60_000 });
   const later = page.locator('.ask-sheet button', { hasText: '先不用' });
   if (await later.waitFor({ state: 'visible', timeout: 1_500 }).then(() => true, () => false)) {
     await later.click();

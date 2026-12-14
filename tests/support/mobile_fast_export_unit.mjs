@@ -9,6 +9,7 @@ import { registerHooks } from 'node:module';
 
 registerHooks({
   resolve(spec, ctx, next) {
+    if (spec.endsWith('.css')) return { shortCircuit: true, url: 'data:text/javascript,export default ""' };
     try {
       return next(spec, ctx);
     } catch (err) {

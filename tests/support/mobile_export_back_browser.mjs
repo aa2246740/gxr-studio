@@ -128,7 +128,7 @@ try {
   // 6. 主动清空照片后刷新：不显示异常重载提示
   await page.locator('input.filepick:not(.calibpick)').first().setInputFiles(manifest.photos);
   await page.waitForFunction(() => document.querySelectorAll('.gscroll .cell canvas[data-drawn]').length === 2, null, { timeout: 60_000 });
-  await page.locator('.nav .nb.plain').click();
+  await page.locator('.nav .nb.plain[aria-label="更多"]').click();
   await page.locator('.ms .lrow', { hasText: '清空照片，重新选' }).click();
   await page.locator('.dlg[data-state="confirm-clear"] [data-act="clear-confirm"]').click();
   await page.waitForSelector('[data-screen="start"]', { timeout: 15_000 });

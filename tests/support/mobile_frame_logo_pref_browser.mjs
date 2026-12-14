@@ -8,6 +8,7 @@
 
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { waitForPage } from './browser_wait.mjs';
 
 const [runtime, baseUrl, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -247,10 +248,15 @@ try {
     const { logoStore } = await import('/src/app/logo_store.ts');
     await logoStore.ensureLoaded();
   });
-  await page.waitForFunction(async () => {
-    const { logoStore } = await import('/src/app/logo_store.ts');
-    return logoStore.loadedOk();
-  }, null, { timeout: 15_000 });
+  await waitForPage(
+    page,
+    async () => {
+      const { logoStore } = await import('/src/app/logo_store.ts');
+      return logoStore.loadedOk();
+    },
+    null,
+    { timeout: 15_000 },
+  );
   await clickCard(page, 'leica');
   await page.waitForFunction(
     (key) => JSON.parse(localStorage.getItem(key) || 'null')?.logo === 'ricoh',
