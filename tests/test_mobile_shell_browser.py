@@ -29,6 +29,7 @@ REPO = Path(__file__).resolve().parents[1]
 PARENT = samples.sample_parent()
 SAMPLES = PARENT / "captures/a12-50/2026-10-19/stage2c-first-run"
 PKG = REPO / "mobile" / "src" / "wasm-pkg" / "gxr_wasm.js"
+VITE_BIN = REPO / "mobile" / "node_modules" / "vite" / "bin" / "vite.js"
 FLAGS = [
     "--headless=new",
     "--no-first-run",
@@ -116,7 +117,7 @@ def test_mobile_shell_autotest(tmp_path: Path) -> None:
     samples.need_sample(bool(dngs), f"no DNGs in {SAMPLES}")
     _need(bool(dngs), f"no DNGs in {SAMPLES}")
     _need(PKG.is_file(), "wasm package is missing; run make core-wasm")
-    _need(shutil.which("pnpm") is not None and shutil.which("node") is not None, "pnpm and node are required")
+    _need(VITE_BIN.is_file() and shutil.which("node") is not None, "mobile vite and node are required")
     chrome = find_chrome()
     _need(chrome is not None, "pinned Chrome is missing")
     assert chrome is not None
@@ -133,8 +134,8 @@ def test_mobile_shell_autotest(tmp_path: Path) -> None:
     try:
         with log.open("w", encoding="utf-8") as stream:
             vite = subprocess.Popen(
-                ["pnpm", "-C", str(REPO / "mobile"), "exec", "vite", "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
-                cwd=REPO,
+                ["node", str(VITE_BIN), "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
+                cwd=REPO / "mobile",
                 env=env,
                 stdout=stream,
                 stderr=subprocess.STDOUT,

@@ -1,8 +1,8 @@
 // 手机版导览 r2 三项视觉缺陷回归驱动（Playwright WebKit，hasTouch: true, isMobile: true）：
 // 1) 状态瓷砖「校准范围外（推算）」在 320/375/390/440 竖屏与横屏下最多两行，且「（推算）」不断行；点击仍可打开说明表。
 // 2) 「配方 | LUT」切换键拥有独立排版空间，不与配方/LUT 横条或任何卡片重叠（320/375/390/440 竖屏 + 844×390/956×440 横屏）。
-// 3) 导出就绪条显示蓝色「存进相册」时，底栏「存到相册」退为次级非蓝样式（当前照片已就绪时进一步降权并更新无障碍提示，切到另一张可继续排队导出）；
-//    用户点击就绪条触发同步 navigator.share 后恢复主蓝按钮。
+// 3) 导出就绪条显示蓝色「存进相册」时，底栏「存到相册」从徕卡主强调色（--accent）退为次级暗色按钮（当前照片已就绪时进一步降权并更新无障碍提示，切到另一张可继续排队导出）；
+//    用户点击就绪条触发同步 navigator.share 后恢复主强调按钮。
 // stdout 仅打印单行脱敏 JSON，绝不含照片文件名、拍摄时间或 EXIF。
 
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
@@ -89,12 +89,18 @@ async function setSafeArea(page, safe) {
   await frame(page, 3);
 }
 
+function parseRgba(rgb) {
+  const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?/.exec(rgb || '');
+  return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null;
+}
 function isBlueAccent(rgb) {
-  const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(rgb || '');
-  if (!m) return false;
-  const r = Number(m[1]);
-  const b = Number(m[3]);
-  return b >= 150 && b - r >= 60;
+  const c = parseRgba(rgb);
+  return Boolean(c && c.a >= 0.9 && c.b >= 150 && c.b - c.r >= 60);
+}
+function isPrimaryAccent(rgb, color) {
+  // 徕卡暗房默认 --accent: #f0f0f2 / --text-on-accent: #09090a（浅色高不透明底 + 深色字）
+  const bg = parseRgba(rgb), fg = parseRgba(color);
+  return Boolean(bg && fg && bg.a >= 0.95 && bg.r >= 220 && bg.g >= 220 && bg.b >= 220 && fg.a >= 0.9 && fg.r <= 40 && fg.g <= 40 && fg.b <= 40);
 }
 
 async function measureFix1AndFix2(page) {
@@ -619,8 +625,8 @@ try {
   const idleBtn = await measureExportButtons(page);
   summary.fix3.idle = idleBtn;
   check(
-    isBlueAccent(idleBtn.saveBg) && idleBtn.saveClasses.includes('primary') && idleBtn.saveExportState === null,
-    `fix3 idle: toolbar export button should be primary blue, got ${JSON.stringify(idleBtn)}`,
+    isPrimaryAccent(idleBtn.saveBg, idleBtn.saveColor) && idleBtn.saveClasses.includes('primary') && idleBtn.saveExportState === null,
+    `fix3 idle: toolbar export button should use primary accent, got ${JSON.stringify(idleBtn)}`,
   );
 
   // 点「存到相册」开始导出第 1 张，等到就绪条出现
@@ -635,8 +641,8 @@ try {
 
   check(isBlueAccent(readyCurrent.shareBg), `fix3 ready: ready bar share button must be blue (got ${readyCurrent.shareBg})`);
   check(
-    !isBlueAccent(readyCurrent.saveBg) && !readyCurrent.saveClasses.includes('primary'),
-    `fix3 ready: toolbar button must not stay primary blue alongside ready bar (bg=${readyCurrent.saveBg}, cls=${readyCurrent.saveClasses.join('.')})`,
+    !isBlueAccent(readyCurrent.saveBg) && !isPrimaryAccent(readyCurrent.saveBg, readyCurrent.saveColor) && !readyCurrent.saveClasses.includes('primary'),
+    `fix3 ready: toolbar button must not stay primary alongside ready bar (bg=${readyCurrent.saveBg}, cls=${readyCurrent.saveClasses.join('.')})`,
   );
   check(
     readyCurrent.saveExportState === 'ready-current' &&
@@ -654,8 +660,8 @@ try {
   const readyLandscape = await measureExportButtons(page);
   summary.fix3.readyLandscape = readyLandscape;
   check(
-    isBlueAccent(readyLandscape.shareBg) && !isBlueAccent(readyLandscape.saveBg),
-    `fix3 landscape: expected single blue CTA while ready (share=${readyLandscape.shareBg}, save=${readyLandscape.saveBg})`,
+    isBlueAccent(readyLandscape.shareBg) && !isBlueAccent(readyLandscape.saveBg) && !isPrimaryAccent(readyLandscape.saveBg, readyLandscape.saveColor),
+    `fix3 landscape: expected single primary CTA while ready (share=${readyLandscape.shareBg}, save=${readyLandscape.saveBg})`,
   );
 
   // 回到 440×956，切到第 2 张照片：底栏按钮仍是次级非蓝，且可把第 2 张加入导出
@@ -672,11 +678,9 @@ try {
   const readyOther = await measureExportButtons(page);
   summary.fix3.readyOther = readyOther;
   check(
-    isBlueAccent(readyOther.shareBg) &&
-      !isBlueAccent(readyOther.saveBg) &&
-      readyOther.saveExportState === 'ready-other' &&
-      readyOther.saveAriaLabel === '导出当前照片并存到相册',
-    `fix3 ready-other: toolbar button on another photo should be non-blue secondary and enabled (${JSON.stringify(readyOther)})`,
+    isBlueAccent(readyOther.shareBg) && !isBlueAccent(readyOther.saveBg) && !isPrimaryAccent(readyOther.saveBg, readyOther.saveColor) &&
+      readyOther.saveExportState === 'ready-other' && readyOther.saveAriaLabel === '导出当前照片并存到相册',
+    `fix3 ready-other: toolbar button on another photo should be demoted secondary and enabled (${JSON.stringify(readyOther)})`,
   );
 
   // 监听第 2 张从 wait/run 到 ok 期间底栏导出按钮的每一次状态变更（P2-1 running-ready 回归）
@@ -686,13 +690,12 @@ try {
       const dock = document.querySelector('.pdock');
       const save = document.querySelector('.editor .toolbar [data-act="export"]');
       if (!dock || !save) return;
+      const cs = getComputedStyle(save);
       const entry = {
-        dockVisual: dock.dataset.visualState ?? null,
-        saveClasses: [...save.classList],
-        saveBg: getComputedStyle(save).backgroundColor,
+        dockVisual: dock.dataset.visualState ?? null, saveClasses: [...save.classList],
+        saveBg: cs.backgroundColor, saveColor: cs.color,
         saveExportState: save.getAttribute('data-export-state') ?? null,
-        saveAriaLabel: save.getAttribute('aria-label') ?? null,
-        saveText: save.textContent?.trim() ?? null,
+        saveAriaLabel: save.getAttribute('aria-label') ?? null, saveText: save.textContent?.trim() ?? null,
       };
       const prev = window.__runningReadyLog.at(-1);
       if (!prev || JSON.stringify(prev) !== JSON.stringify(entry)) window.__runningReadyLog.push(entry);
@@ -727,46 +730,40 @@ try {
   check(runningReadyEntries.length > 0, 'p2-1 running-ready: expected to observe running-ready state while photo 2 exports');
   for (const row of runningReadyEntries) {
     check(
-      row.saveExportState !== 'ready-current' &&
-        !row.saveClasses.includes('export-done') &&
-        !row.saveClasses.includes('primary') &&
-        !isBlueAccent(row.saveBg) &&
-        !(row.saveAriaLabel || '').includes('已做好') &&
-        (row.saveAriaLabel || '').includes(row.saveText || '存到相册'),
+      row.saveExportState !== 'ready-current' && !row.saveClasses.includes('export-done') && !row.saveClasses.includes('primary') &&
+        !isBlueAccent(row.saveBg) && !isPrimaryAccent(row.saveBg, row.saveColor) &&
+        !(row.saveAriaLabel || '').includes('已做好') && (row.saveAriaLabel || '').includes(row.saveText || '存到相册'),
       `p2-1 running-ready: photo 2 toolbar must not claim ready-current while exporting (${JSON.stringify(row)})`,
     );
   }
   check(
-    readyTwo.saveExportState === 'ready-current' &&
-      readyTwo.saveClasses.includes('export-done') &&
-      !readyTwo.saveClasses.includes('primary') &&
-      !isBlueAccent(readyTwo.saveBg) &&
-      (readyTwo.saveAriaLabel || '').includes(readyTwo.saveText || '存到相册') &&
-      (readyTwo.saveAriaLabel || '').includes('已做好'),
+    readyTwo.saveExportState === 'ready-current' && readyTwo.saveClasses.includes('export-done') && !readyTwo.saveClasses.includes('primary') &&
+      !isBlueAccent(readyTwo.saveBg) && !isPrimaryAccent(readyTwo.saveBg, readyTwo.saveColor) &&
+      (readyTwo.saveAriaLabel || '').includes(readyTwo.saveText || '存到相册') && (readyTwo.saveAriaLabel || '').includes('已做好'),
     `p2-1 ready-two: photo 2 toolbar should become ready-current with Label-in-Name aria once ok (${JSON.stringify(readyTwo)})`,
   );
 
-  // 用户点击就绪条「存进相册」触发同步 navigator.share（保持 iOS 用户手势规则），完成后底栏恢复蓝色主按钮
+  // 用户点击就绪条「存进相册」触发同步 navigator.share（保持 iOS 用户手势规则），完成后底栏恢复徕卡主强调按钮（等待 150ms 背景过渡落定）
   const shareBefore = await page.evaluate(() => window.__shareLog.calls.length);
   await page.locator('.pdock [data-act="share"]').tap();
   await page.waitForFunction((k) => window.__shareLog.calls.length > k, shareBefore, { timeout: 15_000 });
   await page.waitForFunction(() => !document.querySelector('.pdock'), null, { timeout: 10_000 });
-  await frame(page, 3);
+  await page.waitForFunction(() => {
+    const save = document.querySelector('.editor .toolbar [data-act="export"]');
+    const m = save?.classList.contains('primary') && /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?/.exec(getComputedStyle(save).backgroundColor || '');
+    return Boolean(m && (m[4] === undefined ? 1 : +m[4]) >= 0.95 && +m[1] >= 220 && +m[2] >= 220 && +m[3] >= 220);
+  }, null, { timeout: 5_000 });
+  await frame(page, 2);
 
   const shareCall = await page.evaluate(() => window.__shareLog.calls.at(-1) ?? null);
   const afterShare = await measureExportButtons(page);
   summary.fix3.shareCall = shareCall;
   summary.fix3.afterShare = afterShare;
+  check(Boolean(shareCall && shareCall.count === 2 && shareCall.userActive === true), `fix3 share: expected 2 files shared from user tap, got ${JSON.stringify(shareCall)}`);
   check(
-    Boolean(shareCall && shareCall.count === 2 && shareCall.userActive === true),
-    `fix3 share: expected 2 files shared from user tap, got ${JSON.stringify(shareCall)}`,
-  );
-  check(
-    isBlueAccent(afterShare.saveBg) &&
-      afterShare.saveClasses.includes('primary') &&
-      afterShare.saveExportState === null &&
-      afterShare.saveAriaLabel === '导出当前照片并存到相册',
-    `fix3 after-share: toolbar button did not restore primary blue (${JSON.stringify(afterShare)})`,
+    isPrimaryAccent(afterShare.saveBg, afterShare.saveColor) && afterShare.saveClasses.includes('primary') &&
+      afterShare.saveExportState === null && afterShare.saveAriaLabel === '导出当前照片并存到相册',
+    `fix3 after-share: toolbar button did not restore primary accent (${JSON.stringify(afterShare)})`,
   );
 } catch (err) {
   failures.push(`threw: ${redact(err?.stack || err?.message || err)}`);

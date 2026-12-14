@@ -158,7 +158,7 @@ try {
   step('target', opened);
 
   // 分组间隔改成 1 分钟：组标题的张数跟着变，「套用到这一组」给的是新的张数。
-  await page.locator('.nav .nb.plain').click();
+  await page.locator('.nav .nb.plain[aria-label="更多"]').click();
   await page.locator('.ms .seg button', { hasText: '1 分钟' }).click();
   const multiCount1 = manifest.expect['1'].filter((g) => g.length > 1).length;
   await page.waitForFunction((n) => document.querySelectorAll('.gh[data-row]').length === n, multiCount1, { timeout: 10_000 });

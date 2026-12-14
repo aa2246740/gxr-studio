@@ -170,7 +170,16 @@ test('胶片条：这张掉出了筛选时没有高亮、不滚动；在筛选�
   const base = Date.UTC(2026, 11, 1, 10, 0, 0);
   const list = [photo('R0000201', 'pair'), photo('R0000202', 'jpg'), photo('R0000203', 'pair')].map((p, i) => ({ ...p, captureMs: base + i * 1000, lastModified: base, status: 'ready', bitmap: null }));
   const byId = new Map(list.map((p) => [p.id, p]));
-  const api = { photos: () => list, photo: (id) => byId.get(id), gap: () => 5, order: () => 'oldest', open: () => {}, session: () => 7 };
+  const api = {
+    photos: () => list,
+    photo: (id) => byId.get(id),
+    gap: () => 5,
+    order: () => 'oldest',
+    open: () => {},
+    session: () => 7,
+    book: () => ({ generationId: () => 0 }),
+    lutBook: () => ({ get: () => undefined, renderToken: () => null }),
+  };
   F.formatView(list, 7);
   F.setFormatFilter('dng', 7);
   const hidden = new FilmstripView(api, list[1].id); // 只有 JPG 的那张，筛到 DNG 后不在条里
