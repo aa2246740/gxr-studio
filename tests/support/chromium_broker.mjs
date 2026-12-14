@@ -16,6 +16,7 @@ const pinned = realRuntime.verifyPinnedRuntime();
 const { chromium } = await realRuntime.loadPinnedPlaywright();
 
 const MAX_SERVERS = Number(process.env.GXR_CHROMIUM_BROKER_MAX || 2);
+const LAUNCH_TIMEOUT_MS = Number(process.env.GXR_CHROMIUM_LAUNCH_TIMEOUT_MS || 25_000);
 /** @type {Map<string, { server: any, wsEndpoint: string, args: string[], active: number, lastUsed: number }>} */
 const pool = new Map();
 /** @type {Map<string, Promise<any>>} */
@@ -24,6 +25,33 @@ const inflight = new Map();
 function canonicalKey(args) {
   const list = Array.isArray(args) ? args.map(String) : [];
   return JSON.stringify([...list].sort());
+}
+
+async function launchServerWithTimeout(cleanArgs) {
+  let timedOut = false;
+  let timer = null;
+  const launchPromise = chromium.launchServer({
+    headless: true,
+    executablePath: pinned.executablePath,
+    args: cleanArgs,
+  });
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      reject(new Error(`chromium.launchServer timed out after ${LAUNCH_TIMEOUT_MS}ms`));
+    }, LAUNCH_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([launchPromise, timeoutPromise]);
+  } catch (err) {
+    if (timedOut) {
+      // 若超时后浏览器仍延迟拉起，立即关闭避免残留进程
+      void launchPromise.then((lateServer) => lateServer.close().catch(() => {})).catch(() => {});
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 async function evictIfNeeded(skipKey) {
@@ -62,11 +90,7 @@ async function acquire(args) {
 
   const startPromise = (async () => {
     await evictIfNeeded(key);
-    const server = await chromium.launchServer({
-      headless: true,
-      executablePath: pinned.executablePath,
-      args: cleanArgs,
-    });
+    const server = await launchServerWithTimeout(cleanArgs);
     const entry = {
       server,
       wsEndpoint: server.wsEndpoint(),
@@ -82,13 +106,20 @@ async function acquire(args) {
   })();
 
   inflight.set(key, startPromise);
+  // 防止首个调用方先断开后出现未捕获拒绝，并在失败时立即清掉 inflight 避免后续请求传染卡死
+  startPromise.catch(() => {
+    if (inflight.get(key) === startPromise) inflight.delete(key);
+  });
   try {
     const entry = await startPromise;
     entry.active += 1;
     entry.lastUsed = Date.now();
     return { key, wsEndpoint: entry.wsEndpoint };
+  } catch (err) {
+    if (inflight.get(key) === startPromise) inflight.delete(key);
+    throw err;
   } finally {
-    inflight.delete(key);
+    if (inflight.get(key) === startPromise) inflight.delete(key);
   }
 }
 

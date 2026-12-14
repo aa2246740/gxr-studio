@@ -511,6 +511,7 @@ from support.lut_gates import (  # noqa: E402, F401
     check_negative_control_case,
     check_r5_pathological_applelog,
     check_r5_steep_slope_family,
+    check_shaper_applelog_full_table,
     check_shaper_zero_cases,
     check_threshold_cpu_case,
     check_threshold_cpu_case_detail,
@@ -518,20 +519,7 @@ from support.lut_gates import (  # noqa: E402, F401
     cube_is_well_conditioned,
     make_rust_px_runner,
 )
-from support.lut_gates import check_shaper_applelog_full_table as _full_shaper_applelog_table  # noqa: E402
 from support.lut_gates import check_threshold_full_table_case as _full_threshold_table_case  # noqa: E402
-
-
-def check_shaper_applelog_full_table(tmp_path: Any, python_target: Any) -> tuple[int, int]:
-    """full 档跑完整 256^3 GPU 表；gate 档定点核验 shaper-applelog 边界像素（另两张 256^3 表仍在 gate 档完整运行）。"""
-    from support import tiers
-    from support.lut_cases import SHAPER_APPLELOG_CUBE, SHAPER_APPLELOG_SPEC, shaper_applelog_rgb
-
-    if not tiers.is_full():
-        return check_threshold_cpu_case(
-            tmp_path, "shaper-applelog-gate", SHAPER_APPLELOG_CUBE, SHAPER_APPLELOG_SPEC, python_target, rgb_override=shaper_applelog_rgb()
-        )
-    return _full_shaper_applelog_table(tmp_path, python_target)
 
 
 def check_threshold_full_table_case(

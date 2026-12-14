@@ -31,7 +31,7 @@ _SCRIPTS = Path(__file__).resolve().parent
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 from run_tests_plan import STOP_ENV, browser_lanes, browser_plan, final_status, halted, lane_plan, lock_cmd, shard_plan, stop_on_failure  # noqa: E402
-from run_tests_quiet import BUDGET_ENV, exclusive_plugin, load_gate, make_gate, run_exclusive  # noqa: E402
+from run_tests_quiet import BUDGET_ENV, INITIAL_QUIET_ENV, exclusive_plugin, load_gate, make_gate, run_exclusive  # noqa: E402
 from run_tests_report import combine_coverage, merge_junit  # noqa: E402
 from run_tests_timing import record_timing  # noqa: E402
 
@@ -623,12 +623,16 @@ def _launch_ids(
 
 def _exclusive(work: Path, ids: list[str], env: dict[str, str], junit: list[Path], cov: list[Path], lock: list[str]) -> int:
     """先等安静再拿锁跑；只有速度预算没过的用例安静后重跑一次（见 run_tests_quiet.run_exclusive）。"""
+    gate = make_gate(_gate_module, stopped=lambda: _shutdown is not None)
 
     def launch(prefix: str, node_ids: list[str], budget: float, extra: tuple[str, ...]) -> int:
-        return _launch_ids(prefix, work, node_ids, {**env, BUDGET_ENV: str(budget)}, junit, cov, lock, extra)
+        child_env = {**env, BUDGET_ENV: str(budget)}
+        if gate.last_quiet is not None:
+            child_env[INITIAL_QUIET_ENV] = "1" if gate.last_quiet else "0"
+        return _launch_ids(prefix, work, node_ids, child_env, junit, cov, lock, extra)
 
     print(f"exclusive 阶段：{shlex.join(lock)}，{len(ids)} 个用例。", flush=True)
-    return run_exclusive(make_gate(_gate_module, stopped=lambda: _shutdown is not None), work, ids, launch, _nap, _stopped)
+    return run_exclusive(gate, work, ids, launch, _nap, _stopped)
 
 
 def _browser(work: Path, ids: list[str], alone: list[str], cpus: int, env: dict[str, str], junit: _Paths, cov: _Paths, stop: bool) -> _Codes:
@@ -656,6 +660,7 @@ def _run(parsed: Addopts) -> int:
     os.chdir(ROOT)
     child_env = dict(os.environ)
     child_env.pop(BUDGET_ENV, None)
+    child_env.pop(INITIAL_QUIET_ENV, None)
     child_env["PYTEST_ADDOPTS"] = shlex.join(parsed.kept)
     collect_env = dict(child_env)
     collect_env["PYTEST_ADDOPTS"] = shlex.join([*parsed.kept, *parsed.selection])

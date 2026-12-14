@@ -34,11 +34,163 @@ ROOT = Path(__file__).resolve().parents[1]
 _DRIVER_RE = re.compile(r"([A-Za-z0-9_]+\.mjs)")
 _LOCK_RE = re.compile(r"gxr-heavy\.lock")
 _DIST_REF_RE = re.compile(r"mobile/dist|[\"']mobile[\"']\s*/\s*[\"']dist[\"']|[\"']mobile[\"'],\s*[\"']dist[\"']")
-_DIST_WRITE_RE = re.compile(
-    r"mobile/dist[^\n]*(?:write_text|write_bytes|unlink|rmtree|mkdir)|"
-    r"(?:dist|dist_assets)\s*/[^\n]*\.(?:write_text|write_bytes|unlink)\(|"
-    r"[\"']make[\"'][^\n]*[\"']mobile-(?:build|check)[\"']"
+_MJS_DIST_MUTATE_RE = re.compile(
+    r"(?:writeFileSync|appendFileSync|rmSync|unlinkSync|mkdirSync|renameSync|copyFileSync)\s*\([^\n]*(?:mobile/dist|distDir)"
 )
+_WRITE_METHODS = frozenset(
+    {"write_text", "write_bytes", "unlink", "rmdir", "mkdir", "touch", "rename", "replace", "chmod", "symlink_to", "hardlink_to"}
+)
+_SHUTIL_DEST_WRITES = frozenset({"copy", "copy2", "copyfile", "copytree"})
+_SHUTIL_ANY_WRITES = frozenset({"move", "rmtree"})
+_OS_WRITES = frozenset({"remove", "unlink", "rename", "replace", "mkdir", "makedirs", "rmdir"})
+
+# 已人工逐一审计为只读 mobile/dist 的浏览器测试白名单；新文件凡引用 mobile/dist 必须加 browser_alone。
+READONLY_MOBILE_DIST_TESTS: frozenset[str] = frozenset(
+    {
+        "test_mobile_big_screen_browser.py",
+        "test_mobile_desktop_layout_browser.py",
+        "test_mobile_dev_guard.py",
+        "test_mobile_gpu_device_loss_browser.py",
+        "test_mobile_perf_startup_browser.py",
+        "test_mobile_polish3_browser.py",
+        "test_mobile_ux_final_editor_browser.py",
+    }
+)
+
+
+def _str_const(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _expr_references_mobile_dist(node: ast.AST, dist_vars: set[str]) -> bool:
+    """判断 AST 表达式是否直接构造或引用了 mobile/dist 路径或其派生变量（不区分大小写）。"""
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name) and sub.id in dist_vars:
+            return True
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and "mobile/dist" in sub.value.replace("\\", "/"):
+            return True
+    # 识别 ("mobile" / "dist") 或 Path(..., "mobile", "dist") 等由相邻常量拼接出的 mobile/dist
+    src = ast.unparse(node)
+    return bool(_DIST_REF_RE.search(src))
+
+
+_READONLY_VALUE_METHODS = frozenset(
+    {"read_text", "read_bytes", "exists", "is_file", "is_dir", "stat", "lstat", "as_posix", "name", "stem", "suffix"}
+)
+
+
+def _produces_path_like(expr: ast.AST) -> bool:
+    """判断赋值右侧是否可能产出 Path/路径字符串，排除 read_text/read_bytes/re.findall 等读取内容调用。"""
+    if isinstance(expr, ast.Call):
+        func = expr.func
+        if isinstance(func, ast.Attribute) and func.attr in _READONLY_VALUE_METHODS:
+            return False
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in {"re", "json"}:
+            return False
+    return True
+
+
+def _collect_dist_vars(tree: ast.Module) -> set[str]:
+    """通过不动点迭代收集所有指向 mobile/dist 或其子路径的变量名（含 DIST 等大写变量）。"""
+    dist_vars: set[str] = set()
+    assigns: list[tuple[list[str], ast.AST]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            names = [t.id for target in node.targets for t in ast.walk(target) if isinstance(t, ast.Name)]
+            assigns.append((names, node.value))
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            names = [t.id for t in ast.walk(node.target) if isinstance(t, ast.Name)]
+            assigns.append((names, node.value))
+    changed = True
+    while changed:
+        changed = False
+        for names, value in assigns:
+            if _produces_path_like(value) and _expr_references_mobile_dist(value, dist_vars):
+                for name in names:
+                    if name not in dist_vars:
+                        dist_vars.add(name)
+                        changed = True
+    return dist_vars
+
+
+def _is_write_open(call: ast.Call) -> bool:
+    mode_node: ast.AST | None = None
+    if len(call.args) >= 2:
+        mode_node = call.args[1]
+    for kw in call.keywords:
+        if kw.arg == "mode":
+            mode_node = kw.value
+    mode = _str_const(mode_node) if mode_node is not None else None
+    return mode is not None and any(ch in mode for ch in ("w", "a", "x", "+"))
+
+
+def _ast_dist_mutations(text: str, filename: str) -> list[str]:
+    """用 AST 检查对 mobile/dist 的写入、删除、复制落盘或重建调用。"""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return []
+    dist_vars = _collect_dist_vars(tree)
+    hits: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        lineno = getattr(node, "lineno", 1)
+        # 1) Path.write_text / unlink / mkdir / open('w') 等方法调用
+        if isinstance(func, ast.Attribute):
+            attr = func.attr
+            if attr == "replace" and len(node.args) >= 2:
+                continue  # str.replace(old, new) 不是 Path.replace(target)
+            if attr in _WRITE_METHODS and _expr_references_mobile_dist(func.value, dist_vars):
+                hits.append(f"{filename}:{lineno} mutates shared mobile/dist via .{attr}()")
+                continue
+            if attr == "open" and _expr_references_mobile_dist(func.value, dist_vars) and _is_write_open(node):
+                hits.append(f"{filename}:{lineno} opens shared mobile/dist for writing")
+                continue
+            owner = func.value.id if isinstance(func.value, ast.Name) else ""
+            if owner == "shutil" and attr in _SHUTIL_DEST_WRITES:
+                dst = node.args[1] if len(node.args) >= 2 else next((kw.value for kw in node.keywords if kw.arg == "dst"), None)
+                if dst is not None and _expr_references_mobile_dist(dst, dist_vars):
+                    hits.append(f"{filename}:{lineno} mutates shared mobile/dist via shutil.{attr}()")
+                    continue
+            if owner == "shutil" and attr in _SHUTIL_ANY_WRITES:
+                if any(_expr_references_mobile_dist(arg, dist_vars) for arg in node.args) or any(
+                    _expr_references_mobile_dist(kw.value, dist_vars) for kw in node.keywords
+                ):
+                    hits.append(f"{filename}:{lineno} mutates shared mobile/dist via shutil.{attr}()")
+                    continue
+            if owner == "os" and attr in _OS_WRITES:
+                if any(_expr_references_mobile_dist(arg, dist_vars) for arg in node.args) or any(
+                    _expr_references_mobile_dist(kw.value, dist_vars) for kw in node.keywords
+                ):
+                    hits.append(f"{filename}:{lineno} mutates shared mobile/dist via os.{attr}()")
+                    continue
+        # 2) 内置 open(target, 'w') 或直接导入的 shutil 函数（from shutil import copy / rmtree / move）
+        elif isinstance(func, ast.Name):
+            fname = func.id
+            if fname == "open" and node.args and _expr_references_mobile_dist(node.args[0], dist_vars) and _is_write_open(node):
+                hits.append(f"{filename}:{lineno} opens shared mobile/dist for writing")
+                continue
+            if fname in _SHUTIL_DEST_WRITES:
+                dst = node.args[1] if len(node.args) >= 2 else next((kw.value for kw in node.keywords if kw.arg == "dst"), None)
+                if dst is not None and _expr_references_mobile_dist(dst, dist_vars):
+                    hits.append(f"{filename}:{lineno} mutates shared mobile/dist via {fname}()")
+                    continue
+            if fname in _SHUTIL_ANY_WRITES:
+                if any(_expr_references_mobile_dist(arg, dist_vars) for arg in node.args):
+                    hits.append(f"{filename}:{lineno} mutates shared mobile/dist via {fname}()")
+                    continue
+        # 3) 触发 make mobile-build / make mobile-check 重建共享 dist
+        for arg in node.args:
+            if isinstance(arg, (ast.List, ast.Tuple)):
+                lits = [s for elt in arg.elts if (s := _str_const(elt)) is not None]
+                if "make" in lits and any(t in lits for t in ("mobile-build", "mobile-check")):
+                    hits.append(f"{filename}:{lineno} rebuilds shared mobile/dist via make")
+                    break
+    return hits
 
 
 def browser_shared_mutators(text: str, filename: str, support_dir: Path | None = None) -> list[str]:
@@ -47,10 +199,7 @@ def browser_shared_mutators(text: str, filename: str, support_dir: Path | None =
     for match in _LOCK_RE.finditer(text):
         line = text.count("\n", 0, match.start()) + 1
         hits.append(f"{filename}:{line} references {match.group(0)}")
-    if _DIST_REF_RE.search(text):
-        for match in _DIST_WRITE_RE.finditer(text):
-            line = text.count("\n", 0, match.start()) + 1
-            hits.append(f"{filename}:{line} mutates shared mobile/dist ({match.group(0).strip()})")
+    hits.extend(_ast_dist_mutations(text, filename))
     if support_dir is not None and support_dir.is_dir():
         for name in sorted(set(_DRIVER_RE.findall(text))):
             driver = support_dir / name
@@ -60,6 +209,9 @@ def browser_shared_mutators(text: str, filename: str, support_dir: Path | None =
             for match in _LOCK_RE.finditer(body):
                 line = body.count("\n", 0, match.start()) + 1
                 hits.append(f"{filename} -> {name}:{line} references {match.group(0)}")
+            for match in _MJS_DIST_MUTATE_RE.finditer(body):
+                line = body.count("\n", 0, match.start()) + 1
+                hits.append(f"{filename} -> {name}:{line} mutates shared mobile/dist ({match.group(0).strip()})")
     return hits
 
 
@@ -76,6 +228,14 @@ def check_g001(root: Path = ROOT) -> list[str]:
         if "browser_serial" in text and "browser_alone" not in text:
             for hit in browser_shared_mutators(text, f"tests/{path.name}", support_dir):
                 errors.append(f"G001 {hit} without pytest.mark.browser_alone")
+            if path.name not in READONLY_MOBILE_DIST_TESTS:
+                m = _DIST_REF_RE.search(text)
+                if m is not None:
+                    line = text.count("\n", 0, m.start()) + 1
+                    errors.append(
+                        f"G001 tests/{path.name}:{line} references shared mobile/dist "
+                        "outside READONLY_MOBILE_DIST_TESTS without pytest.mark.browser_alone"
+                    )
     return errors
 
 

@@ -149,7 +149,7 @@ async function dropFlow(browser) {
   await cdpDrag(cdp, manifest.gridDrop, ['drop']);
   step.gridDrags = await drags(page);
   await waitCells(page, 3).catch(() => {});
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(500);
   step.gridCells = await cellCount(page);
 
   // 提示收起：拖出窗口（dragleave）和 Esc。CDP 没有 dragLeave，用页面里合成的事件。
@@ -157,7 +157,7 @@ async function dropFlow(browser) {
   await synthDrag(page, 'dragover', 'files');
   const shownBeforeLeave = (await overlay(page)).on;
   await synthDrag(page, 'dragleave', 'files');
-  await page.waitForFunction(() => !document.querySelector('.drop-overlay.on'), null, { timeout: 5_000 }).catch(() => {});
+  await page.waitForTimeout(400);
   step.leave = { shownBeforeLeave, afterLeave: (await overlay(page)).on };
   await synthDrag(page, 'dragover', 'files');
   const shownBeforeEsc = (await overlay(page)).on;
@@ -167,7 +167,7 @@ async function dropFlow(browser) {
   await synthDrag(page, 'dragover', 'files');
   await synthDrag(page, 'dragleave', 'files');
   await synthDrag(page, 'dragover', 'files');
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(400);
   step.innerMoveKeepsOverlay = (await overlay(page)).on;
   await page.keyboard.press('Escape');
   await drags(page);
@@ -194,11 +194,11 @@ async function dropFlow(browser) {
   step.editorDrags = await drags(page);
   step.editorToast = await waitToast(page);
   await shoot(page, 'drop-editor-toast.png', page.locator('.ftoast'));
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(800);
   step.editorScreen = await page.evaluate(() => document.querySelector('.app')?.dataset.screen);
   await page.getByRole('button', { name: '照片', exact: true }).click();
   await page.waitForSelector('[data-screen="grid"]');
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(500);
   step.cellsAfterEditorDrop = await cellCount(page);
   step.navigations = navs.length;
   step.sameApp = await page.evaluate(() => Boolean(document.querySelector('.app')) && location.protocol.startsWith('http'));
@@ -264,7 +264,7 @@ async function binOnlyStart(browser, step) {
   await page.waitForFunction(() => Boolean(document.querySelector('[data-state="start-dat-error"]')), null, { timeout: 30_000 }).catch(() => {});
   step.badDatError = await startErr();
   await picker.setInputFiles([manifest.bin]);
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(800);
   step.binOnlyStart = await startErr();
   await shoot(page, 'start-bin-only.png');
   await picker.setInputFiles([manifest.dat]);
@@ -292,7 +292,7 @@ async function binOnlyGrid(browser, step) {
   await picker.setInputFiles(manifest.pairs);
   await waitCells(page, 2);
   await picker.setInputFiles([manifest.bin]);
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(800);
   step.binOnlyGrid = await page.evaluate(() => {
     const line = document.querySelector('.datline');
     return line && !line.hidden ? line.textContent : null;
@@ -339,7 +339,7 @@ async function lostFile(browser) {
   const [lost, a, b, c, d] = manifest.cardStems;
   await exportFromGrid(page, [lost, a, b], '小', '低');
   await waitPhase(page, ['ready', 'stopped', 'held'], 600_000);
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(1500);
   step.oneFile = await cardFacts(page);
   step.lostId = lost.toLowerCase();
   if (await page.locator('.ms[data-state="unreadable"]').count()) await page.locator('.scrim').last().click({ position: { x: 5, y: 5 } });
@@ -347,7 +347,7 @@ async function lostFile(browser) {
   rmSync(manifest.cardDir, { recursive: true, force: true });
   await exportFromGrid(page, [c, d], '小', '低');
   await page.waitForFunction(() => Boolean(document.querySelector('.dlg[data-state="card-removed"]')) || ['ready', 'stopped'].includes(document.querySelector('.pdock')?.dataset.phase), null, { timeout: 600_000 });
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(1500);
   step.wholeFolder = await cardFacts(page);
   await ctx.close();
 }

@@ -24,7 +24,7 @@ const GPU_ARGS = ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--us
 const IPAD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
 const DESK = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: false, isMobile: false };
 /** 点「下载」以后多等这么久，确认没有第二个下载跟上来。 */
-const QUIET_MS = 500;
+const QUIET_MS = 2_500;
 
 function fakeShare() {
   const scope = window;
@@ -53,7 +53,7 @@ function ipadTouch() {
 async function settle(page) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     await page.waitForSelector('.app[data-core="1"]', { timeout: 60_000 });
-    const reloaded = await page.waitForEvent('framenavigated', { timeout: 500 }).then(() => true).catch(() => false);
+    const reloaded = await page.waitForEvent('framenavigated', { timeout: 4_000 }).then(() => true).catch(() => false);
     if (!reloaded) return;
   }
   throw new Error('page kept reloading');

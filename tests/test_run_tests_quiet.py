@@ -324,3 +324,124 @@ def test_call_with_deadline_stops_and_reaps_the_probe_group_when_told_to(tmp_pat
     while any(_alive(pid) for pid in pids) and time.monotonic() < gone:
         time.sleep(0.05)
     assert not any(_alive(pid) for pid in pids), pids
+
+
+def test_noisy_speed_failure_is_marked_inconclusive_when_host_stays_busy(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """P2-10：机器经真实采样确认始终不安静且仅速度预算失败（无功能失败）时，判为 inconclusive 不判失败，JUnit 同步转为 skipped。"""
+    q: Any = _quiet_module()
+    work = tmp_path / "work"
+    nodeid = "tests/test_speed.py::test_budget"
+    calls: list[str] = []
+    probes = 0
+
+    def busy(_limit: float) -> tuple[bool, str]:
+        nonlocal probes
+        probes += 1
+        return False, "loadgate busy idle_cores=1.0"
+
+    def launch(prefix: str, ids: list[str], _budget: float, _extra: tuple[str, ...]) -> int:
+        calls.append(prefix)
+        slot = work / prefix
+        slot.mkdir(parents=True, exist_ok=True)
+        (slot / "ids.txt").write_text("\n".join(ids) + "\n", encoding="utf-8")
+        (slot / "ids.outcomes.json").write_text(
+            '{"outcomes": {"'
+            + nodeid
+            + '": "speed"}, "quiet_before": {"'
+            + nodeid
+            + '": false}, "last_seen": "loadgate busy", "junit": {}, "quiet_waited_s": 0.0}',
+            encoding="utf-8",
+        )
+        (slot / "junit.xml").write_text(
+            '<testsuites><testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0" time="1">'
+            '<testcase classname="tests.test_speed" name="test_budget"><failure message="slow"/></testcase>'
+            "</testsuite></testsuites>",
+            encoding="utf-8",
+        )
+        return 1
+
+    gate = q.QuietGate(busy, busy, budget=6.0, poll=1.0)
+    code = q.run_exclusive(gate, work, [nodeid], launch, lambda _s: True, lambda: None)
+    out = capsys.readouterr().out
+    assert probes >= 2, probes
+    assert code == 0, out
+    assert calls == ["exclusive", "exclusive-retry"]
+    assert "速度预算不确定（inconclusive）" in out
+    retry_suite = ET.parse(work / "exclusive-retry" / "junit.xml").getroot().find("testsuite")
+    assert retry_suite is not None
+    assert (retry_suite.attrib["failures"], retry_suite.attrib["skipped"]) == ("0", "1")
+    skipped = retry_suite.find("testcase/skipped")
+    assert skipped is not None and skipped.attrib.get("type") == "inconclusive"
+
+
+def test_quiet_speed_failure_on_retry_still_fails(tmp_path: Path) -> None:
+    """P2-10 反向护栏：机器安静了但重试仍速度超限（或从未采样），必须继续判失败（绝不误判为不确定）。"""
+    q: Any = _quiet_module()
+    work = tmp_path / "work"
+    nodeid = "tests/test_speed.py::test_budget"
+    checks = iter([(False, "busy"), (True, "quiet")])
+    probes = 0
+
+    def probe(_limit: float) -> tuple[bool, str]:
+        nonlocal probes
+        probes += 1
+        return next(checks, (True, "quiet"))
+
+    def launch(prefix: str, ids: list[str], _budget: float, _extra: tuple[str, ...]) -> int:
+        slot = work / prefix
+        slot.mkdir(parents=True, exist_ok=True)
+        (slot / "ids.txt").write_text("\n".join(ids) + "\n", encoding="utf-8")
+        quiet_flag = "true" if prefix == "exclusive-retry" else "false"
+        (slot / "ids.outcomes.json").write_text(
+            '{"outcomes": {"'
+            + nodeid
+            + '": "speed"}, "quiet_before": {"'
+            + nodeid
+            + '": '
+            + quiet_flag
+            + '}, "last_seen": "quiet", "junit": {}, "quiet_waited_s": 0.0}',
+            encoding="utf-8",
+        )
+        (slot / "junit.xml").write_text(
+            '<testsuites><testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0" time="1">'
+            '<testcase classname="tests.test_speed" name="test_budget"><failure message="slow"/></testcase>'
+            "</testsuite></testsuites>",
+            encoding="utf-8",
+        )
+        return 1
+
+    gate = q.QuietGate(probe, probe, budget=10.0, poll=0.05)
+    assert q.run_exclusive(gate, work, [nodeid], launch, lambda _s: True, lambda: None) == 1
+    assert probes >= 2, probes
+
+    # budget=0 从未采样时，不得因未采样误判为 inconclusive
+    no_sample_work = tmp_path / "work-zero"
+    zero_gate = q.QuietGate(probe, probe, budget=0.0, poll=0.05)
+    assert (
+        q.run_exclusive(
+            zero_gate,
+            no_sample_work,
+            [nodeid],
+            lambda p, ids, _b, _e: _write_zero_slot(no_sample_work, p, ids, nodeid),
+            lambda _s: True,
+            lambda: None,
+        )
+        == 1
+    )
+
+
+def _write_zero_slot(work: Path, prefix: str, ids: list[str], nodeid: str) -> int:
+    slot = work / prefix
+    slot.mkdir(parents=True, exist_ok=True)
+    (slot / "ids.txt").write_text("\n".join(ids) + "\n", encoding="utf-8")
+    (slot / "ids.outcomes.json").write_text(
+        '{"outcomes": {"' + nodeid + '": "speed"}, "quiet_before": {}, "last_seen": "", "junit": {}, "quiet_waited_s": 0.0}',
+        encoding="utf-8",
+    )
+    (slot / "junit.xml").write_text(
+        '<testsuites><testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0" time="1">'
+        '<testcase classname="tests.test_speed" name="test_budget"><failure message="slow"/></testcase>'
+        "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    return 1

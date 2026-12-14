@@ -127,19 +127,19 @@ async function open(page, engine) {
   const media = engine === 'metal' ? '.editor .stage .pv canvas.gpu:not([hidden])' : '.editor .stage .pv canvas.still:not([hidden])';
   await page.waitForSelector(media, { timeout: 120_000 });
   if (engine === 'metal') await page.waitForFunction(() => Boolean(document.querySelector('.editor .stage .pv canvas.gpu')?.style.width), null, { timeout: 60_000 });
-  await settle(page, 350);
+  await settle(page, 1_200);
   await dismissAsk(page);
 }
 
 async function resize(page, vp) {
   await page.setViewportSize(vp);
   await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [vp.width, vp.height]);
-  await settle(page, 200);
+  await settle(page, 600);
 }
 
 async function tool(page, id) {
   await page.locator(`.editor .toolbar .tbtn[data-tool="${id}"]`).first().click();
-  await settle(page, 150);
+  await settle(page, 400);
 }
 
 async function shot(page, name) {
@@ -793,7 +793,7 @@ async function noteGroup(browser, url, kind, vp) {
     await page.locator(ipad ? '.more-panel [data-more="frame"]' : '.more-sheet [data-more="frame"]').first().click();
     await page.locator('.panel.frame .rc[data-style="leica"]').first().click();
     await page.waitForSelector('.editor .stage .pv[data-decor="1"]', { timeout: 30_000 });
-    await settle(page, 250);
+    await settle(page, 800);
     out.framed = await readNote(page);
   } finally {
     await ctx.close();

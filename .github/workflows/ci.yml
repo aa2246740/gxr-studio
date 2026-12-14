@@ -2,7 +2,12 @@ name: ci
 
 # 全量/重型 CI 默认保留手动触发（2026-11-10 机主定规矩）。
 # 拆分并行 + 缓存后，全流程关键路径目标 <= 16 分钟（红线 <= 20 分钟）。
-# 经机主与统筹拍板后，可直接取消下方 pull_request 注释开启 PR 自动烟测/门禁：
+# 恢复 pull_request 自动触发前的必经前置条件（不可跳过）：
+#   1. 经机主同意推送至非 main 分支，先手动触发一次 workflow_dispatch（tier=gate）获取真实实测墙钟；
+#   2. 核实无私有样本 / 无 ~/.codex/playwright-runtime 的 ubuntu-latest runner 上 GXR_REQUIRE_CORE=1 与浏览器跳过语义；
+#   3. 实测无私有样本下 gate 档合并覆盖率是否达到 85% 门槛；
+#   4. 实测 3 核 macos-latest runner 上 macos-gpu-verify（未编 core）的真实墙钟。
+# 上述实测全部通过并经机主拍板后，再取消下方 pull_request 注释开启 PR 自动门禁：
 #   pull_request:
 #     branches: [main]
 #     paths-ignore:
@@ -169,6 +174,7 @@ jobs:
           name: cov-shard-${{ matrix.shard }}
           retention-days: 1
           path: .coverage.shard${{ matrix.shard }}
+          include-hidden-files: true
 
   test-browser:
     name: Browser & DAST (${{ matrix.lane }}/2)
@@ -247,6 +253,7 @@ jobs:
           name: cov-browser-${{ matrix.lane }}
           retention-days: 1
           path: .coverage.browser${{ matrix.lane }}
+          include-hidden-files: true
 
   coverage-gate:
     name: Coverage >= 85%

@@ -31,11 +31,15 @@ function canShare(options) {
   return true;
 }
 
-async function postBroker(brokerUrl, route, payload) {
+const BROKER_ENDPOINT_TIMEOUT_MS = Number(process.env.GXR_CHROMIUM_BROKER_TIMEOUT_MS || 30_000);
+const BROKER_RELEASE_TIMEOUT_MS = 5_000;
+
+async function postBroker(brokerUrl, route, payload, timeoutMs = BROKER_ENDPOINT_TIMEOUT_MS) {
   const res = await fetch(`${brokerUrl}${route}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new Error(`broker ${route} failed: ${res.status}`);
   return res.json();
@@ -65,7 +69,7 @@ export async function launchPinnedChromium(options = {}) {
         // 断开连接时忽略远端已关闭错误
       }
       if (lease?.key) {
-        await postBroker(brokerUrl, '/release', { key: lease.key }).catch(() => {});
+        await postBroker(brokerUrl, '/release', { key: lease.key }, BROKER_RELEASE_TIMEOUT_MS).catch(() => {});
       }
     };
 
@@ -97,7 +101,7 @@ export async function launchPinnedChromium(options = {}) {
     });
   } catch {
     if (lease?.key) {
-      await postBroker(brokerUrl, '/release', { key: lease.key }).catch(() => {});
+      await postBroker(brokerUrl, '/release', { key: lease.key }, BROKER_RELEASE_TIMEOUT_MS).catch(() => {});
     }
     return real.launchPinnedChromium(options);
   }

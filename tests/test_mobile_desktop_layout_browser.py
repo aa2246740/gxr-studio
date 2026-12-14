@@ -155,12 +155,33 @@ _TEST_TO_GROUP: dict[str, str] = {
 }
 
 
+class _ResilientLayoutGroups:
+    """优先复用一次批量驱动的各组报告；若批量驱动崩溃或某组缺失/报错，退回逐组独立运行以隔离故障。"""
+
+    def __init__(self, factory: pytest.TempPathFactory, groups: list[str]) -> None:
+        self._factory = factory
+        self._cache: dict[str, Any] = {}
+        try:
+            self._cache = _run(factory.mktemp("desktop-layout"), groups)
+        except Exception:
+            # 批量驱动崩溃、超时或单组出错时不连累其余组，按访问退回单组独立运行。
+            self._cache = {}
+
+    def __getitem__(self, name: str) -> dict[str, Any]:
+        cached = self._cache.get(name)
+        if cached is not None and "error" not in cached:
+            return cached
+        single = _run(self._factory.mktemp(f"desktop-layout-{name}"), [name])[name]
+        self._cache[name] = single
+        return single
+
+
 @pytest.fixture(scope="module")
-def layout_groups(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
-    """整模块只拉起一次驱动，按本次会话实际选中的测试组批量运行，避免 11 遍冷启动三内核浏览器。"""
+def layout_groups(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Any:
+    """整模块优先拉起一次驱动批量运行；驱动崩溃时由 _ResilientLayoutGroups 自动退回逐组运行。"""
     needed = [_TEST_TO_GROUP[item.originalname] for item in request.session.items if item.originalname in _TEST_TO_GROUP]
     groups = list(dict.fromkeys(needed)) or list(_TEST_TO_GROUP.values())
-    return _run(tmp_path_factory.mktemp("desktop-layout"), groups)
+    return _ResilientLayoutGroups(tmp_path_factory, groups)
 
 
 def test_mobile_desktop_no_gpu_photo_fit(layout_groups: dict[str, Any]) -> None:

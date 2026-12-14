@@ -24,6 +24,7 @@ import pytest
 from PIL import Image
 
 from support.export_pipeline_cases import check
+from support.speed import speed_budgets
 from test_mobile_ui_browser import MODULES, PKG, RUNTIME, _drive, _need
 
 pytestmark = pytest.mark.browser_serial
@@ -211,15 +212,17 @@ def test_mobile_crop_fill_gestures_and_edges(tmp_path: Path) -> None:
 def test_mobile_crop_refit_timing(tmp_path: Path) -> None:
     """墙钟：拖角收到约 40% 松手，400 ms 内回到居中最大；钉住的 WebKit 上拖照片每帧都跟手。"""
     report = _run(tmp_path, {"fill": [], "gestures": ["phone", "desk"], "steps": ["shrink"], "still": False, "webkit": True}, timeout=900)
-    for kind in ("phone", "desk"):
-        s = report["gestures"][kind]["shrink"]
-        check(s["animated"] and 0 < s["refitMs"] <= 400, f"{kind}: refit within 400 ms ({s['refitMs']} ms)")
-    wk = report["timing"]["webkit"]
-    if wk.get("skipped"):
-        pytest.skip(wk["skipped"])
-    same = wk["frameMs"]["sameFrame"]
-    check(
-        same["moves"] >= 50 and same["updated"] >= same["moves"] - 1,
-        f"WebKit: every pointer move updates the photo in its own handler: {same}",
-    )
-    check(wk["frameMs"]["p95"] is not None and wk["frameMs"]["p95"] <= 34, f"WebKit: frames keep up while panning: {wk['frameMs']}")
+    with speed_budgets() as speed:
+        for kind in ("phone", "desk"):
+            s = report["gestures"][kind]["shrink"]
+            check(s["animated"] and s["refitMs"] > 0, f"{kind}: refit animated ({s['refitMs']} ms)")
+            speed.at_most(s["refitMs"], 400, f"{kind}: refit within 400 ms")
+        wk = report["timing"]["webkit"]
+        if wk.get("skipped"):
+            pytest.skip(wk["skipped"])
+        same = wk["frameMs"]["sameFrame"]
+        check(
+            same["moves"] >= 50 and same["updated"] >= same["moves"] - 1,
+            f"WebKit: every pointer move updates the photo in its own handler: {same}",
+        )
+        speed.at_most(wk["frameMs"]["p95"], 34, "WebKit: frames keep up while panning")

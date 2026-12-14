@@ -3,7 +3,7 @@
 
 左移自 Makefile 零散 shell 校验与 tests/test_mobile_dev_guard.py：
 - M001：禁止 __dev 端点与 __devTrace/installDevTrace 调试钩子进入生产包；
-- M002：禁止文件名含 ricoh（不区分大小写）或内容含 ricoh.png / Ricoh_logo；
+- M002：禁止文件名或目录名含 ricoh（不区分大小写）或内容含 ricoh.png / Ricoh_logo；
 - M003：12 个内置字体及 OFL/LICENSE 许可文件必须齐全；
 - M004：favicon.ico 必须存在且为合法 ICO 头（00 00 01 00，长度 > 22）；
 - M005：version.json 必须存在、版本号与 pyproject.toml 一致、entry/css/chunks 均指向实际文件。
@@ -48,18 +48,53 @@ def _pyproject_version(pyproject: Path) -> str | None:
     return match.group(1) if match else None
 
 
+def _check_version_json(dist: Path, pyproject: Path) -> list[str]:
+    ver_path = dist / "version.json"
+    if not ver_path.is_file():
+        return ["M005 version.json: missing mobile/dist/version.json"]
+    try:
+        ver = json.loads(ver_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"M005 version.json: invalid JSON ({exc})"]
+    errors: list[str] = []
+    expected_ver = _pyproject_version(pyproject)
+    if not isinstance(ver.get("version"), str) or ver["version"] == "unknown":
+        errors.append(f"M005 version.json: invalid version {ver.get('version')!r}")
+    elif expected_ver is not None and ver["version"] != expected_ver:
+        errors.append(f"M005 version.json: version {ver['version']!r} != pyproject.toml {expected_ver!r}")
+    if not isinstance(ver.get("build"), str) or not ver["build"]:
+        errors.append(f"M005 version.json: missing build id ({ver.get('build')!r})")
+    for field_name in ("entry", "css"):
+        val = ver.get(field_name)
+        if not isinstance(val, str) or not (dist / val).is_file():
+            errors.append(f"M005 version.json: {field_name} missing ({val!r})")
+    chunks = ver.get("chunks")
+    if not isinstance(chunks, dict) or set(chunks.keys()) != {"grid", "editor"}:
+        errors.append(f"M005 version.json: chunks must be grid/editor ({chunks!r})")
+    else:
+        for key, rel_chunk in chunks.items():
+            if not isinstance(rel_chunk, str) or not (dist / rel_chunk).is_file():
+                errors.append(f"M005 version.json: chunk {key!r} missing ({rel_chunk!r})")
+    return errors
+
+
 def check_dist(dist: Path, pyproject: Path = ROOT / "pyproject.toml") -> list[str]:
     """核验 dist 目录，返回违规条目列表（空列表代表通过）。"""
     errors: list[str] = []
     if not dist.is_dir():
         return [f"M000 {dist}: dist directory is missing"]
 
-    files = sorted(p for p in dist.rglob("*") if p.is_file())
-    for path in files:
-        rel = path.relative_to(dist).as_posix()
-        if "ricoh" in path.name.lower():
+    for entry in sorted(dist.rglob("*")):
+        rel = entry.relative_to(dist).as_posix()
+        if entry.is_dir():
+            if "ricoh" in entry.name.lower():
+                errors.append(f"M002 {rel}: Ricoh asset directory name leaked into mobile/dist")
+            continue
+        if not entry.is_file():
+            continue
+        if "ricoh" in entry.name.lower():
             errors.append(f"M002 {rel}: Ricoh asset filename leaked into mobile/dist")
-        raw = path.read_bytes()
+        raw = entry.read_bytes()
         for token in FORBIDDEN_DEV_TOKENS:
             if token in raw:
                 errors.append(f"M001 {rel}: dev token {token.decode('ascii')!r} leaked into mobile/dist")
@@ -81,35 +116,7 @@ def check_dist(dist: Path, pyproject: Path = ROOT / "pyproject.toml") -> list[st
         if len(fav_bytes) <= 22 or fav_bytes[:4] != ICO_MAGIC:
             errors.append("M004 favicon.ico: invalid or empty favicon.ico header")
 
-    ver_path = dist / "version.json"
-    if not ver_path.is_file():
-        errors.append("M005 version.json: missing mobile/dist/version.json")
-    else:
-        try:
-            ver = json.loads(ver_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            errors.append(f"M005 version.json: invalid JSON ({exc})")
-        else:
-            expected_ver = _pyproject_version(pyproject)
-            if not isinstance(ver.get("version"), str) or ver["version"] == "unknown":
-                errors.append(f"M005 version.json: invalid version {ver.get('version')!r}")
-            elif expected_ver is not None and ver["version"] != expected_ver:
-                errors.append(f"M005 version.json: version {ver['version']!r} != pyproject.toml {expected_ver!r}")
-            if not isinstance(ver.get("build"), str) or not ver["build"]:
-                errors.append(f"M005 version.json: missing build id ({ver.get('build')!r})")
-            entry = ver.get("entry")
-            if not isinstance(entry, str) or not (dist / entry).is_file():
-                errors.append(f"M005 version.json: entry missing ({entry!r})")
-            css = ver.get("css")
-            if not isinstance(css, str) or not (dist / css).is_file():
-                errors.append(f"M005 version.json: css missing ({css!r})")
-            chunks = ver.get("chunks")
-            if not isinstance(chunks, dict) or set(chunks.keys()) != {"grid", "editor"}:
-                errors.append(f"M005 version.json: chunks must be grid/editor ({chunks!r})")
-            else:
-                for key, rel_chunk in chunks.items():
-                    if not isinstance(rel_chunk, str) or not (dist / rel_chunk).is_file():
-                        errors.append(f"M005 version.json: chunk {key!r} missing ({rel_chunk!r})")
+    errors.extend(_check_version_json(dist, pyproject))
     return errors
 
 

@@ -46,21 +46,22 @@ GXR_BROWSER_LANES ?= 4
 GXR_TEST_TIER ?= gate
 GXR_NO_COV ?= $(if $(filter full,$(GXR_TEST_TIER)),0,1)
 GXR_QUIET_MAX_WAIT_S ?= $(if $(filter full,$(GXR_TEST_TIER)),600,30)
+GXR_TIMING_HISTORY ?= local/timing_history.jsonl
 
 test:
-	GXR_BROWSER_LANES=$(GXR_BROWSER_LANES) GXR_TEST_TIER=$(GXR_TEST_TIER) GXR_NO_COV=$(GXR_NO_COV) GXR_QUIET_MAX_WAIT_S=$(GXR_QUIET_MAX_WAIT_S) uv run --frozen python -I scripts/run_tests.py
+	GXR_BROWSER_LANES=$(GXR_BROWSER_LANES) GXR_TEST_TIER=$(GXR_TEST_TIER) GXR_NO_COV=$(GXR_NO_COV) GXR_QUIET_MAX_WAIT_S=$(GXR_QUIET_MAX_WAIT_S) GXR_TIMING_HISTORY=$(GXR_TIMING_HISTORY) uv run --frozen python -I scripts/run_tests.py
 
 test-serial:
-	uv run --frozen python -I -m pytest -q --durations=20 --reruns 1 --cov=gxr_studio --cov-report=term-missing --cov-fail-under=85
+	GXR_TEST_TIER=full uv run --frozen python -I -m pytest -q --durations=20 --reruns 1 --cov=gxr_studio --cov-report=term-missing --cov-fail-under=85
 
 dast:
 	uv run --frozen python -I -m pytest -q tests/test_security.py tests/test_ops.py
 
 check: check-static core core-test core-wasm mobile-check
-	GXR_REQUIRE_CORE=1 GXR_TEST_TIER=$(GXR_TEST_TIER) GXR_NO_COV=$(GXR_NO_COV) GXR_QUIET_MAX_WAIT_S=$(GXR_QUIET_MAX_WAIT_S) $(MAKE) test
+	GXR_REQUIRE_CORE=1 GXR_TEST_TIER=$(GXR_TEST_TIER) GXR_NO_COV=$(GXR_NO_COV) GXR_QUIET_MAX_WAIT_S=$(GXR_QUIET_MAX_WAIT_S) GXR_TIMING_HISTORY=$(GXR_TIMING_HISTORY) $(MAKE) test
 
 check-full:
-	GXR_TEST_TIER=full GXR_NO_COV=0 GXR_QUIET_MAX_WAIT_S=600 $(MAKE) check
+	GXR_TEST_TIER=full GXR_NO_COV=0 GXR_QUIET_MAX_WAIT_S=600 GXR_TIMING_HISTORY=$(GXR_TIMING_HISTORY) $(MAKE) check
 
 profile:
 	uv run --frozen python scripts/profile_hot.py
@@ -102,7 +103,7 @@ mobile-check: mobile-build
 	uv run --frozen python scripts/private_bytes.py --dist
 
 smoke:
-	uv run --frozen python scripts/smoke.py
+	GXR_TIMING_HISTORY=$(GXR_TIMING_HISTORY) uv run --frozen python scripts/smoke.py
 
 safari-smoke:
 	uv run --frozen python scripts/safari_smoke.py

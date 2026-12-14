@@ -134,7 +134,7 @@ async function openCell(page, id) {
 async function waitRaw(page, count) {
   await page.waitForFunction((n) => window.__uploads.length >= n && window.__uploads.every((row) => row.done), count, { timeout: 180_000 });
   await page.waitForFunction(() => document.querySelector('.editor .lbl')?.textContent, null, { timeout: 60_000 });
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(500);
 }
 
 const navFacts = (page) => page.evaluate(() => ({
@@ -207,10 +207,10 @@ async function keepFlow(browser) {
     await pickFolder(page, manifest.folderB);
     await page.waitForFunction(() => window.__sliceHeld.length > 0, null, { timeout: 30_000 });
     await openCell(page, first);
-    await page.waitForTimeout(450);
+    await page.waitForTimeout(1500);
     await releaseSlices(page);
     step.toast = await waitToast(page, KEPT_ONE);
-    await page.waitForTimeout(450);
+    await page.waitForTimeout(1500);
     // A：还是原来那份，调整在，显卡里的源还在（不再上传）。
     const stay = await navFacts(page);
     step.editorStays = { screen: await page.evaluate(() => document.querySelector('.app')?.dataset.screen), onFirst: stay.id === first };
@@ -247,13 +247,13 @@ async function keepFlow(browser) {
     await picker(page).setInputFiles(manifest.again);
     await page.waitForFunction(() => window.__sliceHeld.length > 0, null, { timeout: 30_000 });
     await openCell(page, second);
-    await page.waitForTimeout(450);
+    await page.waitForTimeout(1500);
     const beforeReload = (await uploads(page)).length;
     await releaseSlices(page);
     await page
       .waitForFunction((n) => window.__uploads.length > n && window.__uploads.every((row) => row.done), beforeReload, { timeout: 120_000 })
       .catch(() => {});
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(500);
     const reloaded = (await uploads(page)).slice(beforeReload);
     step.reload = {
       screen: await page.evaluate(() => document.querySelector('.app')?.dataset.screen),
@@ -262,7 +262,7 @@ async function keepFlow(browser) {
     };
     if (step.reload.screen === 'editor') await back(page);
     await waitGrid(page, 2);
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(1000);
     const after = await ids(page);
     const r2 = await rows(page, null, '__tA');
     const rowOf = (id) => r2.find((r) => r.id === id) ?? {};

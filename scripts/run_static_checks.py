@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,23 @@ def _mypy_cache_root() -> Path:
     return Path(tempfile.gettempdir()) / "gxr-studio-mypy-cache"
 
 
+def _lint_imports_cmd(py: str) -> tuple[str, ...]:
+    """解析真正执行契约检查的 lint-imports 可执行文件（禁止使用空跑的 python -m importlinter.cli）。"""
+    py_path = Path(py)
+    candidates = (
+        [py_path.with_name("lint-imports.exe"), py_path.with_name("lint-imports")]
+        if sys.platform == "win32"
+        else [py_path.with_name("lint-imports")]
+    )
+    for cand in candidates:
+        if cand.is_file():
+            return (str(cand),)
+    found = shutil.which("lint-imports")
+    if found:
+        return (found,)
+    return (py, "-c", "import sys; from importlinter.cli import lint_imports_command; sys.exit(lint_imports_command())")
+
+
 def build_specs(*, include_dist: bool = False) -> list[CheckSpec]:
     py = sys.executable
     mypy_root = _mypy_cache_root()
@@ -56,7 +74,7 @@ def build_specs(*, include_dist: bool = False) -> list[CheckSpec]:
         CheckSpec("large-files", "repo", (py, "scripts/large_files.py")),
         CheckSpec("export-openapi", "repo", (py, "scripts/export_openapi.py", "--check")),
         CheckSpec("check-frontend", "repo", (py, "scripts/check_frontend.py")),
-        CheckSpec("lint-imports", "arch", (py, "-m", "importlinter.cli")),
+        CheckSpec("lint-imports", "arch", _lint_imports_cmd(py)),
         CheckSpec("deptry", "arch", (py, "-m", "deptry", "src")),
         CheckSpec("vulture", "arch", (py, "-m", "vulture", "src/gxr_studio")),
         CheckSpec(
@@ -71,11 +89,17 @@ def build_specs(*, include_dist: bool = False) -> list[CheckSpec]:
     return specs
 
 
-def _run_one(spec: CheckSpec) -> tuple[CheckSpec, int, float, str]:
+def _run_one(spec: CheckSpec, root: Path = ROOT) -> tuple[CheckSpec, int, float, str]:
     t0 = time.perf_counter()
+    env = dict(os.environ)
+    src_dir = root / "src"
+    if root.resolve() != ROOT.resolve() and src_dir.is_dir():
+        existing = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing}" if existing else str(src_dir)
     proc = subprocess.run(
         spec.cmd,
-        cwd=ROOT,
+        cwd=root,
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -87,11 +111,13 @@ def _run_one(spec: CheckSpec) -> tuple[CheckSpec, int, float, str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="并行运行 GXR Studio 全部静态检查")
+    parser.add_argument("--root", type=Path, default=ROOT, help="待检查的仓库根目录（默认本仓库）")
     parser.add_argument("--workers", type=int, default=min(6, os.cpu_count() or 4), help="并发线程数")
     parser.add_argument("--dist", action="store_true", help="同时校验 mobile/dist 与其私有字节")
     parser.add_argument("--only", action="append", choices=("lint", "type", "security", "repo", "arch", "dist"), help="仅运行指定分组")
     args = parser.parse_args(argv)
 
+    root = args.root.resolve()
     specs = build_specs(include_dist=args.dist)
     if args.only:
         allowed = set(args.only)
@@ -100,16 +126,16 @@ def main(argv: list[str] | None = None) -> int:
     wall0 = time.perf_counter()
     results: list[tuple[CheckSpec, int, float, str]] = []
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-        futures = [pool.submit(_run_one, spec) for spec in specs]
+        futures = [pool.submit(_run_one, spec, root) for spec in specs]
         for fut in as_completed(futures):
             results.append(fut.result())
     wall = time.perf_counter() - wall0
 
     results.sort(key=lambda item: item[2], reverse=True)
     failed = [r for r in results if r[1] != 0]
-    cpu_sum = sum(r[2] for r in results)
+    time_sum = sum(r[2] for r in results)
     top = ", ".join(f"{s.name}={dt:.2f}s" for s, _rc, dt, _out in results[:5])
-    print(f"[static] {len(results)} 项检查完成：墙钟 {wall:.2f}s，累计 {cpu_sum:.2f}s，失败 {len(failed)}（最慢：{top}）", flush=True)
+    print(f"[static] {len(results)} 项检查完成：墙钟 {wall:.2f}s，分项耗时和 {time_sum:.2f}s，失败 {len(failed)}（最慢：{top}）", flush=True)
     for spec, rc, dt, output in failed:
         print(f"\n--- FAILED: {spec.name} (rc={rc}, {dt:.2f}s) ---", file=sys.stderr)
         if output.strip():

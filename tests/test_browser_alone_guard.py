@@ -34,14 +34,31 @@ def test_browser_alone_is_only_used_next_to_browser_serial() -> None:
     assert not stray, stray
 
 
-def test_the_guard_sees_the_known_shared_users() -> None:
+def test_the_guard_sees_the_known_shared_users(tmp_path: Path) -> None:
     guards = _guards()
     mutator_sample = (
         "import pytest\npytestmark = pytest.mark.browser_serial\n"
         "def test_bad():\n    dist = REPO / 'mobile' / 'dist'\n    (dist / 'bait.js').write_text('x')\n"
     )
+    upper_dist_sample = (
+        "import pytest\npytestmark = pytest.mark.browser_serial\n"
+        "DIST = REPO / 'mobile' / 'dist'\n"
+        "def test_bad():\n    (DIST / 'assets' / 'bait.js').write_text('x')\n"
+    )
+    shutil_copy_sample = (
+        "import shutil, pytest\npytestmark = pytest.mark.browser_serial\n"
+        "def test_bad():\n    shutil.copy('src.js', REPO / 'mobile/dist/assets/a.js')\n"
+    )
     lock_sample = "import pytest\npytestmark = pytest.mark.browser_serial\nLOCK = '/tmp/gxr-heavy.lock'\n"
     readonly_sample = "import pytest\npytestmark = pytest.mark.browser_serial\nDIST = REPO / 'mobile' / 'dist'\n"
     assert guards.browser_shared_mutators(mutator_sample, "mut.py", SUPPORT)
+    assert guards.browser_shared_mutators(upper_dist_sample, "upper.py", SUPPORT)
+    assert guards.browser_shared_mutators(shutil_copy_sample, "copy.py", SUPPORT)
     assert guards.browser_shared_mutators(lock_sample, "lock.py", SUPPORT)
     assert not guards.browser_shared_mutators(readonly_sample, "ro.py", SUPPORT)
+
+    # 未入只读白名单的测试文件只要引用 mobile/dist 而无 browser_alone 也必须被 check_g001 拦下
+    (tmp_path / "tests" / "support").mkdir(parents=True)
+    (tmp_path / "tests" / "test_unlisted_dist_browser.py").write_text(readonly_sample, encoding="utf-8")
+    unlisted_errors = guards.check_g001(tmp_path)
+    assert unlisted_errors and "READONLY_MOBILE_DIST_TESTS" in unlisted_errors[0]

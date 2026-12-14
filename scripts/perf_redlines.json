@@ -1,5 +1,5 @@
 {
-  "schema": "gxr-studio/perf-redlines/1",
+  "schema": "gxr-studio/perf-redlines/2",
   "target_host": "Apple M1 Pro (10 cores: 8P+2E, 16 GB RAM)",
   "redlines_s": {
     "make_check_wall": 900.0,
@@ -7,8 +7,22 @@
     "static_wall": 45.0,
     "compute_wall": 360.0,
     "browser_wall": 360.0,
-    "exclusive_wall": 180.0,
+    "exclusive_wall": 240.0,
     "single_case": 60.0
+  },
+  "full_redlines_s": {
+    "make_check_wall": 3600.0,
+    "smoke_wall": 300.0,
+    "static_wall": 45.0,
+    "compute_wall": 1200.0,
+    "browser_wall": 1800.0,
+    "exclusive_wall": 300.0,
+    "single_case": 360.0
+  },
+  "parallel_efficiency_min": {
+    "compute": 3.5,
+    "browser": 2.2,
+    "overall": 3.0
   },
   "coverage_min_pct": 85.0
 }

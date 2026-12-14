@@ -442,7 +442,7 @@ def test_shaper_applelog_full_256_gpu_table(tmp_path: Path) -> None:
     n_or, n_py = check_shaper_applelog_full_table(tmp_path, _python_target)
     assert n_or == 0
     if sys.platform == "darwin":
-        assert n_py == (28820 if tiers.is_full() else 1)
+        assert n_py == 28820
 
 
 @pytest.mark.parametrize(
