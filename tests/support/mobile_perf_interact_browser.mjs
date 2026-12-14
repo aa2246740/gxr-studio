@@ -225,9 +225,10 @@ async function frame(page, n = 2) {
     }
     summary.tabLandedInBar = tabLandedInBar;
     summary.tabTrace = tabTrace;
+    const sawStageDock = tabTrace.some((hit) => hit.inStageDock);
     check(
-      tabLandedInBar && !bandBeforeBar,
-      `Tab from nav more button in phone landscape did not reach toolbar before band: ${JSON.stringify(tabTrace)}`,
+      sawStageDock && tabLandedInBar && !bandBeforeBar,
+      `Tab from nav more button in phone landscape must pass through stage-dock and reach toolbar before band: ${JSON.stringify(tabTrace)}`,
     );
 
     // 先聚焦配方面板内可见配方卡按钮再旋回竖屏 390×844：焦点必须保留且 .band 恢复在 .toolbar 之前
