@@ -169,10 +169,11 @@ async function crcFacts(page) {
   });
 }
 
-/** 每张单独导出、点一次「下载」（今天的单张下载，参照字节），存成 `<prefix><名字>`。 */
+/** 按 manifest.singleStems（缺省为全部 14 张）单独导出、点一次「下载」作为参照字节。 */
 async function singles(page, downloads, prefix) {
   const rows = [];
-  for (const [i, stem] of manifest.stems14.entries()) {
+  const list = Array.isArray(manifest.singleStems) && manifest.singleStems.length ? manifest.singleStems : manifest.stems14;
+  for (const [i, stem] of list.entries()) {
     await exportSet(page, [stem]);
     const ready = await readyButton(page);
     const before = downloads.length;

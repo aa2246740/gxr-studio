@@ -24,7 +24,7 @@ from gxr_studio.finish.spec import FrameSpec, Geometry, StampSpec
 from gxr_studio.render.params import Adjust, EditState
 from gxr_studio.render.service import RenderService
 from support import hdr_parity as hp
-from support import samples
+from support import samples, tiers
 from support.core_cli import require_cli
 from support.frame_cases import desktop_mark, font_args
 from support.wasm_check import run_area
@@ -575,7 +575,22 @@ def _run_rust_chain(
 def test_e2e_real_pairs_match_export_finish(
     long_edge: int | None, tmp_path: Path, lib: Any, settings: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pairs = _spread_pairs(16)
+    all_pairs = _spread_pairs(16)
+    if tiers.is_full() or len(all_pairs) <= 6:
+        pairs = all_pairs
+    else:
+        by_edit: dict[int, tuple[Path, Path]] = {}
+        for pair in tiers.stratified_pick(all_pairs, len(all_pairs), key=lambda p: tiers.folder_group(p[1])):
+            by_edit.setdefault(_edit_index(pair[1]), pair)
+        pairs = [by_edit[k] for k in sorted(by_edit)]
+        if len(pairs) < 6:
+            seen = set(pairs)
+            for pair in all_pairs:
+                if pair not in seen:
+                    pairs.append(pair)
+                    seen.add(pair)
+                    if len(pairs) >= 6:
+                        break
     samples.need_sample(bool(pairs), f"no real pairs under {CAPTURES}")
     if not pairs:
         if os.environ.get("GXR_REQUIRE_CORE") == "1":
@@ -777,5 +792,6 @@ def test_e2e_real_pairs_match_export_finish(
             assert rs_info == captured["info"], f"pair {idx} ({dng.name}): python={captured['info']} rust={rs_info}"
         compared += 1
 
+    min_compared = 10 if tiers.is_full() else 6
     if CAPTURES.is_dir():
-        assert compared >= 10, f"expected >= 10 real pairs compared, got {compared}"
+        assert compared >= min_compared, f"expected >= {min_compared} real pairs compared, got {compared}"

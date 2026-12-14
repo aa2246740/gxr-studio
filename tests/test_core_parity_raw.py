@@ -23,7 +23,7 @@ from gxr_studio.raw.codes import half_res_codes, orient_array, wb_mosaic_block
 from gxr_studio.raw.demosaic import demosaic_full, demosaic_strips
 from gxr_studio.raw.dng import Dng, RawDecodeError, open_dng
 from gxr_studio.raw.tiff import Tiff
-from support import samples
+from support import samples, tiers
 from support.core_cli import CoreCliError, error_of, require_cli, run, run_json, run_npy
 from support.dng_writer import write_dng
 from support.raw_render_parity import (
@@ -51,7 +51,7 @@ def _real_dngs() -> list[Path]:
     return samples.stable_sample(found, root, _CAP)
 
 
-REAL = _real_dngs()
+REAL = tiers.tier_pick(_real_dngs(), 12, key=tiers.folder_group)
 
 
 def _real_id(path: Path) -> str:

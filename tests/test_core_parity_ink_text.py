@@ -20,6 +20,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from gxr_studio.finish.fonts import FONT_FILES
+from support import tiers
 from support.core_cli import error_of, run_json, run_npy
 from support.export_pipeline_cases import check, same_pixels
 from support.ink_text_cases import (
@@ -102,7 +103,8 @@ def test_gate_a_dehinted_masks_exact(tmp_path: Path) -> None:
     max_layout_px = max(max(v) for v in layout_pxs.values() if v)
     check(max_layout_px >= 5112, "max layout px below 5112")
 
-    pxs_1_to_160 = list(range(1, 161))
+    gate_pxs = [1, 2, 3, 5, 7, 10, 12, 13, 14, 15, 16, 17, 18, 20, 24, 32, 48, 64, 96, 128, 160]
+    pxs_1_to_160 = list(range(1, 161)) if tiers.is_full() else gate_pxs
     total_cases = 0
     for name in FONT_FILES:
         fpath = dehinted[name]
@@ -113,12 +115,18 @@ def test_gate_a_dehinted_masks_exact(tmp_path: Path) -> None:
         extra_pxs = sorted(p for p in layout_pxs[name] if p > 160)
         small_extra = [p for p in extra_pxs if p <= 400]
         large_extra = [p for p in extra_pxs if p > 400]
+        if not tiers.is_full():
+            small_extra = tiers.tier_pick(small_extra, 4)
+            large_extra = tiers.tier_pick(large_extra, 2)
         if small_extra:
             total_cases += _assert_batch_exact(name, fpath, small_extra, DRAWABLE_CHARS, tmp_path, f"{name}-sm")
         for px in large_extra:
             for cidx, cchunk in enumerate(large_px_char_chunks(px)):
                 total_cases += _assert_batch_exact(name, fpath, [px], cchunk, tmp_path, f"{name}-lg-{px}-{cidx}")
-    check(total_cases == 102_960, "expected full 102,960 Gate A cases across all 99 DRAWABLE_CHARS")
+    if tiers.is_full():
+        check(total_cases == 102_960, "expected full 102,960 Gate A cases across all 99 DRAWABLE_CHARS")
+    else:
+        check(total_cases >= 12_000, "expected >= 12,000 Gate A cases in gate tier")
 
 
 @pytest.mark.parametrize("px", [1, 13, 16, 24, 36, 48, 3693])

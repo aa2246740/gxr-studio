@@ -26,6 +26,7 @@ from gxr_studio.meta import read_dng_meta
 from gxr_studio.render.params import Adjust, Curves, EditState, RecipeSel
 from support import export_source_cases as xs
 from support import export_source_run as xr
+from support import tiers
 from support.core_cli import require_cli, run_json
 from support.dng_writer import write_dng
 
@@ -115,11 +116,13 @@ def _render_combos(i: int, unit: str) -> list[tuple[RecipeSel, Adjust, Curves | 
 @pytest.mark.skipif(len(CANDIDATES) < 20, reason="需要至少 20 张真 DNG（GXR_STUDIO_TEST_PARENT/captures）")
 def test_full_size_recipe_render_real_dngs(homes: dict[str, xs.Home], tmp_path: Path) -> None:
     h = homes["all"]
+    target = 20 if tiers.is_full() else 2
+    pool = CANDIDATES if tiers.is_full() else tiers.stratified_pick(CANDIDATES, len(CANDIDATES), key=lambda p: tiers.folder_group(p[0]))
     renders = refused = 0
     rendered: list[Path] = []
     t_py = t_rs = 0.0
-    for i, (dng, _jpg) in enumerate(CANDIDATES):
-        if len(rendered) >= 20:
+    for i, (dng, _jpg) in enumerate(pool):
+        if len(rendered) >= target:
             break
         meta = read_dng_meta(dng)
         shot = xs.shot_for(dng, None, lens=meta.lens, iso=meta.iso)
@@ -137,7 +140,7 @@ def test_full_size_recipe_render_real_dngs(homes: dict[str, xs.Home], tmp_path: 
             renders += 1
         else:
             rendered.append(dng)
-    assert len(rendered) >= 20, (len(rendered), refused)
+    assert len(rendered) >= target, (len(rendered), refused)
     print(
         f"real full-size recipe renders: {renders} on {len(rendered)} DNGs, 0 codes differ; {refused} unreadable DNGs refused alike;"
         f" python render_full {t_py:.1f}s, rust CLI (with bake) {t_rs:.1f}s in total"
@@ -310,7 +313,7 @@ def test_color_image_real_pairs_full_size(homes: dict[str, xs.Home], tmp_path: P
     """The branches that produce pixels, on real RAW+JPG pairs at full size."""
     h = homes["all"]
     n = 0
-    pairs = [(d, j) for d, j in REAL if j is not None][:3]
+    pairs = [(d, j) for d, j in REAL if j is not None][: (3 if tiers.is_full() else 1)]
     for dng, jpg in pairs:
         meta = read_dng_meta(dng)
         shot = xs.shot_for(dng, jpg, lens=meta.lens, iso=meta.iso)
@@ -413,7 +416,7 @@ def test_lut_full_size_real(homes: dict[str, xs.Home], tmp_path: Path, monkeypat
     h = homes["all"]
     display, log = _grade_lut(tmp_path, DISPLAY_SPEC, "disp"), _grade_lut(tmp_path, LOG_SPEC, "log")
     totals = {"a": 0, "b": 0, "cases": 0}
-    for dng, jpg in [(d, j) for d, j in REAL if j is not None][:2]:
+    for dng, jpg in [(d, j) for d, j in REAL if j is not None][: (2 if tiers.is_full() else 1)]:
         meta = read_dng_meta(dng)
         shot = xs.shot_for(dng, jpg, lens=meta.lens, iso=meta.iso)
         for lut, edit, base in (

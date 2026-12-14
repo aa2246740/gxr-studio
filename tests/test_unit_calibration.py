@@ -24,6 +24,7 @@ from gxr_studio.render import chain, tones
 from gxr_studio.render.params import EditState, RecipeSel
 from gxr_studio.render.recipes import CameraData
 from gxr_studio.render.service import RenderService, RenderUnavailable
+from support.tiers import is_full
 from test_clone_coverage import _install_camera, _render_entry
 from test_lut import wait
 from test_lut_library import cube_bytes, upload
@@ -185,8 +186,16 @@ def test_lut_capability_is_the_imported_state(client, settings, installed):
     assert units["jlaunch"]["fit_supported"] and not units["l08firm"]["fit_supported"]
 
 
-@pytest.mark.parametrize("unit", ("qlaunch", "l08firm"))
-@pytest.mark.parametrize("finish_during_poll", [False, True], ids=["normal-poll", "finish-during-poll"])
+_UNIT_FIT_CASES = (
+    [("qlaunch", False), ("qlaunch", True), ("l08firm", False), ("l08firm", True)] if is_full() else [("qlaunch", False), ("l08firm", True)]
+)
+
+
+@pytest.mark.parametrize(
+    ("unit", "finish_during_poll"),
+    _UNIT_FIT_CASES,
+    ids=[f"{'finish-during-poll' if f else 'normal-poll'}-{u}" for u, f in _UNIT_FIT_CASES],
+)
 def test_calibrated_units_finish_a_real_fit_and_save_their_own_recipe(client, settings, installed, unit, finish_during_poll, monkeypatch):
     from full_recipe_support import source_for_service
 

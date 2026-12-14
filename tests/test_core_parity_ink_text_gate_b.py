@@ -22,6 +22,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from gxr_studio.finish.fonts import FONT_FILES
+from support import tiers
 from support.export_pipeline_cases import check
 from support.ink_text_cases import (
     DRAWABLE_CHARS,
@@ -121,7 +122,8 @@ def test_gate_b_real_fonts_attributed_and_bounded(tmp_path: Path) -> None:
     """Gate B across px 1..=160 and all layout px values (all 99 chars), attributing 100% of diffs."""
     dehinted = dehinted_font_paths(tmp_path, zero_maxp=False)
     layout_pxs = sample_layout_pxs()
-    pxs_1_to_160 = list(range(1, 161))
+    gate_pxs = [1, 2, 3, 5, 7, 10, 12, 13, 14, 15, 16, 17, 18, 20, 24, 32, 48, 64, 96, 128, 160]
+    pxs_1_to_160 = list(range(1, 161)) if tiers.is_full() else gate_pxs
 
     total_cases = 0
     total_diffs = 0
@@ -142,6 +144,9 @@ def test_gate_b_real_fonts_attributed_and_bounded(tmp_path: Path) -> None:
         extra_pxs = sorted(p for p in layout_pxs[font_name] if p > 160)
         small_extra = [p for p in extra_pxs if p <= 400]
         large_extra = [p for p in extra_pxs if p > 400]
+        if not tiers.is_full():
+            small_extra = tiers.tier_pick(small_extra, 4)
+            large_extra = tiers.tier_pick(large_extra, 2)
         if small_extra:
             c_cnt, diffs = measure_gate_b_for_font(
                 font_name,
@@ -166,5 +171,8 @@ def test_gate_b_real_fonts_attributed_and_bounded(tmp_path: Path) -> None:
                 total_cases += c_cnt
                 total_diffs += len(diffs)
 
-    check(total_cases == 102_960, "expected full 102,960 Gate B cases across all 99 DRAWABLE_CHARS")
+    if tiers.is_full():
+        check(total_cases == 102_960, "expected full 102,960 Gate B cases across all 99 DRAWABLE_CHARS")
+    else:
+        check(total_cases >= 12_000, "expected >= 12,000 Gate B cases in gate tier")
     check(total_diffs > 0, "gate B total diffs must be positive")

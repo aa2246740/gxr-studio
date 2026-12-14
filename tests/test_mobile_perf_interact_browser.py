@@ -11,10 +11,8 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
-import signal
 import socket
 import subprocess
 import threading
@@ -35,7 +33,7 @@ from support.mobile_ui_calib import pack_files
 from test_api import import_all
 from test_g250 import _need_g185_or_g250
 from test_mobile_camera_recipe_browser import _card250_pair
-from test_mobile_ui_browser import MODULES, PKG, RUNTIME, SAMPLES, _free_port, _need
+from test_mobile_ui_browser import MODULES, PKG, RUNTIME, SAMPLES, _need
 
 pytestmark = pytest.mark.browser_serial
 
@@ -43,25 +41,6 @@ REPO = Path(__file__).resolve().parents[1]
 WEB = REPO / "web"
 DRIVER = REPO / "tests" / "support" / "mobile_perf_interact_browser.mjs"
 FORBIDDEN_PORTS = {60887, 18772, 18801, 18802, 18803, 5290}
-
-
-def _port() -> int:
-    for _ in range(20):
-        port = _free_port()
-        if port not in FORBIDDEN_PORTS:
-            return port
-    pytest.fail("no free port")
-
-
-def _stop(proc: subprocess.Popen[bytes] | None) -> None:
-    if proc is None or proc.poll() is not None:
-        return
-    os.killpg(proc.pid, signal.SIGTERM)
-    try:
-        proc.wait(timeout=15)
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait(timeout=10)
 
 
 def _redacted_tail(text: str) -> str:
@@ -116,9 +95,8 @@ def test_mobile_and_desktop_perf_interact_regressions(settings: Any, card: Any, 
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
 
-    vite_port = _port()
-    vite_log = tmp_path / "vite.log"
-    vite: subprocess.Popen[bytes] | None = None
+    from support import shared_browser
+
     try:
         for _ in range(200):
             if server.started:
@@ -126,42 +104,9 @@ def test_mobile_and_desktop_perf_interact_regressions(settings: Any, card: Any, 
             time.sleep(0.05)
         assert server.started
 
-        env = os.environ.copy()
-        env["GXR_MOBILE_SAMPLES"] = str(SAMPLES)
-        env["HOME"] = str(REAL_HOME)
-        with vite_log.open("w", encoding="utf-8") as stream:
-            vite = subprocess.Popen(
-                ["node", str(MODULES / "vite" / "bin" / "vite.js"), "--host", "127.0.0.1", "--port", str(vite_port), "--strictPort"],
-                cwd=REPO / "mobile",
-                env=env,
-                stdout=stream,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            if vite.poll() is not None:
-                pytest.fail(f"vite exited {vite.returncode}")
-            probe = subprocess.run(
-                [
-                    "node",
-                    "-e",
-                    "fetch(process.argv[1]).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
-                    f"http://127.0.0.1:{vite_port}/",
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            if probe.returncode == 0:
-                break
-            time.sleep(0.4)
-        else:
-            pytest.fail("vite did not answer")
-
+        base_url, _vite_log = shared_browser.get_vite(SAMPLES)
         manifest = {
-            "mobileUrl": f"http://127.0.0.1:{vite_port}",
+            "mobileUrl": base_url,
             "desktopUrl": f"http://127.0.0.1:{desktop_port}/?token={settings.token}",
             "files": [str(dng1), str(jpg1), str(dng2), str(jpg2), str(dat250), str(fx250)],
             "pack": str(pack_zip),
@@ -170,17 +115,17 @@ def test_mobile_and_desktop_perf_interact_regressions(settings: Any, card: Any, 
         manifest_path = tmp_path / "perf-interact-manifest.json"
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
+        runtime_path, env = shared_browser.runtime_for_driver(RUNTIME, REAL_HOME)
         result = subprocess.run(
-            ["node", str(DRIVER), str(RUNTIME), str(manifest_path)],
+            ["node", str(DRIVER), str(runtime_path), str(manifest_path)],
             cwd=REPO,
-            env={**os.environ, "HOME": str(REAL_HOME)},
+            env=env,
             check=False,
             capture_output=True,
             text=True,
             timeout=300,
         )
     finally:
-        _stop(vite)
         server.should_exit = True
         thread.join(timeout=20)
         sock.close()

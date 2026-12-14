@@ -35,6 +35,7 @@ def open_face(path: str, px: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(path, max(1, px), layout_engine=LAYOUT_ENGINE)
 
 
+@cache
 def font_table(font: str) -> FontTable:
     return load_font(ASSETS / "fonts" / FONT_FILES[font])
 

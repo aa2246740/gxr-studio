@@ -11,7 +11,6 @@ import shutil
 import signal
 import socket
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
@@ -77,57 +76,44 @@ def _pairs() -> list[Path]:
     return found
 
 
-def _drive(driver: Path, manifest: Path, tmp_path: Path, query: str, timeout: int = 240) -> subprocess.CompletedProcess[str]:
-    """起 Vite 开发服务器（样本走 GXR_MOBILE_SAMPLES），跑一个驱动脚本，最后按进程组关掉服务器。"""
-    port = _free_port()
-    env = os.environ.copy()
-    env["GXR_MOBILE_SAMPLES"] = str(SAMPLES)
-    log = tmp_path / "vite.log"
-    vite: subprocess.Popen[str] | None = None
-    try:
-        with log.open("w", encoding="utf-8") as stream:
-            vite_bin = REPO / "mobile" / "node_modules" / "vite" / "bin" / "vite.js"
-            vite = subprocess.Popen(
-                ["node", str(vite_bin), "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
-                cwd=REPO / "mobile",
-                env=env,
-                stdout=stream,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            if vite.poll() is not None:
-                pytest.fail(f"vite exited {vite.returncode}\n{log.read_text(encoding='utf-8', errors='replace')[-2000:]}")
-            probe = subprocess.run(
-                [
-                    "node",
-                    "-e",
-                    "fetch(process.argv[1]).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
-                    f"http://127.0.0.1:{port}/",
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            if probe.returncode == 0:
-                break
-            time.sleep(0.4)
-        else:
-            pytest.fail("vite did not answer")
-        result = subprocess.run(
-            ["node", str(driver), str(RUNTIME), f"http://127.0.0.1:{port}/{query}", str(manifest)],
-            cwd=REPO,
-            env={**os.environ, "HOME": str(REAL_HOME)},
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-    finally:
-        _stop(vite)
-    if result.returncode != 0:
+# 这些驱动会在 setInputFiles 后删除磁盘文件、使用 webkitdirectory 目录上传或调用 download.path()；
+# Playwright 远端 connect(wsEndpoint) 会缓冲输入或禁用本地 download.path()，故仅对它们走本地 Chromium（仍复用共享 Vite）。
+_LOCAL_CHROMIUM_DRIVERS = frozenset(
+    {
+        "mobile_desktop_copy_browser.mjs",
+        "mobile_desktop_import_browser.mjs",
+        "mobile_desktop_keys_browser.mjs",
+        "mobile_samename_browser.mjs",
+        "mobile_stale_export_browser.mjs",
+    }
+)
+
+
+def _drive(
+    driver: Path,
+    manifest: Path,
+    tmp_path: Path,
+    query: str,
+    timeout: int = 240,
+    *,
+    shared_chromium: bool | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """复用 worker 级 Vite 开发服务器与共享 Chromium 代理跑驱动脚本。"""
+    from support import shared_browser
+
+    use_shared = (driver.name not in _LOCAL_CHROMIUM_DRIVERS) if shared_chromium is None else shared_chromium
+    base_url, log = shared_browser.get_vite(SAMPLES)
+    runtime_path, env = shared_browser.runtime_for_driver(RUNTIME, REAL_HOME, shared=use_shared)
+    result = subprocess.run(
+        ["node", str(driver), str(runtime_path), f"{base_url}/{query}", str(manifest)],
+        cwd=REPO,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+    if result.returncode != 0 and log.is_file():
         result.stderr += log.read_text(encoding="utf-8", errors="replace")[-2000:]
     return result
 

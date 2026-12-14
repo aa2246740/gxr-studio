@@ -181,54 +181,70 @@ def test_mobile_ipad_a_layouts_reachability_and_behaviour(tmp_path: Path) -> Non
     manifest_path = tmp_path / "ipad-a-manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
-    port = _port()
-    env = os.environ.copy()
-    env["GXR_MOBILE_SAMPLES"] = str(SAMPLES)
-    env["HOME"] = str(REAL_HOME)
-    log = tmp_path / "vite.log"
-    vite: subprocess.Popen[str] | None = None
-    try:
-        with log.open("w", encoding="utf-8") as stream:
-            vite = subprocess.Popen(
-                ["node", str(MODULES / "vite" / "bin" / "vite.js"), "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
-                cwd=Path(os.environ.get("GXR_IPAD_A_MOBILE_DIR", str(REPO / "mobile"))),
-                env=env,
-                stdout=stream,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            if vite.poll() is not None:
-                pytest.fail(f"vite exited {vite.returncode}")
-            probe = subprocess.run(
-                [
-                    "node",
-                    "-e",
-                    "fetch(process.argv[1]).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
-                    f"http://127.0.0.1:{port}/",
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            if probe.returncode == 0:
-                break
-            time.sleep(0.4)
-        else:
-            pytest.fail("vite did not answer")
+    custom_mobile = os.environ.get("GXR_IPAD_A_MOBILE_DIR", "")
+    if not custom_mobile:
+        from support import shared_browser
+
+        base_url, _log = shared_browser.get_vite(SAMPLES)
+        runtime_path, run_env = shared_browser.runtime_for_driver(RUNTIME, REAL_HOME)
         result = subprocess.run(
-            ["node", str(DRIVER), str(RUNTIME), f"http://127.0.0.1:{port}", str(manifest_path)],
+            ["node", str(DRIVER), str(runtime_path), base_url, str(manifest_path)],
             cwd=REPO,
-            env={**os.environ, "HOME": str(REAL_HOME)},
+            env=run_env,
             check=False,
             capture_output=True,
             text=True,
             timeout=600,
         )
-    finally:
-        _stop(vite)
+    else:
+        port = _port()
+        env = os.environ.copy()
+        env["GXR_MOBILE_SAMPLES"] = str(SAMPLES)
+        env["HOME"] = str(REAL_HOME)
+        log = tmp_path / "vite.log"
+        vite: subprocess.Popen[str] | None = None
+        try:
+            with log.open("w", encoding="utf-8") as stream:
+                vite = subprocess.Popen(
+                    ["node", str(MODULES / "vite" / "bin" / "vite.js"), "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
+                    cwd=Path(custom_mobile),
+                    env=env,
+                    stdout=stream,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                if vite.poll() is not None:
+                    pytest.fail(f"vite exited {vite.returncode}")
+                probe = subprocess.run(
+                    [
+                        "node",
+                        "-e",
+                        "fetch(process.argv[1]).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+                        f"http://127.0.0.1:{port}/",
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                if probe.returncode == 0:
+                    break
+                time.sleep(0.4)
+            else:
+                pytest.fail("vite did not answer")
+            result = subprocess.run(
+                ["node", str(DRIVER), str(RUNTIME), f"http://127.0.0.1:{port}", str(manifest_path)],
+                cwd=REPO,
+                env={**os.environ, "HOME": str(REAL_HOME)},
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=600,
+            )
+        finally:
+            _stop(vite)
 
     line = result.stdout.strip().splitlines()[-1] if result.stdout.strip() else ""
     if line.startswith("{"):

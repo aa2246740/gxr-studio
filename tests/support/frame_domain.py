@@ -12,6 +12,7 @@ gate (manager decision after Sol review r3) holds at any stamp size, so no maxim
 
 from __future__ import annotations
 
+from functools import cache
 from typing import Any
 
 import numpy as np
@@ -37,10 +38,15 @@ NAMED_INPUTS: list[tuple[str, tuple[int, int], dict[str, Any], str | None, tuple
 ]
 
 
-def finished_photo(source: tuple[int, int], geometry: dict[str, Any], preset: str | None, crop_rect: Any = None) -> tuple[int, int]:
-    """(w, h) of the photo `finish_unframed` stamps, checked against `final_box` (the GPU box)."""
+@cache
+def _finished_photo_cached(
+    source: tuple[int, int],
+    geom_items: tuple[tuple[str, Any], ...],
+    preset: str | None,
+    crop_rect: tuple[float, float, float, float] | None,
+) -> tuple[int, int]:
     w, h = source
-    geom = parse_geometry(geometry)
+    geom = parse_geometry(dict(geom_items))
     img, _header = finish_unframed(
         np.zeros((h, w, 3), np.uint8),
         EditState(geometry=geom),
@@ -54,8 +60,20 @@ def finished_photo(source: tuple[int, int], geometry: dict[str, Any], preset: st
     )
     box, _valid = final_box(w, h, geom, crop_rect, preset)
     oh, ow = img.shape[:2]
-    assert (ow, oh) == (box[2], box[3]), (source, geometry, preset, (ow, oh), box)
+    assert (ow, oh) == (box[2], box[3]), (source, dict(geom_items), preset, (ow, oh), box)
     return ow, oh
+
+
+def finished_photo(source: tuple[int, int], geometry: dict[str, Any], preset: str | None, crop_rect: Any = None) -> tuple[int, int]:
+    """(w, h) of the photo `finish_unframed` stamps, checked against `final_box` (the GPU box)."""
+    rect_key = tuple(float(v) for v in crop_rect) if crop_rect is not None else None
+    return _finished_photo_cached(source, tuple(sorted(geometry.items())), preset, rect_key)
+
+
+@cache
+def _warp_valid_shape(w: int, h: int, geom_items: tuple[tuple[str, Any], ...]) -> tuple[int, int]:
+    vh, vw = warp_valid(w, h, parse_geometry(dict(geom_items))).shape
+    return int(vh), int(vw)
 
 
 # The three 2-px reproductions: a free square crop of the extreme's valid square (whose top-left
@@ -66,6 +84,6 @@ REPRO_SIDES = (3148, 3302, 3315)
 def repro_photo(side: int) -> tuple[int, int]:
     w, h = EXTREME_SOURCE
     geometry = {"distortion": -100, "vertical": 100}
-    vh, vw = warp_valid(w, h, parse_geometry(geometry)).shape
+    vh, vw = _warp_valid_shape(w, h, tuple(sorted(geometry.items())))
     x0, y0 = 807 + (3404 - side) // 2, 388 + (3404 - side) // 2
     return finished_photo(EXTREME_SOURCE, geometry, None, (x0 / vw, y0 / vh, side / vw, side / vh))

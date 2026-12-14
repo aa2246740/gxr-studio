@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import ast
 import importlib.util
 import os
 import signal
@@ -112,112 +111,19 @@ def test_drop_junit_cases_keeps_the_suite_totals_consistent(tmp_path: Path) -> N
     assert suite is not None and (suite.attrib["tests"], suite.attrib["failures"]) == ("2", "0")
 
 
-SPEED_HELPERS = {"assert_fast", "speed_budgets", "SpeedBudgets"}
-TIMERS = {"perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns", "time", "time_ns", "process_time", "process_time_ns"}
-Func = ast.FunctionDef | ast.AsyncFunctionDef
-
-
-def _aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str]]:
-    """速度助手的名字（含 as 别名）、time 模块的名字、从 time 直接导入的计时函数名。"""
-    helpers, time_modules, timers = set(SPEED_HELPERS), set(), set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module is not None:
-            for alias in node.names:
-                if node.module.split(".")[-1] == "speed" and alias.name in SPEED_HELPERS:
-                    helpers.add(alias.asname or alias.name)
-                if node.module == "time" and alias.name in TIMERS:
-                    timers.add(alias.asname or alias.name)
-        elif isinstance(node, ast.Import):
-            time_modules |= {alias.asname or alias.name for alias in node.names if alias.name == "time"}
-    return helpers, time_modules, timers
-
-
-def _is_timer(node: ast.AST, time_modules: set[str], timers: set[str]) -> bool:
-    if not isinstance(node, ast.Call):
-        return False
-    func = node.func
-    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-        return func.attr in TIMERS and func.value.id in time_modules
-    return isinstance(func, ast.Name) and func.id in timers
-
-
-def _bare_timing(func: Func, time_modules: set[str], timers: set[str]) -> list[int]:
-    """assert 里直接比较耗时的行号：两次计时相减（或由它算出来的变量）。速度断言要走 assert_fast。
-
-    只认「计时 − 计时」，所以 `before.st_ctime_ns - time.time_ns()` 这种拿时钟当参照的检查不算。
-    """
-    clocked: set[str] = set()  # 由计时读数得来的变量，比如 t0 = time.perf_counter()
-    elapsed_names: set[str] = set()  # 由耗时得来的变量，比如 dt = time.time() - t0
-
-    def clockish(expr: ast.AST) -> bool:
-        return any(_is_timer(n, time_modules, timers) or (isinstance(n, ast.Name) and n.id in clocked) for n in ast.walk(expr))
-
-    def elapsed(expr: ast.AST) -> bool:
-        subs = [n for n in ast.walk(expr) if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub)]
-        return any(clockish(n.left) and clockish(n.right) for n in subs) or any(
-            isinstance(n, ast.Name) and n.id in elapsed_names for n in ast.walk(expr)
-        )
-
-    assigns = [n for n in ast.walk(func) if isinstance(n, ast.Assign | ast.AnnAssign) and n.value is not None]
-    for node in sorted(assigns, key=lambda n: n.lineno):
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        names = {n.id for target in targets for n in ast.walk(target) if isinstance(n, ast.Name)}
-        assert node.value is not None
-        if elapsed(node.value):
-            elapsed_names |= names
-        if clockish(node.value):
-            clocked |= names
-    return sorted(node.lineno for node in ast.walk(func) if isinstance(node, ast.Assert) and elapsed(node.test))
-
-
-def _marked(decorators: list[ast.expr]) -> bool:
-    return any("mark.exclusive" in ast.unparse(d) for d in decorators)
-
-
-def _pytestmark(body: list[ast.stmt]) -> bool:
-    return any(
-        isinstance(node, ast.Assign)
-        and any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets)
-        and "mark.exclusive" in ast.unparse(node.value)
-        for node in body
-    )
+def _guards_module() -> Any:
+    spec = importlib.util.spec_from_file_location("gxr_lint_static_guards_mod", ROOT / "scripts" / "lint_static_guards.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def speed_guard_problems(source: str, filename: str = "<src>") -> tuple[int, list[str]]:
-    """返回（用到速度预算的测试个数，问题列表）。
-
-    问题有两种：用到速度助手（含 as 别名、经同模块的函数或类方法）的测试没标 exclusive；
-    assert 里直接比较计时（time.perf_counter() - t0 < 3 这类）——这种要改成 assert_fast。
-    收集范围和 pytest 一样：模块里的 test_* 函数（含 async）、Test* 类里的 test_* 方法。
-    """
-    tree = ast.parse(source)
-    helpers, time_modules, timers = _aliases(tree)
-    funcs: list[tuple[str, Func, bool]] = []  # (名字, 节点, 外层类或模块已经标了 exclusive)
-    module_marked = _pytestmark(tree.body)
-    for node in tree.body:
-        if isinstance(node, Func):
-            funcs.append((node.name, node, module_marked))
-        elif isinstance(node, ast.ClassDef):
-            class_marked = module_marked or _marked(node.decorator_list) or _pytestmark(node.body)
-            funcs += [(f"{node.name}.{m.name}", m, class_marked) for m in node.body if isinstance(m, Func)]
-    refs = {
-        name: {n.id for n in ast.walk(f) if isinstance(n, ast.Name)} | {n.attr for n in ast.walk(f) if isinstance(n, ast.Attribute)}
-        for name, f, _marked_outer in funcs
-    }
-    found = {name for name, names in refs.items() if names & helpers}
-    short = lambda names: {name.rsplit(".", 1)[-1] for name in names}  # noqa: E731
-    while grown := {name for name, names in refs.items() if name not in found and names & short(found)}:
-        found |= grown
-    users, problems = 0, []
-    for name, func, outer in funcs:
-        problems += [f"{filename}:{line} {name}：裸计时断言，改用 assert_fast" for line in _bare_timing(func, time_modules, timers)]
-        owner = name.split(".")[0]
-        collected = func.name.startswith("test_") and ("." not in name or owner.startswith("Test"))
-        if collected and name in found:
-            users += 1
-            if not (outer or _marked(func.decorator_list)):
-                problems.append(f"{filename} {name}：用到速度预算，没标 exclusive")
-    return users, problems
+    """委托给静态左移脚本 scripts/lint_static_guards.py（规则 G005）。"""
+    users, issues = _guards_module().speed_guard_problems(source, filename)
+    return int(users), list(issues)
 
 
 def test_every_speed_budget_runs_in_the_exclusive_phase() -> None:
@@ -418,3 +324,124 @@ def test_call_with_deadline_stops_and_reaps_the_probe_group_when_told_to(tmp_pat
     while any(_alive(pid) for pid in pids) and time.monotonic() < gone:
         time.sleep(0.05)
     assert not any(_alive(pid) for pid in pids), pids
+
+
+def test_noisy_speed_failure_is_marked_inconclusive_when_host_stays_busy(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """P2-10：机器经真实采样确认始终不安静且仅速度预算失败（无功能失败）时，判为 inconclusive 不判失败，JUnit 同步转为 skipped。"""
+    q: Any = _quiet_module()
+    work = tmp_path / "work"
+    nodeid = "tests/test_speed.py::test_budget"
+    calls: list[str] = []
+    probes = 0
+
+    def busy(_limit: float) -> tuple[bool, str]:
+        nonlocal probes
+        probes += 1
+        return False, "loadgate busy idle_cores=1.0"
+
+    def launch(prefix: str, ids: list[str], _budget: float, _extra: tuple[str, ...]) -> int:
+        calls.append(prefix)
+        slot = work / prefix
+        slot.mkdir(parents=True, exist_ok=True)
+        (slot / "ids.txt").write_text("\n".join(ids) + "\n", encoding="utf-8")
+        (slot / "ids.outcomes.json").write_text(
+            '{"outcomes": {"'
+            + nodeid
+            + '": "speed"}, "quiet_before": {"'
+            + nodeid
+            + '": false}, "last_seen": "loadgate busy", "junit": {}, "quiet_waited_s": 0.0}',
+            encoding="utf-8",
+        )
+        (slot / "junit.xml").write_text(
+            '<testsuites><testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0" time="1">'
+            '<testcase classname="tests.test_speed" name="test_budget"><failure message="slow"/></testcase>'
+            "</testsuite></testsuites>",
+            encoding="utf-8",
+        )
+        return 1
+
+    gate = q.QuietGate(busy, busy, budget=6.0, poll=1.0)
+    code = q.run_exclusive(gate, work, [nodeid], launch, lambda _s: True, lambda: None)
+    out = capsys.readouterr().out
+    assert probes >= 2, probes
+    assert code == 0, out
+    assert calls == ["exclusive", "exclusive-retry"]
+    assert "速度预算不确定（inconclusive）" in out
+    retry_suite = ET.parse(work / "exclusive-retry" / "junit.xml").getroot().find("testsuite")
+    assert retry_suite is not None
+    assert (retry_suite.attrib["failures"], retry_suite.attrib["skipped"]) == ("0", "1")
+    skipped = retry_suite.find("testcase/skipped")
+    assert skipped is not None and skipped.attrib.get("type") == "inconclusive"
+
+
+def test_quiet_speed_failure_on_retry_still_fails(tmp_path: Path) -> None:
+    """P2-10 反向护栏：机器安静了但重试仍速度超限（或从未采样），必须继续判失败（绝不误判为不确定）。"""
+    q: Any = _quiet_module()
+    work = tmp_path / "work"
+    nodeid = "tests/test_speed.py::test_budget"
+    checks = iter([(False, "busy"), (True, "quiet")])
+    probes = 0
+
+    def probe(_limit: float) -> tuple[bool, str]:
+        nonlocal probes
+        probes += 1
+        return next(checks, (True, "quiet"))
+
+    def launch(prefix: str, ids: list[str], _budget: float, _extra: tuple[str, ...]) -> int:
+        slot = work / prefix
+        slot.mkdir(parents=True, exist_ok=True)
+        (slot / "ids.txt").write_text("\n".join(ids) + "\n", encoding="utf-8")
+        quiet_flag = "true" if prefix == "exclusive-retry" else "false"
+        (slot / "ids.outcomes.json").write_text(
+            '{"outcomes": {"'
+            + nodeid
+            + '": "speed"}, "quiet_before": {"'
+            + nodeid
+            + '": '
+            + quiet_flag
+            + '}, "last_seen": "quiet", "junit": {}, "quiet_waited_s": 0.0}',
+            encoding="utf-8",
+        )
+        (slot / "junit.xml").write_text(
+            '<testsuites><testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0" time="1">'
+            '<testcase classname="tests.test_speed" name="test_budget"><failure message="slow"/></testcase>'
+            "</testsuite></testsuites>",
+            encoding="utf-8",
+        )
+        return 1
+
+    gate = q.QuietGate(probe, probe, budget=10.0, poll=0.05)
+    assert q.run_exclusive(gate, work, [nodeid], launch, lambda _s: True, lambda: None) == 1
+    assert probes >= 2, probes
+
+    # budget=0 从未采样时，不得因未采样误判为 inconclusive
+    no_sample_work = tmp_path / "work-zero"
+    zero_gate = q.QuietGate(probe, probe, budget=0.0, poll=0.05)
+    assert (
+        q.run_exclusive(
+            zero_gate,
+            no_sample_work,
+            [nodeid],
+            lambda p, ids, _b, _e: _write_zero_slot(no_sample_work, p, ids, nodeid),
+            lambda _s: True,
+            lambda: None,
+        )
+        == 1
+    )
+
+
+def _write_zero_slot(work: Path, prefix: str, ids: list[str], nodeid: str) -> int:
+    slot = work / prefix
+    slot.mkdir(parents=True, exist_ok=True)
+    (slot / "ids.txt").write_text("\n".join(ids) + "\n", encoding="utf-8")
+    (slot / "ids.outcomes.json").write_text(
+        '{"outcomes": {"' + nodeid + '": "speed"}, "quiet_before": {}, "last_seen": "", "junit": {}, "quiet_waited_s": 0.0}',
+        encoding="utf-8",
+    )
+    (slot / "junit.xml").write_text(
+        '<testsuites><testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0" time="1">'
+        '<testcase classname="tests.test_speed" name="test_budget"><failure message="slow"/></testcase>'
+        "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    return 1

@@ -20,7 +20,7 @@ from gxr_studio.camdata import intake, store
 from gxr_studio.render import params as py_params
 from gxr_studio.render.recipes import CameraData, Menu
 from support import samples as sample_files
-from support import wasm_check
+from support import tiers, wasm_check
 from support.core_cli import error_of, require_cli, run_json
 from support.fake_card import fake_dat
 from support.wasm_check import run_area
@@ -346,9 +346,13 @@ def _assert_resolve_parity(
 
 def test_real_dats_listing_controls_and_resolve_parity(tmp_path: Path) -> None:
     require_cli()
-    bundles: list[tuple[str, Path, Path | None]] = [(lbl, dp, None) for lbl, dp in SINGLE_DATS] + [(lbl, dp, fp) for lbl, dp, fp in R5_BUNDLES]
-    if not bundles:
+    all_bundles: list[tuple[str, Path, Path | None]] = [(lbl, dp, None) for lbl, dp in SINGLE_DATS] + [
+        (lbl, dp, fp) for lbl, dp, fp in R5_BUNDLES
+    ]
+    if not all_bundles:
         pytest.skip("no real DAT fixtures on this machine")
+    gate_dats = {"g127", "g138", "g150", "g152_test", "g155_test", "g158_test", "g176", "g178", "g181", "g182"}
+    bundles = all_bundles if tiers.is_full() else ([b for b in all_bundles if b[0] in gate_dats] or all_bundles[:4])
 
     for label, dat_path, fx_path in bundles:
         cam = _build_camera_data(tmp_path, label, dat_path, fx_path)
@@ -367,9 +371,12 @@ def test_real_dats_listing_controls_and_resolve_parity(tmp_path: Path) -> None:
 
     # Exhaustive resolve parity on representative generations (single-file + all r5)
     by_label = {lbl: (dp, fp) for lbl, dp, fp in bundles}
-    pick_labels = [
-        lbl for lbl in ("g127", "g138", "g150", "g152_test", "g155_test", "g158_test", "g176", "g178", "g181", "g182") if lbl in by_label
-    ]
+    want_labels = (
+        ("g127", "g138", "g150", "g152_test", "g155_test", "g158_test", "g176", "g178", "g181", "g182")
+        if tiers.is_full()
+        else ("g127", "g152_test", "g158_test", "g176", "g182")
+    )
+    pick_labels = [lbl for lbl in want_labels if lbl in by_label]
     if not pick_labels:
         pick_labels = [bundles[0][0]]
 

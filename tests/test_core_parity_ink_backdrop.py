@@ -17,6 +17,7 @@ from gxr_studio.finish.compose import load_jpeg
 from gxr_studio.finish.fonts import FontMetrics
 from gxr_studio.finish.layout import frame_layout
 from gxr_studio.finish.spec import FRAME_STYLES, OUTPUT_RATIOS, FrameSpec
+from support import tiers
 from support.core_cli import run_json, run_npy
 from support.export_pipeline_cases import anon_ids, check, real_pairs, same_pixels
 from support.ink_gates import attribute_ziggurat_gate_b, check_ziggurat_negative_control, run_ziggurat_from_raw
@@ -176,12 +177,13 @@ def test_blurred_background_blur_fill_synthetics(
 
 
 def test_blurred_background_real_photos_all_ratios(tmp_path: Path) -> None:
-    pairs = real_pairs(2)
+    pairs = real_pairs(2) if tiers.is_full() else tiers.tier_pick(real_pairs(2), 1, key=lambda p: tiers.folder_group(p[0]))
     need_sample(bool(pairs), "no real JPEG/DNG samples under captures/")
     if not pairs:
         pytest.skip("no real samples under captures/")
     metrics = _METRICS
-    ratios = ["original", *sorted(OUTPUT_RATIOS)]
+    all_ratios = ["original", *sorted(OUTPUT_RATIOS)]
+    ratios = all_ratios if tiers.is_full() else [r for r in ("original", "1:1", "4:5") if r in all_ratios]
     for p_idx, (jpg_path, _) in enumerate(pairs):
         photo_arr = load_jpeg(jpg_path, None)
         h, w = int(photo_arr.shape[0]), int(photo_arr.shape[1])

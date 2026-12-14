@@ -191,16 +191,20 @@ def browser_plan(node_ids: list[str], root: Path, env: Mapping[str, str]) -> lis
     return ordered
 
 
+MAX_BROWSER_LANES = 4
+
+
 def browser_lanes(env: Mapping[str, str], workers: int) -> int:
-    """浏览器阶段分几道。只有 GXR_BROWSER_LANES=2 才分，道数不超过计算分片的进程数。"""
+    """浏览器阶段分几道。支持 GXR_BROWSER_LANES=1..4，道数不超过计算分片的进程数。"""
     raw = env.get(LANES_ENV, "").strip()
     if raw in {"", "1"}:
         return 1
-    if raw != "2":
-        print(f"{LANES_ENV}={raw!r} 不认识（只认 1 和 2），浏览器阶段照原来一道串行。", flush=True)
+    if raw not in {"2", "3", "4"}:
+        print(f"{LANES_ENV}={raw!r} 不认识（只认 1–{MAX_BROWSER_LANES}），浏览器阶段照原来一道串行。", flush=True)
         return 1
-    lanes = min(2, workers)
-    print(f"{LANES_ENV}=2：浏览器阶段分 {lanes} 道（min(2, 计算分片的进程数 {workers})）。", flush=True)
+    requested = int(raw)
+    lanes = min(requested, workers)
+    print(f"{LANES_ENV}={requested}：浏览器阶段分 {lanes} 道（min({requested}, 计算分片的进程数 {workers})）。", flush=True)
     return lanes
 
 

@@ -17,7 +17,7 @@ import pytest
 
 from support.dng_writer import write_dng
 
-pytestmark = [pytest.mark.browser_serial, pytest.mark.browser_alone]
+pytestmark = [pytest.mark.browser_serial]
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -180,75 +180,35 @@ def test_dev_samples_and_reports_do_not_follow_symlinks(tmp_path: Path) -> None:
             link_bin.unlink()
 
 
-def test_mobile_check_rejects_leaked_ricoh_content_in_ordinary_file() -> None:
-    from conftest import REAL_HOME
+def test_mobile_check_rejects_leaked_ricoh_content_in_ordinary_file(tmp_path: Path) -> None:
+    """用独立脚本 check_mobile_dist 在临时副本里核验 M001–M005，不改动仓库内 mobile/dist。"""
+    import importlib.util
 
-    dist_assets = REPO / "mobile" / "dist" / "assets"
+    dist = REPO / "mobile" / "dist"
+    dist_assets = dist / "assets"
     _need(dist_assets.is_dir(), "mobile/dist/assets is missing; run make mobile-check first")
-    env = os.environ.copy()
-    for candidate in (
-        REAL_HOME / ".cache" / "node" / "corepack",
-        REAL_HOME / "Library" / "Caches" / "node" / "corepack",
-    ):
-        if candidate.is_dir():
-            env.setdefault("COREPACK_HOME", str(candidate))
-            break
-    env.setdefault("COREPACK_ENABLE_NETWORK", "0")
-    rustup = shutil.which("rustup")
-    if rustup:
-        toolchain = (REPO / "core" / "rust-toolchain.toml").read_text(encoding="utf-8")
-        for line in toolchain.splitlines():
-            if line.startswith("channel"):
-                channel = line.split('"')[1]
-                which_cargo = subprocess.run(
-                    [rustup, "which", "--toolchain", channel, "cargo"],
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                )
-                if which_cargo.returncode == 0 and which_cargo.stdout.strip():
-                    env["PATH"] = f"{Path(which_cargo.stdout.strip()).parent}:{env.get('PATH', '')}"
-                break
+    spec = importlib.util.spec_from_file_location("gxr_check_mobile_dist", REPO / "scripts" / "check_mobile_dist.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
 
-    clean = subprocess.run(
-        ["make", "-o", "mobile-build", "mobile-check"],
-        cwd=REPO,
-        env=env,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert clean.returncode == 0, clean.stdout + clean.stderr
+    clean = mod.check_dist(dist, REPO / "pyproject.toml")
+    assert clean == [], clean
 
+    sandbox = tmp_path / "dist"
+    shutil.copytree(dist, sandbox)
     for payload in ("Ricoh_logo_2005.svg", "ricoh.png"):
-        bait = dist_assets / "ordinary-bundle-chunk.js"
+        bait = sandbox / "assets" / "ordinary-bundle-chunk.js"
         try:
             bait.write_text(f'const x = "{payload}";\n', encoding="utf-8")
-            bad = subprocess.run(
-                ["make", "-o", "mobile-build", "mobile-check"],
-                cwd=REPO,
-                env=env,
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-            assert bad.returncode != 0, f"mobile-check failed to catch {payload!r} inside {bait.name}"
+            bad = mod.check_dist(sandbox, REPO / "pyproject.toml")
+            assert any("M002" in msg for msg in bad), f"check_mobile_dist missed {payload!r}: {bad}"
         finally:
             if bait.exists():
                 bait.unlink()
 
-    after = subprocess.run(
-        ["make", "-o", "mobile-build", "mobile-check"],
-        cwd=REPO,
-        env=env,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert after.returncode == 0, after.stdout + after.stderr
+    after = mod.check_dist(sandbox, REPO / "pyproject.toml")
+    assert after == [], after
 
 
 def test_mobile_dist_version_favicon_and_no_dev_trace() -> None:

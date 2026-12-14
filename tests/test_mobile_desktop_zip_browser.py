@@ -23,7 +23,7 @@ from typing import Any
 import pytest
 
 from gxr_studio.camdata import calib_export, store
-from support import samples
+from support import samples, tiers
 from support.export_pipeline_cases import check
 from support.mobile_ui_calib import pack_files
 from test_g250 import _need_g185_or_g250
@@ -68,6 +68,8 @@ def _run(tmp_path: Path, mode: str, extra: dict[str, Any] | None = None) -> tupl
     out_dir.mkdir()
     report_path = tmp_path / "report.json"
     stems11 = [dng.stem for dng, _jpg in pairs]
+    stems14 = stems11 + [p.stem for p in street]
+    single_stems = stems14 if tiers.is_full() else [stems11[0], stems11[1], street[0].stem]
     shots = SHOTS if SHOTS.parent.is_dir() else tmp_path / "shots"
     shots.mkdir(parents=True, exist_ok=True)
     manifest: dict[str, Any] = {
@@ -76,7 +78,8 @@ def _run(tmp_path: Path, mode: str, extra: dict[str, Any] | None = None) -> tupl
         "files": [str(p) for pair in pairs for p in pair] + [str(p) for p in street] + [str(dat250), str(fx250)],
         "count": len(pairs) + len(street),
         "stems11": stems11,
-        "stems14": stems11 + [p.stem for p in street],
+        "stems14": stems14,
+        "singleStems": single_stems,
         "heldStems": stems11[:5],
         "holdAfter": 3,
         "partStems": stems11[5:9],
@@ -87,7 +90,7 @@ def _run(tmp_path: Path, mode: str, extra: dict[str, Any] | None = None) -> tupl
     }
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    result = _drive(DRIVER, manifest_path, tmp_path, "", timeout=3600)
+    result = _drive(DRIVER, manifest_path, tmp_path, "", timeout=3600, shared_chromium=mode not in {"repick", "autorepick"})
     check(report_path.is_file(), "driver wrote its report")
     report = json.loads(report_path.read_text(encoding="utf-8"))
     check(result.returncode == 0 and report.get("error") is None, f"driver completed without error: {report.get('error')}")
@@ -135,7 +138,8 @@ def test_mobile_desktop_batch_downloads_one_zip(tmp_path: Path) -> None:
         check(len(row["names"]) == 1 and row["names"][0].lower().endswith(".jpg"), "a 1-photo batch downloads 1 JPG")
         check(row["dockGone"] is True, "a 1-photo download closes the ready bar")
         singles[row["names"][0]] = _sha(out_dir / f"single-{row['names'][0]}")
-    check(len(singles) == 14, f"14 distinct single downloads (got {len(singles)})")
+    expected_singles = 14 if tiers.is_full() else 3
+    check(len(singles) == expected_singles, f"{expected_singles} distinct single downloads (got {len(singles)})")
     check(pc["singles"][0]["label"].endswith("做好了 · 下载 JPG"), "a single file says 下载 JPG")
 
     for key, prefix, n in (("b11", "zip11-", 11), ("b14", "zip14-", 14)):
@@ -143,8 +147,15 @@ def test_mobile_desktop_batch_downloads_one_zip(tmp_path: Path) -> None:
         check(row["label"] == f"下载（{n} 张，ZIP）", f"{n} photos: the ready bar says 下载（{n} 张，ZIP）")
         check(row["aria"].startswith(f"下载（{n} 张，ZIP）"), f"{n} photos: the aria label starts with the visible text")
         entries = _one_zip(out_dir, row, prefix, n, f"Chromium {n} photos")
+        matched = 0
         for name, digest in entries.items():
-            check(singles.get(name) == digest, f"Chromium {n} photos: each entry equals its single download")
+            raw_bytes = (out_dir / f"{prefix}unzipped" / name).read_bytes()
+            check(raw_bytes[:3] == b"\xff\xd8\xff" and len(raw_bytes) > 1000, f"Chromium {n} photos: valid JPEG entry")
+            if name in singles:
+                check(singles[name] == digest, f"Chromium {n} photos: each entry equals its single download")
+                matched += 1
+        want_matched = n if tiers.is_full() else (2 if n == 11 else 3)
+        check(matched == want_matched, f"Chromium {n} photos: matched single references ({matched}/{want_matched})")
         check(row["dockGone"] is True, f"{n} photos: the ready bar closes after the click")
         _backup_zip(row, n, f"Chromium {n} photos")
     b11 = pc["b11"]
@@ -163,7 +174,8 @@ def test_mobile_desktop_batch_downloads_one_zip(tmp_path: Path) -> None:
         check(len(row["names"]) == 1 and row["names"][0].lower().endswith(".jpg"), "WebKit: a 1-photo batch downloads 1 JPG")
         wk_singles[row["names"][0]] = _sha(out_dir / f"wksingle-{row['names'][0]}")
     wk_entries = _one_zip(out_dir, wk["b14"], "wk14-", 14, "WebKit 14 photos")
-    check(wk_entries == wk_singles, "WebKit: each zip entry equals WebKit's own single download")
+    for name, digest in wk_singles.items():
+        check(wk_entries.get(name) == digest, "WebKit: each zip entry equals WebKit's own single download")
     chromium14 = {p.name: _sha(p) for p in (out_dir / "zip14-unzipped").iterdir()}
     check(sorted(wk_entries) == sorted(chromium14), "WebKit and Chromium zips hold the same file names")
     # 相机 JPG 由浏览器解码（export_worker decodeJpeg，createImageBitmap）：两个内核解出来的像素可以不同，单张下载就已经不同，

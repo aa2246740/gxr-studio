@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from gxr_studio.config import Settings  # noqa: E402
 from gxr_studio.devtools.synthetic_card import make_card  # noqa: E402
 from gxr_studio.library.store import Library  # noqa: E402
-from support import samples  # noqa: E402
+from support import samples, tiers  # noqa: E402
 
 PORT = 8765
 
@@ -42,6 +42,29 @@ def pytest_configure(config):
 
 def pytest_runtest_setup(item):
     samples.fail_if_marked(item)
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        if item.get_closest_marker("exclusive") is not None:
+            continue
+        is_browser = item.get_closest_marker("browser_serial") is not None
+        if is_browser and tiers.is_full_only_browser(item.nodeid):
+            item.add_marker(pytest.mark.full_only)
+        elif not is_browser and tiers.is_full_only_compute(item.nodeid):
+            item.add_marker(pytest.mark.full_only)
+    if tiers.is_full() or any("::" in str(arg) for arg in config.args):
+        return
+    keep = []
+    dropped = []
+    for item in items:
+        if item.get_closest_marker("full_only") is not None:
+            dropped.append(item)
+        else:
+            keep.append(item)
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = keep
 
 
 @pytest.fixture(scope="session")

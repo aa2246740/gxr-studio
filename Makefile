@@ -1,4 +1,4 @@
-.PHONY: setup dev check lint type security test test-serial dast profile openapi notes web \
+.PHONY: setup dev check check-static check-full lint type security test test-serial dast profile openapi notes web \
 	core core-test core-wasm mobile-dev mobile-build mobile-check \
 	smoke safari-smoke verify-live linux-check
 
@@ -28,38 +28,40 @@ dev: setup
 lint:
 	uv run --frozen ruff check src tests scripts
 	uv run --frozen ruff format --check src tests scripts
+	uv run --frozen python scripts/lint_test_redaction.py
+	uv run --frozen python scripts/lint_static_guards.py
 
 type:
-	uv run --frozen mypy
-	# Windows 那几段（osplat 的 msvcrt / ctypes 分支）只有按 win32 平台检查才看得到
-	uv run --frozen mypy --platform win32
+	uv run --frozen python scripts/run_static_checks.py --only type
 
 security:
 	uv run --frozen python scripts/scan_secrets.py
+	uv run --frozen python scripts/private_bytes.py --tracked --dist
 	uv run --frozen bandit -q -r src/gxr_studio -c pyproject.toml
 
+check-static:
+	uv run --frozen python scripts/run_static_checks.py
+
+GXR_BROWSER_LANES ?= 4
+GXR_TEST_TIER ?= gate
+GXR_NO_COV ?= $(if $(filter full,$(GXR_TEST_TIER)),0,1)
+GXR_QUIET_MAX_WAIT_S ?= $(if $(filter full,$(GXR_TEST_TIER)),600,30)
+GXR_TIMING_HISTORY ?= local/timing_history.jsonl
+
 test:
-	uv run --frozen python -I scripts/run_tests.py
+	GXR_BROWSER_LANES=$(GXR_BROWSER_LANES) GXR_TEST_TIER=$(GXR_TEST_TIER) GXR_NO_COV=$(GXR_NO_COV) GXR_QUIET_MAX_WAIT_S=$(GXR_QUIET_MAX_WAIT_S) GXR_TIMING_HISTORY=$(GXR_TIMING_HISTORY) uv run --frozen python -I scripts/run_tests.py
 
 test-serial:
-	uv run --frozen python -I -m pytest -q --durations=20 --reruns 1 --cov=gxr_studio --cov-report=term-missing --cov-fail-under=85
+	GXR_TEST_TIER=full uv run --frozen python -I -m pytest -q --durations=20 --reruns 1 --cov=gxr_studio --cov-report=term-missing --cov-fail-under=85
 
 dast:
 	uv run --frozen python -I -m pytest -q tests/test_security.py tests/test_ops.py
 
-check: lint type security core core-test core-wasm mobile-check
-	uv run --frozen python scripts/dead_flags.py
-	uv run --frozen python scripts/private_bytes.py --tracked --dist
-	uv run --frozen python scripts/check_agents_md.py
-	uv run --frozen python scripts/large_files.py
-	uv run --frozen python scripts/export_openapi.py --check
-	uv run --frozen python scripts/check_frontend.py
-	uv run --frozen lint-imports
-	uv run --frozen deptry src
-	uv run --frozen vulture src/gxr_studio
-	# .pyi 是锁定源码的类型存根。pylint 会把它和同名 .py 各算一遍，重复代码检查就会失败。
-	uv run --frozen pylint --disable=all --enable=duplicate-code --ignore-patterns='.*\.pyi' src/gxr_studio
-	GXR_REQUIRE_CORE=1 $(MAKE) test
+check: check-static core core-test core-wasm mobile-check
+	GXR_REQUIRE_CORE=1 GXR_TEST_TIER=$(GXR_TEST_TIER) GXR_NO_COV=$(GXR_NO_COV) GXR_QUIET_MAX_WAIT_S=$(GXR_QUIET_MAX_WAIT_S) GXR_TIMING_HISTORY=$(GXR_TIMING_HISTORY) $(MAKE) test
+
+check-full:
+	GXR_TEST_TIER=full GXR_NO_COV=0 GXR_QUIET_MAX_WAIT_S=600 GXR_TIMING_HISTORY=$(GXR_TIMING_HISTORY) $(MAKE) check
 
 profile:
 	uv run --frozen python scripts/profile_hot.py
@@ -97,29 +99,11 @@ mobile-build: core-wasm
 
 mobile-check: mobile-build
 	pnpm -C mobile exec tsc --noEmit -p .
-	@if grep -R -n -F '__dev' mobile/dist; then \
-		echo "dev endpoints leaked into the mobile build"; \
-		exit 1; \
-	fi
-	@if find mobile/dist -iname '*ricoh*' | grep -q .; then \
-		echo "Ricoh asset leaked into mobile/dist"; \
-		exit 1; \
-	fi
-	@if LC_ALL=C grep -R -n -a -F -e 'ricoh.png' -e 'Ricoh_logo' mobile/dist; then \
-		echo "Ricoh asset content leaked into mobile/dist"; \
-		exit 1; \
-	fi
-	@for stem in AtkinsonHyperlegible-Regular AtkinsonHyperlegible-OFL CourierPrime-Regular CourierPrime-OFL DSEG7Classic-Regular DSEG-LICENSE Inter-Regular Inter-OFL Inter-SemiBold PatrickHand-Regular PatrickHand-OFL; do \
-		if ! find mobile/dist/assets -maxdepth 1 -name "$${stem}*" | grep -q .; then \
-			echo "missing font or licence in mobile/dist/assets: $${stem}"; \
-			exit 1; \
-		fi; \
-	done
-	@test -f mobile/dist/favicon.ico || { echo "missing mobile/dist/favicon.ico"; exit 1; }
-	@uv run --frozen python -c 'import json, pathlib, re; d=pathlib.Path("mobile/dist"); v=json.loads((d/"version.json").read_text(encoding="utf-8")); m=re.search(r"^version\s*=\s*\"([^\"]+)\"", pathlib.Path("pyproject.toml").read_text(encoding="utf-8"), re.M); assert m and v["version"]==m.group(1), v; assert v.get("entry") and (d/v["entry"]).is_file(), v; assert v.get("css") and (d/v["css"]).is_file(), v; assert all((d/p).is_file() for p in v["chunks"].values()), v'
+	uv run --frozen python scripts/check_mobile_dist.py
+	uv run --frozen python scripts/private_bytes.py --dist
 
 smoke:
-	uv run --frozen python scripts/smoke.py
+	GXR_TIMING_HISTORY=$(GXR_TIMING_HISTORY) uv run --frozen python scripts/smoke.py
 
 safari-smoke:
 	uv run --frozen python scripts/safari_smoke.py

@@ -801,23 +801,36 @@ async function noteGroup(browser, url, kind, vp) {
   return { ...out, errors };
 }
 
-async function withBrowser(engine, run) {
+const browserPool = new Map();
+
+async function getPooledBrowser(engine) {
+  if (browserPool.has(engine)) return browserPool.get(engine);
   if (engine === 'webkit') {
     const exe = resolveWebKitExecutable();
-    if (!exe) return { skipped: 'pinned Playwright WebKit is not installed' };
-    const browser = await webkit.launch({ headless: true, executablePath: exe });
-    try {
-      return await run(browser);
-    } finally {
-      await browser.close();
+    if (!exe) {
+      browserPool.set(engine, null);
+      return null;
     }
+    const browser = await webkit.launch({ headless: true, executablePath: exe });
+    browserPool.set(engine, browser);
+    return browser;
   }
   const browser = await launchPinnedChromium({ args: engine === 'metal' ? METAL_ARGS : ['--disable-gpu'] });
-  try {
-    return await run(browser);
-  } finally {
-    await browser.close();
+  browserPool.set(engine, browser);
+  return browser;
+}
+
+async function closePooledBrowsers() {
+  for (const browser of browserPool.values()) {
+    if (browser) await browser.close().catch(() => {});
   }
+  browserPool.clear();
+}
+
+async function withBrowser(engine, run) {
+  const browser = await getPooledBrowser(engine);
+  if (!browser) return { skipped: 'pinned Playwright WebKit is not installed' };
+  return run(browser);
 }
 
 const GROUPS = {
@@ -912,6 +925,7 @@ try {
     }
   }
 } finally {
+  await closePooledBrowsers();
   await server.close();
 }
 fs.writeFileSync(manifest.out, JSON.stringify(report));

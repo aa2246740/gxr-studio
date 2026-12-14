@@ -26,7 +26,7 @@ from gxr_studio.render import tones
 from support import color_fixtures as cf
 from support import color_npz_corpus as nc
 from support import color_parity as cp
-from support import samples
+from support import samples, tiers
 from support.core_cli import CoreCliError, error_of, require_cli, run_json, run_npy
 
 MENU = Path(__file__).resolve().parents[1] / "src/gxr_studio/engine/data/final.json"
@@ -618,9 +618,10 @@ def test_real_packs_and_bakes_match_python(real_home: Path, tmp_path: Path) -> N
             assert py == rust, (unit, iso, py, rust)
             picks += 1
         for iso in (200, 1600):
+            slots = store.SLOTS if tiers.is_full() else ((1, 4) if iso == 200 else (3, 8))
             pack = _real_pack(tmp_path, real_home, unit, iso)
             seen: set[bytes] = set()
-            for slot in store.SLOTS:
+            for slot in slots:
                 entry = store.load_entry(real_home, unit, slot)
                 if entry in seen:
                     continue
