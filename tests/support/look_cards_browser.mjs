@@ -155,9 +155,10 @@ try {
       evalIn,
       gpuLog,
       readyExpr: "Boolean(document.querySelector('.gpu'))",
+      settleMs: 600,
     });
   }
-  out.gpu = await evalIn(`!!document.querySelector('.gpu')`);
+  out.gpu = (mode !== 'gpu' || out.gpuWaitMs !== null) && await evalIn(`!!document.querySelector('.gpu')`);
   if (mode === 'gpu' && !out.gpu) {
     out.gpuDiag = await evalIn(diagnosticsExpression(photoId), 60000).catch((e) => ({ diagError: String(e) }));
     out.gpuSharedImageError = gpuLog.sharedImageError();

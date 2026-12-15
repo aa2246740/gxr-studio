@@ -75,8 +75,11 @@ export async function waitForGpuCanvas({ evalIn, gpuLog, readyExpr, settleMs = 0
     const slice = Math.min(1000, remain);
     const ok = await evalIn(waitBody(slice), slice + 10000);
     if (ok !== null) {
-      if (settleMs > 0) await sleep(settleMs);
-      return Date.now() - started;
+      // Linux 无头 SwiftShader 的 .gpu 画布可能短暂挂载后再报 SharedImage 错并退回服务器，
+      // 至少稳住 1 秒确认没有退回也没有 SharedImage 报错才算真正接手。
+      await sleep(Math.max(settleMs, 1000));
+      const stillReady = await evalIn(`Boolean(${readyExpr})`, 5000).catch(() => false);
+      if (stillReady && !gpuLog.sharedImageError()) return Date.now() - started;
     }
     if (gpuLog.sharedImageError()) {
       if (sharedErrAt === null) sharedErrAt = Date.now();
