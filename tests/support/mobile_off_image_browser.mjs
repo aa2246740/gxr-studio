@@ -75,13 +75,26 @@ async function run() {
   await installShareCapture(page);
 
   await page.goto(url, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('.app[data-core="1"]', { timeout: 30_000 });
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await page.waitForSelector('.app[data-core="1"]', { timeout: 60_000 });
+    const reloaded = await page
+      .waitForEvent('framenavigated', { timeout: 2_500 })
+      .then(() => true)
+      .catch(() => false);
+    if (!reloaded) break;
+  }
 
-  // 选入合成测试 JPG，进入编辑器
-  await page.locator('input.filepick').first().setInputFiles([m.photoJpg]);
-  await page.waitForSelector('.cell', { timeout: 30_000 });
-  await page.locator('.cell').first().click();
-  await page.waitForSelector('.editor .nav [data-act="editor-more"]', { timeout: 30_000 });
+  // 选入合成测试 JPG，进入编辑器（单张导入时 armSingleAutoOpen 会直接跳过网格进编辑器）
+  await page.locator('input.filepick:not(.calibpick)').first().setInputFiles([m.photoJpg]);
+  const landed = await page.waitForFunction(
+    () => (document.querySelector('.editor .nav [data-act="editor-more"]') ? 'editor' : document.querySelector('.cell') ? 'grid' : null),
+    null,
+    { timeout: 30_000 },
+  );
+  if ((await landed.jsonValue()) === 'grid') {
+    await page.locator('.cell').first().click();
+    await page.waitForSelector('.editor .nav [data-act="editor-more"]', { timeout: 30_000 });
+  }
 
   // 打开编辑器顶栏 ⋯ 菜单，检查并进入「做成关机图」
   await page.locator('.editor .nav [data-act="editor-more"]').click();

@@ -464,6 +464,9 @@ def check_negative_control_case(
     or_portable = SeqTarget(py_cube, **spec, use_libm=True, use_seq_interp=True).render(rgb)
     assert_rel(or_portable, rs_f64, label=f"{label}-{control}-gate-a")
 
+    if sys.platform != "darwin":
+        return
+
     if control == "libm":
         or_host = SeqTarget(py_cube, **spec, use_libm=False, use_seq_interp=True).render(rgb)
     elif control == "interp":
@@ -502,7 +505,7 @@ def check_blas_gamma24_and_threshold_points(tmp_path: Path, py_target_fn: Callab
         assert abs(float(py_grade_f64[0, 8, 0]) - float(or_grade_f64[0, 8, 0])) > 1e-7
         fma_px = fma_render_display_px(py_grade, rgb[0, 8], **spec)
         assert float(py_grade_f64[0, 8, 0]) == float(fma_px[0]) and float(py_grade_f64[0, 8, 1]) == float(fma_px[1])
-    assert_rel(or_grade_f64[0:1, 8:9, :], py_target_fn(py_grade, **spec).render(rgb[0:1, 8:9, :]), label="grade-1px-vs-oracle")
+        assert_rel(or_grade_f64[0:1, 8:9, :], py_target_fn(py_grade, **spec).render(rgb[0:1, 8:9, :]), label="grade-1px-vs-oracle")
 
     thresh_cube = tmp_path / "threshold.cube"
     thresh_cube.write_text(

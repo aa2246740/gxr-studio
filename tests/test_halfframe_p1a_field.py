@@ -36,6 +36,7 @@ from gxr_studio.hdr import derived as hdr_derived
 from gxr_studio.library.store import Library
 from gxr_studio.render.params import EditState
 from gxr_studio.render.service import RenderService
+from support import samples
 from test_halfframe_p0 import (
     REPO,
     _clear_desktop_cache,
@@ -136,16 +137,18 @@ def test_field_detection_all_four_folders_and_negative_controls(
 ) -> None:
     _clear_desktop_cache()
 
-    # 1) card250：(1,2) left、(3,4) right、(5,6) left，7..10 half_first，11 none
+    # 1) card250：(1,2) left、(3,4) right、(5,6) left，7..N-1 half_first，N (XPan) none
     card250_pairs = _sorted_pairs(_field_folder("card250"))
-    assert len(card250_pairs) == 11
+    curated = samples.is_curated()
+    assert len(card250_pairs) >= 8 if curated else len(card250_pairs) == 11
+    n250 = len(card250_pairs)
     vol250 = tmp_path / "vol_card250"
     _stage_volume_pairs(vol250, card250_pairs)
     lib250 = Library(tmp_path / "lib_card250").open()
     try:
         run_import(lib250, find_cards((vol250,))[0], ImportOptions(min_free_bytes=0))
         by_idx = _index_shots_by_jpg_sha(lib250, card250_pairs)
-        assert len(by_idx) == 11
+        assert len(by_idx) == n250
 
         expected_pairs = [(1, 2, "left"), (3, 4, "right"), (5, 6, "left")]
         for i1, i2, want_half in expected_pairs:
@@ -159,20 +162,24 @@ def test_field_detection_all_four_folders_and_negative_controls(
             assert s2["diptych"] is True and s2["has_raw"] == 1
             assert "dng" not in s2["files"]  # P0 关口保持：photo 2 不把自有 DNG 暴露在 files["dng"]
 
-        for idx in (7, 8, 9, 10):
+        for idx in range(7, n250):
             s = by_idx[idx]
             assert s.get("half_first") is True, f"card250:{idx} expected half_first"
             assert "pair" not in s, f"card250:{idx} unexpectedly paired"
 
-        s11 = by_idx[11]
-        assert s11["diptych"] is False and "pair" not in s11 and not s11.get("half_first")
+        s_xpan = by_idx[n250]
+        assert s_xpan["diptych"] is False and "pair" not in s_xpan and not s_xpan.get("half_first")
     finally:
         lib250.close()
 
-    # 2) card249, vertical, probe251：0 对、0 half_first，双联保持 JPG-only
-    legacy_diptychs = {"card249": {2, 4}, "vertical": {2, 4, 6}, "probe251": {2, 4, 6}}
-    for folder_name, dip_indices in legacy_diptychs.items():
+    # 2) card249（及完整本机库中的 vertical, probe251）：0 对、0 half_first，双联保持 JPG-only
+    legacy_diptychs = {"card249": {"R8052682", "R8052684"}}
+    if not curated:
+        legacy_diptychs.update({"vertical": set(), "probe251": set()})
+    for folder_name, dip_stems in legacy_diptychs.items():
         fpairs = _sorted_pairs(_field_folder(folder_name))
+        if not dip_stems:
+            dip_stems = {fpairs[i - 1][1].stem for i in (2, 4, 6)}
         vdir = tmp_path / f"vol_{folder_name}"
         _stage_volume_pairs(vdir, fpairs)
         flib = Library(tmp_path / f"lib_{folder_name}").open()
@@ -182,7 +189,7 @@ def test_field_detection_all_four_folders_and_negative_controls(
             for idx, shot in by_idx.items():
                 assert "pair" not in shot, f"{folder_name}:{idx} unexpectedly paired"
                 assert not shot.get("half_first"), f"{folder_name}:{idx} unexpectedly half_first"
-                if idx in dip_indices:
+                if fpairs[idx - 1][1].stem in dip_stems:
                     assert shot["diptych"] is True and shot["has_raw"] == 0 and "dng" not in shot["files"]
         finally:
             flib.close()
@@ -487,14 +494,15 @@ def test_non_pair_second_exports_byte_identical_to_base_1e8e9ac(
     _clear_desktop_cache()
     pairs250 = _sorted_pairs(_field_folder("card250"))
     pairs249 = _sorted_pairs(_field_folder("card249"))
+    p249_by_stem = {j.stem: (d, j) for d, j in pairs249}
     selected = [
         ("card250_1", pairs250[0]),
         ("card250_3", pairs250[2]),
         ("card250_5", pairs250[4]),
         ("card250_7", pairs250[6]),
-        ("card250_11_xpan", pairs250[10]),
-        ("card249_5_ordinary", pairs249[4]),
-        ("card249_2_legacy_diptych", pairs249[1]),
+        ("card250_11_xpan", pairs250[-1]),
+        ("card249_5_ordinary", p249_by_stem.get("R8052685", pairs249[-1])),
+        ("card249_2_legacy_diptych", p249_by_stem.get("R8052682", pairs249[0])),
     ]
     _stage_volume_pairs(volumes, [p for _, p in selected])
     _setup_g250_calibrated_home(settings)

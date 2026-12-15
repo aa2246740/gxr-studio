@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import struct
+import sys
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from pathlib import Path
@@ -224,20 +225,43 @@ _ORACLE = srgb_oracle()
 
 
 def check_sdr(python: np.ndarray, rust: np.ndarray, rgb: np.ndarray, factor: int, what: str) -> int:
-    """Rust ``sdr_luma_grid`` must equal numpy's computed from the correctly rounded sRGB table, and
-    the desktop's grid must equal the same computation from the host's own table (the host-libm
-    replay), bit for bit. The two tables differ only at POW_CODES (Apple ``powf``), so every cell
-    where the desktop and Rust differ is attributed to them; any other change to the desktop's
-    grid fails here instead of reaching the gain codes.
+    """Rust ``sdr_luma_grid`` must equal sequential IEEE float32 luma computed from the correctly
+    rounded sRGB table, and the desktop's grid must equal the host-libm + host-BLAS replay bit
+    for bit. On macOS arm64 (Apple Accelerate + libSystem ``powf``), ``@ LUMA`` also matches
+    sequential IEEE bitwise and the sRGB table differs only at POW_CODES.
 
-    Returns how many grid cells differ from numpy itself (Apple ``powf`` at POW_CODES).
+    Returns how many grid cells differ between desktop numpy and Rust.
     """
-    same_f32(g.block_mean(_ORACLE[0][rgb] @ g.LUMA, factor), rust, what)
+    lin = _ORACLE[0][rgb]
+    seq_luma = (lin[..., 0] * g.LUMA[0] + lin[..., 1] * g.LUMA[1]) + lin[..., 2] * g.LUMA[2]
+    same_f32(g.block_mean(seq_luma, factor), rust, what)
+    if sys.platform == "darwin":
+        same_f32(g.block_mean(lin @ g.LUMA, factor), rust, f"{what}: accelerate @")
     host = g.srgb_to_linear(np.arange(256, dtype=np.uint8))
     off = [c for c in range(256) if int(host[c].view(np.uint32)) != int(_ORACLE[0][c].view(np.uint32))]
-    assert set(off) <= set(POW_CODES), f"{what}: host sRGB table differs from the correctly rounded one at codes {off}"
+    if sys.platform == "darwin":
+        assert set(off) <= set(POW_CODES), f"{what}: host sRGB table differs from the correctly rounded one at codes {off}"
+    else:
+        for c in off:
+            ulp = abs(int(host[c].view(np.uint32)) - int(_ORACLE[0][c].view(np.uint32)))
+            assert ulp <= 1, f"{what}: host sRGB code {c} differs by {ulp} ULPs (> 1)"
     same_f32(g.block_mean(host[rgb] @ g.LUMA, factor), python, f"{what}: host-libm replay vs desktop")
     return int((python.view(np.uint32) != rust.view(np.uint32)).sum())
+
+
+def _same_align(expect: dict[str, Any], rust: dict[str, Any], label: str) -> None:
+    if sys.platform == "darwin":
+        assert rust == expect, f"{label}: python={expect} rust={rust}"
+        return
+    assert rust["check"] == expect["check"], f"{label}: check python={expect['check']} rust={rust['check']}"
+    ea, ra = expect["alignment"], rust["alignment"]
+    assert set(ea) == set(ra), f"{label}: keys python={ea} rust={ra}"
+    for key in ea:
+        if key == "correlation":
+            ulp = abs(int(np.float32(ea[key]).view(np.uint32)) - int(np.float32(ra[key]).view(np.uint32)))
+            assert ulp <= 2, f"{label}: correlation ulp={ulp} python={ea[key]!r} rust={ra[key]!r}"
+        else:
+            assert ra[key] == ea[key], f"{label}: {key} python={ea[key]!r} rust={ra[key]!r}"
 
 
 def flow(tmp: Path, jpeg: bytes, dng: bytes | Path, tag: str, *, gain: bool = True) -> Flow:
@@ -273,14 +297,14 @@ def flow(tmp: Path, jpeg: bytes, dng: bytes | Path, tag: str, *, gain: bool = Tr
     raw_in = save(tmp / f"{tag}-raw-in.npy", g.to_storage(ry, orientation))
     rust = ok(["hdr-align", "--sdr", save(tmp / f"{tag}-sdr-in.npy", sdr), "--raw", raw_in])
     expect = {"alignment": alignment_fields(al), "check": check_of(al)}
-    assert rust == expect, f"{tag}: alignment python={expect} rust={rust}"
+    _same_align(expect, rust, f"{tag}: alignment")
     stages = ["raw_luma", f"sdr_luma_grid:{sdr_cells}", "align"]
     if sdr_cells:
         # Pixel chain: Rust's own grid. Python's align on that same grid must give Rust's fields.
         e2e = ok(["hdr-align", "--sdr", str(tmp / f"{tag}-sdr.npy"), "--raw", raw_in])
         al_rust_grid = g.align(rsdr, stored_y)
         same = {"alignment": alignment_fields(al_rust_grid), "check": check_of(al_rust_grid)}
-        assert e2e == same, f"{tag}: alignment on Rust's grid python={same} rust={e2e}"
+        _same_align(same, e2e, f"{tag}: alignment on Rust's grid")
         moved = {k: v for k, v in e2e["alignment"].items() if v != expect["alignment"][k]}
         assert e2e["check"] == expect["check"] and set(moved) <= {"correlation"}, f"{tag}: pixel chain moved {moved}"
         note = "same" if not moved else f"correlation python={al.correlation!r} rust={e2e['alignment']['correlation']!r}"

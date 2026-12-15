@@ -63,17 +63,25 @@ def sample_share(limit: int) -> float:
     return min(1.0, max(limit, SAMPLE_FLOOR) * SAMPLE_UNIT)
 
 
+def is_curated(root: Path | None = None) -> bool:
+    """Whether ``root`` (default ``captures()``) is a minimal curated fixture pack."""
+    target = captures() if root is None else root
+    return (target / ".curated").is_file()
+
+
 def stable_sample(paths: Iterable[Path], root: Path, limit: int) -> list[Path]:
     """The paths whose :func:`sample_key` is below :func:`sample_share` of ``limit``, in key order.
 
     Whether a file is picked depends only on its own path, so files added elsewhere under
     ``root`` never change it. Key order makes a caller's slice ``[:k]`` the k lowest keys: spread
     across folders like the sample itself, and changed by a new capture only when its own key is
-    below the k-th. The count is not capped: it is about 1.5 times ``limit`` at the
-    2026-11-18 corpus (never fewer than the old spread gave) and grows with captures/.
+    below the k-th. When ``root`` holds a curated minimal fixture pack (``root/.curated``), every
+    curated file is kept in key order instead of discarding 99% via the 1/910 corpus share.
     """
-    share = sample_share(limit)
     keyed = [(sample_key(p, root), p.as_posix(), p) for p in paths]
+    if is_curated(root):
+        return [p for _key, _name, p in sorted(keyed)]
+    share = sample_share(limit)
     return [p for key, _name, p in sorted(keyed) if key < share]
 
 

@@ -29,5 +29,5 @@ def test_mobile_zip_write_units(tmp_path: Path) -> None:
         timeout=180,
         env={**os.environ, "TMPDIR": str(tmp_path)},
     )
-    if result.returncode != 0 or "ℹ fail 0" not in result.stdout:
+    if result.returncode != 0 or ("ℹ fail 0" not in result.stdout and "# fail 0" not in result.stdout):
         pytest.fail("node:test zip writer units failed; run tests/support/mobile_zip_write_unit.mjs with node --test", pytrace=False)

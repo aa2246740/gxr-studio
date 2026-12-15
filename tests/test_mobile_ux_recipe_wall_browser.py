@@ -26,6 +26,7 @@ import pytest
 
 from gxr_studio.camdata import calib_export, datcodec, store
 from gxr_studio.meta import read_jpeg_meta
+from support import samples
 from support.export_pipeline_cases import check
 from support.mobile_ui_calib import pack_files
 from test_g250 import _need_g185_or_g250
@@ -60,7 +61,8 @@ def _build_fixture(tmp_path: Path) -> dict[str, Any]:
     folder = tmp_path / "photos"
     folder.mkdir(exist_ok=True)
     pairs = _pairs()
-    _need(len(pairs) >= 2, "a12-50 stage2c RAW+JPG sample pair is missing")
+    if len(pairs) < 2:
+        samples.missing("a12-50 stage2c RAW+JPG sample pair is missing")
     dng0, jpg0 = pairs[0], pairs[1]
     dat158 = _find_looks_dat()
 

@@ -26,7 +26,7 @@ from gxr_studio.meta import read_dng_meta
 from gxr_studio.render.params import Adjust, Curves, EditState, RecipeSel
 from support import export_source_cases as xs
 from support import export_source_run as xr
-from support import tiers
+from support import samples, tiers
 from support.core_cli import require_cli, run_json
 from support.dng_writer import write_dng
 
@@ -112,12 +112,20 @@ def _render_combos(i: int, unit: str) -> list[tuple[RecipeSel, Adjust, Curves | 
     ]
 
 
+_MIN_CANDIDATES = 6 if samples.is_curated() else 20
+
+
 @needs_dat
-@pytest.mark.skipif(len(CANDIDATES) < 20, reason="需要至少 20 张真 DNG（GXR_STUDIO_TEST_PARENT/captures）")
+@pytest.mark.skipif(len(CANDIDATES) < _MIN_CANDIDATES, reason=f"需要至少 {_MIN_CANDIDATES} 张真 DNG（GXR_STUDIO_TEST_PARENT/captures）")
 def test_full_size_recipe_render_real_dngs(homes: dict[str, xs.Home], tmp_path: Path) -> None:
     h = homes["all"]
-    target = 20 if tiers.is_full() else 2
-    pool = CANDIDATES if tiers.is_full() else tiers.stratified_pick(CANDIDATES, len(CANDIDATES), key=lambda p: tiers.folder_group(p[0]))
+    curated = samples.is_curated()
+    target = (6 if curated else 20) if tiers.is_full() else 2
+    pool = (
+        CANDIDATES
+        if (tiers.is_full() and not curated)
+        else tiers.stratified_pick(CANDIDATES, len(CANDIDATES), key=lambda p: tiers.folder_group(p[0]))
+    )
     renders = refused = 0
     rendered: list[Path] = []
     t_py = t_rs = 0.0

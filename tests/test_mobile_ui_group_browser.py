@@ -84,7 +84,10 @@ def test_mobile_ui_group_copy_apply_pick_and_undo(tmp_path: Path) -> None:
     _shifted(base.with_suffix(".JPG"), jpg_only, 50)
     files.append(str(jpg_only))
     times[jpg_only.stem] = times[source] + 50_000
-    for stem, seconds in (("R9990003", 150), ("R9990004", 1800)):
+    shifted_specs = [("R9990003", 150), ("R9990004", 1800)]
+    if len(pairs) < 4:
+        shifted_specs.append(("R9990005", 3600))
+    for stem, seconds in shifted_specs:
         for ext in (".DNG", ".JPG"):
             _shifted(base.with_suffix(ext), tmp_path / f"{stem}{ext}", seconds)
             files.append(str(tmp_path / f"{stem}{ext}"))

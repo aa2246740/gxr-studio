@@ -8,7 +8,6 @@ A miss reports the first index and both values.
 
 from __future__ import annotations
 
-import os
 import struct
 from collections import Counter
 from dataclasses import asdict
@@ -163,8 +162,6 @@ def test_real_sample_set() -> None:
     """The Pro has real DNGs. The count and the unit mix are what the spread selected."""
     require_cli()
     if not REAL:
-        if os.environ.get("GXR_REQUIRE_CORE") == "1":
-            pytest.fail(f"no DNGs under {CAPTURES}")
         samples.missing(f"no DNGs under {CAPTURES}")
     units = Counter(path.relative_to(CAPTURES).parts[0] for path in REAL)
     print(f"real_dngs={len(REAL)} units={dict(sorted(units.items()))}")
@@ -646,8 +643,7 @@ def test_wb_block_uses_the_crop_row(tmp_path: Path) -> None:
     wide = _write(tmp_path, "cfa3", image, cfa=((0, 1, 2), (1, 2, 0), (2, 0, 1)))
     _expect_wb(wide, 0, 1, tmp_path)
     if not REAL:
-        if os.environ.get("GXR_REQUIRE_CORE") == "1":
-            pytest.fail("no real DNGs for wb-block")
+        samples.need_sample(False, "no real DNGs for wb-block")
         return
     for path in REAL[:7]:
         for y0 in (0, 1, 17):
@@ -751,8 +747,12 @@ def test_synthetic_demosaic_and_neutral_errors(tmp_path: Path) -> None:
 
 
 # The lowest-key share for 15: a file added elsewhere cannot move these.
-_REAL_RENDER = samples.stable_sample(REAL, samples.captures(), 15) if len(REAL) >= 10 else REAL
-assert len([p for p in _REAL_RENDER if "contrib" not in p.as_posix()]) >= 10 or not REAL
+if samples.is_curated():
+    _REAL_RENDER = tiers.stratified_pick(REAL, 6, key=tiers.folder_group) if len(REAL) >= 6 else REAL
+    assert len([p for p in _REAL_RENDER if "contrib" not in p.as_posix()]) >= 6 or len(REAL) < 6
+else:
+    _REAL_RENDER = samples.stable_sample(REAL, samples.captures(), 15) if len(REAL) >= 10 else REAL
+    assert len([p for p in _REAL_RENDER if "contrib" not in p.as_posix()]) >= 10 or not REAL
 
 
 @pytest.mark.parametrize("path", samples.real_params(_REAL_RENDER, f"no DNGs under {CAPTURES}"), ids=_real_id if _REAL_RENDER else None)

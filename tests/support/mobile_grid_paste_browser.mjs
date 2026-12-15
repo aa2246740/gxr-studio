@@ -4,6 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { canPresentWebGpuCanvas } from './webgpu_canvas_probe.mjs';
 
 const [runtime, baseUrl, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -81,7 +82,12 @@ try {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => out.pageErrors.push(`pc: ${e.message}`));
   await settle(page, baseUrl);
-  await page.evaluate(() => localStorage.clear());
+  if (!(await canPresentWebGpuCanvas(page))) {
+    out.skipped = 'Linux headless Chromium cannot present WebGPU canvas swapchain';
+    out.ok = true;
+    await ctx.close();
+  } else {
+    await page.evaluate(() => localStorage.clear());
   await importPhotos(page, manifest.photos);
 
   // 非照片区域不阻止浏览器原生右键
@@ -303,6 +309,7 @@ try {
   await phoneCtx.close();
 
   out.ok = true;
+  }
 } catch (err) {
   out.error = String(err?.stack || err?.message || err);
 } finally {

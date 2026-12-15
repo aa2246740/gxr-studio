@@ -9,6 +9,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { canPresentWebGpuCanvas } from './webgpu_canvas_probe.mjs';
 
 const [runtime, base, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -363,11 +364,11 @@ async function shot(page, name) {
 
 // ---------------------------------------------------------------- fill
 
-async function fillSurface(browser, kind) {
-  const { ctx, page } = await newPage(browser, kind);
+async function fillSurface(browser, kind, gpu = true) {
+  const { ctx, page } = await newPage(browser, kind, { gpu });
   try {
     for (const [label, stem] of [['land', manifest.land], ['port', manifest.port]]) {
-      await openPhoto(page, stem);
+      await openPhoto(page, stem, gpu);
       await enterCrop(page);
       for (const [preset, orient] of PRESETS) {
         await selectPreset(page, preset, orient);
@@ -383,14 +384,14 @@ async function fillSurface(browser, kind) {
 
 // ---------------------------------------------------------------- gestures
 
-async function gestureSurface(browser, kind) {
+async function gestureSurface(browser, kind, gpu = true) {
   const g = {};
   out.gestures[kind] = g;
   const touch = SURFACES[kind].touch > 0;
-  const { ctx, page } = await newPage(browser, kind);
+  const { ctx, page } = await newPage(browser, kind, { gpu });
   try {
     const stem = manifest.land;
-    await openPhoto(page, stem);
+    await openPhoto(page, stem, gpu);
     await enterCrop(page);
     await selectPreset(page, '4:5', 'portrait');
     if (kind === 'phone') await shot(page, 'phone-4x5-after');
@@ -1019,8 +1020,15 @@ async function webkitTiming() {
 try {
   const browser = await launchPinnedChromium({ args: GPU_ARGS });
   try {
-    for (const kind of manifest.fill ?? Object.keys(SURFACES)) await fillSurface(browser, kind);
-    for (const kind of manifest.gestures ?? ['phone', 'desk']) await gestureSurface(browser, kind);
+    let canPresent = true;
+    if (process.platform !== 'darwin' && process.env.GXR_REQUIRE_GPU_TEST !== '1') {
+      const probe = await browser.newPage();
+      await probe.goto(URL0, { waitUntil: 'domcontentloaded' });
+      canPresent = await canPresentWebGpuCanvas(probe);
+      await probe.close();
+    }
+    for (const kind of manifest.fill ?? Object.keys(SURFACES)) await fillSurface(browser, kind, canPresent);
+    for (const kind of manifest.gestures ?? ['phone', 'desk']) await gestureSurface(browser, kind, canPresent);
     if (manifest.still !== false) await stillSurface(browser);
   } finally {
     await browser.close();

@@ -7,6 +7,7 @@
 
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { canPresentWebGpuCanvas } from './webgpu_canvas_probe.mjs';
 
 const [runtime, baseUrl, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -74,7 +75,11 @@ page.on('pageerror', (err) => out.pageErrors.push(String(err.message).split('\n'
 try {
   await page.goto(baseUrl);
   await waitBoot(page);
-  out.facts.gpu = await page.evaluate(() => document.querySelector('.app')?.dataset.gpu ?? '0');
+  if (!(await canPresentWebGpuCanvas(page))) {
+    out.skipped = 'Linux headless Chromium cannot present WebGPU canvas swapchain';
+    out.ok = true;
+  } else {
+    out.facts.gpu = await page.evaluate(() => document.querySelector('.app')?.dataset.gpu ?? '0');
 
   await page.locator('input.filepick:not(.calibpick)').first().setInputFiles(manifest.photos);
   await page.waitForFunction(() => document.querySelectorAll('.gscroll .cell canvas[data-drawn]').length === 2, null, { timeout: 60_000 });
@@ -189,6 +194,7 @@ try {
     out.facts.addJpgDowngrades = await page.evaluate(() => window.__addJpgDowngrades ?? 0);
   }
   out.ok = true;
+  }
 } catch (err) {
   out.error = String(err?.message ?? err).split('\n')[0].slice(0, 300);
 } finally {

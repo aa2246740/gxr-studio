@@ -21,6 +21,7 @@ from gxr_studio.raw.dng import RawDecodeError, open_dng
 from gxr_studio.raw.render import render_half
 from gxr_studio.render.params import EditState, parse_adjust, parse_curve
 from support import samples as sample_files
+from support import tiers
 from support.core_cli import error_of, require_cli, run_json
 
 CAPTURES = sample_files.captures()
@@ -458,9 +459,12 @@ def _real_capture_inputs(limit: int = 12) -> list[tuple[Path, np.ndarray, bool]]
 
 def test_finish_array_real_photos_parity(tmp_path: Path) -> None:
     require_cli()
-    samples = _real_capture_inputs(limit=12)
-    if len(samples) < 20:
-        sample_files.missing(f"need >= 20 real images in {CAPTURES}, got {len(samples)}")
+    curated = sample_files.is_curated(CAPTURES)
+    raw_samples = _real_capture_inputs(limit=12)
+    samples = tiers.stratified_pick(raw_samples, 12, key=lambda row: tiers.folder_group(row[0])) if curated else raw_samples
+    min_need = 6 if curated else 20
+    if len(samples) < min_need:
+        sample_files.missing(f"need >= {min_need} real images in {CAPTURES}, got {len(samples)}")
     curve_a = {"master": [[0, 6], [84, 72], [184, 202], [255, 250]]}
     curve_b = {"master": [[0, 0], [128, 138], [255, 255]], "r": [[0, 0], [120, 140], [255, 255]], "b": [[0, 10], [128, 112], [255, 248]]}
     for idx, (path, rgb, from_raw) in enumerate(samples):

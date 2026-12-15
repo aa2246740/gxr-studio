@@ -306,11 +306,12 @@ def test_field_non_pair_hdr_outputs_byte_identical_to_base_ee33a95(
     _clear_desktop_cache()
     pairs250 = _sorted_pairs(_field_folder("card250"))
     pairs249 = _sorted_pairs(_field_folder("card249"))
+    p249_by_stem = {j.stem: (d, j) for d, j in pairs249}
     selected = [
         ("card250_3_highgain", pairs250[2]),
         ("card250_7_unpaired", pairs250[6]),
-        ("card250_11_xpan", pairs250[10]),
-        ("card249_5_ordinary", pairs249[4]),
+        ("card250_11_xpan", pairs250[-1]),
+        ("card249_5_ordinary", p249_by_stem.get("R8052685", pairs249[-1])),
     ]
     _stage_volume_pairs(volumes, [p for _, p in selected])
     _setup_g250_calibrated_home(settings)

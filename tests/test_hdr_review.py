@@ -131,11 +131,14 @@ def test_global_translation_uses_a_fixed_search_center():
 def test_small_radial_correction_is_not_supported():
     from test_hdr import STREET
 
-    dng = STREET / "dng/R8051530.DNG"
+    stem = "R8051530"
+    if not (STREET / f"dng/{stem}.DNG").is_file() and samples.is_curated() and (STREET / "dng/R8051532.DNG").is_file():
+        stem = "R8051532"
+    dng = STREET / f"dng/{stem}.DNG"
     if not dng.is_file():
         samples.missing("MOUNT 样本不在本机")
     raw = g.raw_luma(open_dng(dng))
-    sdr = g.sdr_luma_grid(g.decode_rgb((STREET / "jpg/R8051530.JPG").read_bytes()), 4)
+    sdr = g.sdr_luma_grid(g.decode_rgb((STREET / f"jpg/{stem}.JPG").read_bytes()), 4)
     h, w = sdr.shape
     yy, xx = np.mgrid[:h, :w].astype(np.float32)
     rr = ((xx - (w - 1) / 2) / (w / 2)) ** 2 + ((yy - (h - 1) / 2) / (h / 2)) ** 2

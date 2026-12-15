@@ -58,7 +58,8 @@ def live(settings, volumes):
     with TestClient(create_app(settings), base_url=f"http://127.0.0.1:{PORT}", headers={"X-GXR-Token": settings.token}) as c:
         import_all(c)
         first = find(c, "R8051145")["id"]
-        second = find(c, "R8051146")["id"]
+        second_name = "R8051146" if (folder / "R8051146.DNG").is_file() else "R8051144"
+        second = find(c, second_name)["id"]
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]

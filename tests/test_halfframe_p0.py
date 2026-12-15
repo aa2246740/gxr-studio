@@ -194,14 +194,35 @@ def test_diptych_cache_sha256_behavior(tmp_path: Path) -> None:
     assert halfframe.is_diptych(missing_path) is True
 
 
-def test_real_field_diptych_detection_desktop() -> None:
-    _clear_desktop_cache()
+_CURATED_DIPTYCH_STEMS: dict[str, set[str]] = {
+    "card250": {"R8052700", "R8052702", "R8052704"},
+    "card249": {"R8052682", "R8052684"},
+}
+
+
+def _iter_field_cases() -> list[tuple[str, Path, list[Path], set[str]]]:
+    out: list[tuple[str, Path, list[Path], set[str]]] = []
+    curated = samples.is_curated()
     for folder_key, (expected_count, diptych_indices) in FIELD_EXPECTATIONS.items():
+        if curated and folder_key not in _CURATED_DIPTYCH_STEMS:
+            continue
         folder = _field_folder(folder_key)
         jpgs = _sorted_jpgs(folder)
-        assert len(jpgs) == expected_count, f"{folder_key}: count={len(jpgs)}"
+        if curated:
+            assert jpgs, f"{folder_key}: empty curated folder"
+            dip_stems = _CURATED_DIPTYCH_STEMS[folder_key]
+        else:
+            assert len(jpgs) == expected_count, f"{folder_key}: count={len(jpgs)}"
+            dip_stems = {jpgs[i - 1].stem for i in diptych_indices}
+        out.append((folder_key, folder, jpgs, dip_stems))
+    return out
+
+
+def test_real_field_diptych_detection_desktop() -> None:
+    _clear_desktop_cache()
+    for folder_key, _folder, jpgs, dip_stems in _iter_field_cases():
         for idx, jpg in enumerate(jpgs, start=1):
-            want = idx in diptych_indices
+            want = jpg.stem in dip_stems
             assert halfframe.is_diptych(jpg) is want, f"{folder_key} index={idx} want={want}"
 
     a12 = samples.a12_50_samples()
@@ -246,14 +267,11 @@ def test_mobile_browser_detection_synthetic_and_real_field(tmp_path: Path) -> No
     labels.extend(("synthetic:rot6_true", "synthetic:rot6_false"))
     expected.extend((True, False))
 
-    for folder_key, (expected_count, diptych_indices) in FIELD_EXPECTATIONS.items():
-        folder = _field_folder(folder_key)
-        jpgs = _sorted_jpgs(folder)
-        assert len(jpgs) == expected_count
+    for folder_key, _folder, jpgs, dip_stems in _iter_field_cases():
         for idx, jpg in enumerate(jpgs, start=1):
             files.append(str(jpg))
             labels.append(f"{folder_key}:{idx}")
-            expected.append(idx in diptych_indices)
+            expected.append(jpg.stem in dip_stems)
 
     a12 = samples.a12_50_samples()
     if a12.is_dir():

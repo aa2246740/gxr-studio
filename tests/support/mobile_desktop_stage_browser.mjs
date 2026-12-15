@@ -14,7 +14,10 @@ const { launchPinnedChromium, pinnedRuntime, verifyPinnedRuntime } = await impor
 verifyPinnedRuntime();
 const BROWSER_DIRS = [process.env.PLAYWRIGHT_BROWSERS_PATH, pinnedRuntime.browsersPath].filter(Boolean);
 const URL0 = base.endsWith('/') ? base : `${base}/`;
-const METAL_ARGS = ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal'];
+const METAL_ARGS =
+  process.platform === 'darwin'
+    ? ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal']
+    : ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader'];
 const IPAD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
 const out = { error: null, pageErrors: [], steps: {} };
 

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { canPresentWebGpuCanvas } from './webgpu_canvas_probe.mjs';
 
 const [runtimePath, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
@@ -17,7 +18,10 @@ const ID = { jpeg: idOf(jpeg), jpeg2: idOf(jpeg2), raw: idOf(raw) };
 const FILES = [jpeg, jpeg2, raw];
 
 const FORBIDDEN_PORTS = new Set([60887, 18772, 18801, 18802, 18803, 5290]);
-const CHROMIUM_ARGS = ['--enable-unsafe-webgpu', '--use-angle=metal'];
+const CHROMIUM_ARGS =
+  process.platform === 'darwin'
+    ? ['--enable-unsafe-webgpu', '--use-angle=metal']
+    : ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader'];
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.zip': 'application/zip', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml' };
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 };
 const LANDSCAPE = { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 };
@@ -465,9 +469,14 @@ async function main() {
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
       return adapter ? { vendor: adapter.info.vendor, architecture: adapter.info.architecture, fallback: Boolean(adapter.info.isFallbackAdapter) } : null;
     });
+    const canPresent = report.adapter ? await canPresentWebGpuCanvas(probe) : false;
     await probe.close();
     if (!report.adapter) {
       report.skipped = 'no WebGPU adapter in pinned Chromium';
+      return;
+    }
+    if (!canPresent) {
+      report.skipped = 'Linux headless Chromium cannot present WebGPU canvas swapchain';
       return;
     }
     for (const name of manifest.scenarios ?? Object.keys(SCENARIOS)) {

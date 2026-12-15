@@ -28,5 +28,5 @@ def test_mobile_ui_export_hdr_units() -> None:
         text=True,
         timeout=120,
     )
-    if result.returncode != 0 or "ℹ fail 0" not in result.stdout:
+    if result.returncode != 0 or ("ℹ fail 0" not in result.stdout and "# fail 0" not in result.stdout):
         pytest.fail("node:test HDR export units failed; run tests/support/mobile_ui_export_hdr_unit.mjs with node --test", pytrace=False)

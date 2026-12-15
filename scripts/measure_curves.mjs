@@ -9,7 +9,7 @@ import { waitForPage } from '../tests/support/browser_wait.mjs';
 
 const [url, photo, baselineWeb, output] = process.argv.slice(2);
 assert(url && photo && baselineWeb && output, '需要 URL、照片 id、旧版 web 目录和结果文件');
-const runtime = path.join(homedir(), '.codex/playwright-runtime/runtime.mjs');
+const runtime = process.env.GXR_PLAYWRIGHT_RUNTIME || path.join(homedir(), '.codex/playwright-runtime/runtime.mjs');
 const { launchPinnedChromium, verifyPinnedRuntime } = await import(pathToFileURL(runtime).href);
 const pin = verifyPinnedRuntime();
 // macOS 的实际预览用 Metal；无头默认的 SwiftShader 合成器会把实图拖动变成 CPU 压测。

@@ -35,19 +35,24 @@ def _prereq() -> None:
     _need(RUNTIME.is_file(), "pinned Playwright runtime is missing")
 
 
-def _card250_pair(index_1based: int) -> tuple[Path, Path]:
+def _card250_pairs() -> list[tuple[Path, Path]]:
     folder = samples.captures() / "r6-field-20261118" / "card250"
     if not folder.is_dir():
         samples.missing("captures/r6-field-20261118/card250 不在本机")
-    stems = sorted({p.stem for p in folder.iterdir() if p.suffix.upper() in (".DNG", ".JPG")})
-    if len(stems) < index_1based:
-        samples.missing(f"card250 fewer than {index_1based} stems")
-    stem = stems[index_1based - 1]
-    dng = next((p for p in folder.iterdir() if p.stem == stem and p.suffix.upper() == ".DNG"), None)
-    jpg = next((p for p in folder.iterdir() if p.stem == stem and p.suffix.upper() == ".JPG"), None)
-    if dng is None or jpg is None:
-        samples.missing(f"card250 index #{index_1based} is not a DNG+JPG pair")
-    return dng, jpg
+    out: list[tuple[Path, Path]] = []
+    for stem in sorted({p.stem for p in folder.iterdir() if p.suffix.upper() in (".DNG", ".JPG")}):
+        dng = next((p for p in folder.iterdir() if p.stem == stem and p.suffix.upper() == ".DNG"), None)
+        jpg = next((p for p in folder.iterdir() if p.stem == stem and p.suffix.upper() == ".JPG"), None)
+        if dng is not None and jpg is not None:
+            out.append((dng, jpg))
+    return out
+
+
+def _card250_pair(index_1based: int) -> tuple[Path, Path]:
+    pairs = _card250_pairs()
+    if len(pairs) < index_1based:
+        samples.missing(f"card250 fewer than {index_1based} pairs")
+    return pairs[index_1based - 1]
 
 
 def _wrong_gen_dat() -> Path:

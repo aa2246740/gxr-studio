@@ -24,7 +24,7 @@ def test_mobile_export_presets_units() -> None:
         text=True,
         timeout=120,
     )
-    if result.returncode != 0 or "ℹ fail 0" not in result.stdout:
+    if result.returncode != 0 or ("ℹ fail 0" not in result.stdout and "# fail 0" not in result.stdout):
         pytest.fail(
             f"node:test export presets units failed:\n{result.stdout[-1500:]}\n{result.stderr[-1500:]}",
             pytrace=False,

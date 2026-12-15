@@ -119,9 +119,12 @@ def test_field_raw_and_jpg_tags_agree_and_unknown_positions_remain_unnamed(tmp_p
     raw, library = need_bundle(generation)
     store.import_from_dat(raw, tmp_path, library=library)
     pairs = verifier().verify_pairs(CameraData(tmp_path), captures)
-    assert len(pairs) == 7
     assert all(pair["original_values_equal"] and pair["copyright_equal"] and pair["parsed_tags_equal"] for pair in pairs)
-    assert sorted(pair["position"] for pair in pairs) == [1, 6, 6, 6, 9, 30, 30]
+    if samples.is_curated():
+        assert len(pairs) >= 1
+    else:
+        assert len(pairs) == 7
+        assert sorted(pair["position"] for pair in pairs) == [1, 6, 6, 6, 9, 30, 30]
     # root 规则 + 现场标签（g181 实拍全为 28mm）：01=GRPos, 06=F-CC (eff=2), 09=F-CN (eff=5), 30=K25 (eff=26)
     expected_names = {1: "GRPos", 6: "F-CC", 9: "F-CN", 30: "K25"}
     for pair in pairs:

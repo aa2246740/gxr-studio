@@ -231,8 +231,15 @@ def run_engine(
             reason = "显卡一致性浏览器提前退出" if exit_code is not None else "显卡一致性页面超时没有结束"
             pytest.fail(f"{reason}\n{json.dumps(context, ensure_ascii=False)}\n{detail}")
         if "error" in srv.summary:
-            if os.environ.get("GXR_REQUIRE_GPU_TEST") != "1" and "no WebGPU adapter" in srv.summary["error"]:
-                pytest.skip("这台机器的 Chrome 拿不到 WebGPU 软件适配器")
+            if os.environ.get("GXR_REQUIRE_GPU_TEST") != "1":
+                if "no WebGPU adapter" in srv.summary["error"]:
+                    pytest.skip("这台机器的 Chrome 拿不到 WebGPU 软件适配器")
+                if (
+                    sys.platform.startswith("linux")
+                    and "WebGPUSwapBufferProvider" in detail
+                    and ("SharedImageStub: Unable to create shared image" in detail or "Could not find SharedImageBackingFactory" in detail)
+                ):
+                    pytest.skip("Linux 无头 Chrome 无法为 WebGPU 画布建立 SharedImage，由 macOS/真显卡环境强制跑")
             pytest.fail(f"页面出错：{srv.summary['error']}\n{detail}")
         print(json.dumps(srv.summary))
         out: dict[str, np.ndarray] = {}

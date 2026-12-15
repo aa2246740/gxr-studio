@@ -39,6 +39,8 @@ def test_mobile_edited_thumbnails_in_grid_and_filmstrip(tmp_path: Path) -> None:
     result = _drive(DRIVER, manifest, tmp_path, "", timeout=300)
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
     report = json.loads(result.stdout.strip().splitlines()[-1])
+    if report.get("skipped"):
+        pytest.skip(str(report["skipped"]))
     why = json.dumps(report, ensure_ascii=False, indent=1)
     assert report["ok"] is True and report["error"] is None, why
     assert report["pageErrors"] == [], why

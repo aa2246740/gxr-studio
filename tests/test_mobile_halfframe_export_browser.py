@@ -175,9 +175,10 @@ def test_mobile_halfframe_export_modes_and_prefs_browser(tmp_path: Path) -> None
     hf256 = _capture_dir("hf256-field-20261120", "card")
     jpgs250 = _sorted_jpgs(card250)
     jpgs256 = _sorted_jpgs(hf256)
-    check(len(jpgs250) >= 6 and len(jpgs256) >= 3, "real card250 & hf256 captures available")
+    check(len(jpgs250) >= 6, "real card250 captures available")
 
-    ordinary = jpgs256[2]
+    ordinary = jpgs256[2] if len(jpgs256) >= 3 else samples.a12_50_samples() / "R8051145.JPG"
+    check(ordinary.is_file(), "ordinary real JPG available")
     dip_ori1 = jpgs250[1]  # ori=1 diptych (4288x2848 -> 2088x2848 singles)
     dip_ori8 = jpgs250[3]  # ori=8 diptych (2848x4288 -> 2848x2088 singles)
     out_dir = tmp_path / "out"

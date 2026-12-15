@@ -113,7 +113,11 @@ def data_client(home_with_data, client):
 
 def sample_photos(client):
     import_all(client)
-    return {n: find(client, n) for n in ("R8051144", "R8051145", "R8051146", "R8051147")}
+    out = {}
+    for n in ("R8051144", "R8051145", "R8051146", "R8051147"):
+        if n in ("R8051144", "R8051145") or (SAMPLE_DIR / f"{n}.DNG").is_file():
+            out[n] = find(client, n)
+    return out
 
 
 # ---- 参数 --------------------------------------------------------------------
@@ -595,7 +599,8 @@ def test_api_render_requires_raw_and_recipes_listing(data_client, real_card):
 @needs_sample
 def test_api_export_prediction_names_labels_and_sources(data_client, real_card):
     c = data_client
-    p = sample_photos(c)["R8051146"]
+    photos = sample_photos(c)
+    p = photos.get("R8051146") or photos["R8051144"]
     # 没有编辑、有相机 JPG：照旧导出相机 JPG
     plain = c.post(f"/api/photos/{p['id']}/export", json={"size": "small"}).json()
     assert plain["render"] == "camera-jpg" and plain["prediction"] is False
@@ -605,7 +610,7 @@ def test_api_export_prediction_names_labels_and_sources(data_client, real_card):
     out = c.post(f"/api/photos/{p['id']}/export", json={"size": "small"}).json()
     assert out["prediction"] is True and out["render"] == "recipe-prediction-uncalibrated" and out["calibrated"] is False
     name = Path(out["path"]).name
-    assert name.startswith("R8051146_gxr") and name.endswith(".jpg")
+    assert name.startswith(f"{p['name']}_gxr") and name.endswith(".jpg")
     assert "电脑预测" not in name and "未校准" not in name and "近似" not in name
     assert out["render_label"] == "prediction" and out["render_text"].startswith("电脑预测")
     assert (out["width"], out["height"]) == (1600, round(1600 * 1583 / 4288))

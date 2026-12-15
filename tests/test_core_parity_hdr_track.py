@@ -184,7 +184,8 @@ def test_begin_on_real_pairs_matches_python_bit_for_bit(tmp_path: Path) -> None:
     all_pairs = _spread_pairs(20)
     samples.need_sample(CAPTURES.is_dir(), f"no {CAPTURES} directory on this host")
     if CAPTURES.is_dir():
-        assert len(all_pairs) >= 20, f"expected >= 20 real pairs in {CAPTURES}, got {len(all_pairs)}"
+        min_pairs = 6 if samples.is_curated(CAPTURES) else 20
+        assert len(all_pairs) >= min_pairs, f"expected >= {min_pairs} real pairs in {CAPTURES}, got {len(all_pairs)}"
     else:
         if os.environ.get("GXR_REQUIRE_CORE") == "1":
             pytest.skip(f"no {CAPTURES} directory on this host")

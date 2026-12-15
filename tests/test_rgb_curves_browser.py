@@ -14,7 +14,7 @@ from conftest import REAL_HOME
 from test_paste_browser import live as live
 
 DRIVER = Path(__file__).parent / "support" / "rgb_curves_browser.mjs"
-RUNTIME = REAL_HOME / ".codex/playwright-runtime/runtime.mjs"
+RUNTIME = Path(os.environ.get("GXR_PLAYWRIGHT_RUNTIME", str(REAL_HOME / ".codex/playwright-runtime/runtime.mjs")))
 
 
 def test_rgb_curve_switch_drag_save_reset_and_undo_in_chromium(live, tmp_path):

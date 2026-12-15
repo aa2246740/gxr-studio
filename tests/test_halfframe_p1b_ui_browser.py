@@ -97,7 +97,10 @@ def test_desktop_halfframe_p1b_ui_card250(
     """真 card250 11 张（3 对半格 + 4 张未成对第 1 张 + 1 张 XPan）完整验收。"""
     _clear_desktop_cache()
     pairs = _sorted_pairs(_field_folder("card250"))
-    assert len(pairs) == 11
+    assert len(pairs) >= 8 if samples.is_curated() else len(pairs) == 11
+    n_total = len(pairs)
+    n_visible = n_total - 3
+    n_half_first = n_total - 7
     _stage_volume_pairs(volumes, pairs)
     _setup_g250_calibrated_home(settings)
     (settings.home_dir / "flags.json").write_text(json.dumps({"gpu_preview": False}), encoding="utf-8")
@@ -107,7 +110,7 @@ def test_desktop_halfframe_p1b_ui_card250(
     pair_first_ids = [by_idx[i]["shot_id"] for i in (1, 3, 5)]
     pair_second_ids = [by_idx[i]["shot_id"] for i in (2, 4, 6)]
     half_first_id = by_idx[7]["shot_id"]
-    xpan_id = by_idx[11]["shot_id"]
+    xpan_id = by_idx[n_total]["shot_id"]
     p1_name = str(by_idx[1]["name"])
     p2_name = str(by_idx[2]["name"])
     hf_w = int(by_idx[7].get("width") or 4288)
@@ -146,14 +149,14 @@ def test_desktop_halfframe_p1b_ui_card250(
 
     # 1. Gallery
     g = ui["steps"]["gallery"]
-    assert g["totalCells"] == 8, g
+    assert g["totalCells"] == n_visible, g
     assert len(g["pairCells"]) == 3, g
     assert all(c["objectFit"] == "contain" and "半格" in c["badges"] for c in g["pairCells"]), g["pairCells"]
     assert g["shownFirstIds"] == [], g
-    assert len(g["halfFirstCells"]) == 4, g
+    assert len(g["halfFirstCells"]) == n_half_first, g
     assert all(not c["isPair"] for c in g["halfFirstCells"]), g["halfFirstCells"]
     assert g["xpanCell"] is not None and g["xpanCell"]["badges"] == [], g["xpanCell"]
-    assert g["libCount"] == "11 张 · 3 对半格", g["libCount"]
+    assert g["libCount"] == f"{n_total} 张 · 3 对半格", g["libCount"]
     assert "筛选" in g["sidebarGroups"], g["sidebarGroups"]
     assert g["hfFilterText"] == "半格 3 对", g["hfFilterText"]
 
@@ -170,7 +173,7 @@ def test_desktop_halfframe_p1b_ui_card250(
     assert flt["pasteBtn"] == "粘贴调整到 1 对半格", flt
     assert flt["hasUndoBtn"] is True, flt
     assert flt["toastPos"] is not None and flt["toastPos"]["aboveSelbar"] is True, flt["toastPos"]
-    assert flt["afterUndo"]["restoredCount"] == 8 and flt["afterUndo"]["hasXpan"] is True, flt["afterUndo"]
+    assert flt["afterUndo"]["restoredCount"] == n_visible and flt["afterUndo"]["hasXpan"] is True, flt["afterUndo"]
 
     # 2. Selection + batch export while filtered -> only visible pair (no hidden XPan)
     sb = ui["steps"]["selectionBatchExport"]
@@ -192,7 +195,7 @@ def test_desktop_halfframe_p1b_ui_card250(
     assert "拍摄时：第 1 张" in init["recipeText"] and "· 第 2 张" in init["recipeText"], init["recipeText"]
     assert "改一次，两半一起变" in init["pairHint"], init["pairHint"]
     assert [b["text"] for b in init["viewButtons"]] == ["双联", "第 1 张", "第 2 张"], init["viewButtons"]
-    assert init["filmstripCount"] == 8 and init["filmstripHasFirst"] is False, init
+    assert init["filmstripCount"] == n_visible and init["filmstripHasFirst"] is False, init
     assert init["stripMaskCount"] == 0, init
     assert ed["infoTab"] == {"hasFirstLabel": True, "hasSecondLabel": True, "hasBothNames": True}, ed["infoTab"]
 

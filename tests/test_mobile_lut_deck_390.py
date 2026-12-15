@@ -44,8 +44,8 @@ def _redact(text: str) -> str:
 
 def test_phone_lut_deck_fits_two_cards_at_390(tmp_path: Path) -> None:
     files = _pairs()
-    samples.need_sample(len(files) >= 2, f"need a DNG+JPG pair in {SAMPLES}")
-    _need(len(files) >= 2, f"need a DNG+JPG pair in {SAMPLES}")
+    if len(files) < 2:
+        samples.missing(f"need a DNG+JPG pair in {SAMPLES}")
     _need(shutil.which("node") is not None, "node is required")
     _need(RUNTIME.is_file(), "pinned Playwright runtime is missing")
 

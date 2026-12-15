@@ -46,8 +46,8 @@ def _test_logo(dest: Path) -> None:
 
 def test_frame_sheets_fit_the_window_on_computer_and_ipad(tmp_path: Path) -> None:
     files = _pairs()[:2]
-    samples.need_sample(len(files) >= 2, f"need a DNG+JPG pair in {REPO}")
-    _need(len(files) >= 2, "need a DNG+JPG pair")
+    if len(files) < 2:
+        samples.missing(f"need a DNG+JPG pair in {REPO}")
     _need(PKG.is_file(), "wasm package is missing; run make core-wasm")
     _need(MODULES.is_dir(), "mobile/node_modules is missing")
     _need(shutil.which("node") is not None, "node is required")

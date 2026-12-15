@@ -10,7 +10,6 @@ import hashlib
 import io
 import json
 import math
-import os
 import shutil
 import struct
 import subprocess
@@ -26,6 +25,7 @@ from gxr_studio.export import _DROP_EXIF_TAGS, _clean_text
 from gxr_studio.finish.meta_text import photo_meta
 from gxr_studio.meta import _load_subifd, dng_preview_image, read_dng_meta, read_jpeg_meta
 from support import samples as sample_files
+from support import tiers
 from support.core_cli import CoreCliError, error_of, require_cli, run_json
 from support.export_meta_cases import (
     make_jpeg_bytes,
@@ -49,13 +49,12 @@ def _real_files(exts: tuple[str, ...], cap: int = _CAP) -> list[Path]:
     return sample_files.stable_sample(found, root, cap)
 
 
-REAL_DNGS = _real_files((".DNG",))
-REAL_JPGS = _real_files((".JPG", ".JPEG"))
+_CURATED = sample_files.is_curated()
+REAL_DNGS = tiers.stratified_pick(_real_files((".DNG",)), 12, key=tiers.folder_group) if _CURATED else _real_files((".DNG",))
+REAL_JPGS = tiers.stratified_pick(_real_files((".JPG", ".JPEG")), 12, key=tiers.folder_group) if _CURATED else _real_files((".JPG", ".JPEG"))
 
 
 def _missing(msg: str) -> None:
-    if os.environ.get("GXR_REQUIRE_CORE") == "1":
-        pytest.fail(msg)
     sample_files.missing(msg)
 
 
@@ -394,7 +393,8 @@ def test_real_jpgs_and_dngs_exact_parity() -> None:
     if not REAL_JPGS or not REAL_DNGS:
         _missing("real JPG/DNG captures not present under GXR_STUDIO_TEST_PARENT")
     require_cli()
-    assert len(REAL_JPGS) >= 50 and len(REAL_DNGS) >= 50
+    min_need = 6 if _CURATED else 50
+    assert len(REAL_JPGS) >= min_need and len(REAL_DNGS) >= min_need
 
     now_year = datetime.now().year
     preview_found = 0

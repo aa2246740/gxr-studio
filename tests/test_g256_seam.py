@@ -23,8 +23,8 @@ from gxr_studio.config import Settings
 from gxr_studio.library.store import Library
 from support import samples
 from test_g250 import _browser_prereq
-from test_g256 import _hf256_field_folder, _node_is_diptych_batch
-from test_halfframe_p0 import BROWSER_DRIVER, _clear_desktop_cache, _sorted_jpgs, _sorted_pairs, _stage_volume_pairs
+from test_g256 import _hf256_case_layout, _node_is_diptych_batch
+from test_halfframe_p0 import BROWSER_DRIVER, _clear_desktop_cache, _sorted_jpgs, _stage_volume_pairs
 from test_halfframe_p1a_field import _index_shots_by_jpg_sha
 from test_mobile_ui_browser import _drive
 
@@ -49,9 +49,15 @@ _SWEEP_SKIP = pytest.mark.skipif(
 
 
 def _seed_legacy_hf256_library(
-    tmp_path: Path, name: str, field_pairs: list[tuple[Path, Path]]
+    tmp_path: Path,
+    name: str,
+    field_pairs: list[tuple[Path, Path]],
+    mount_pair: tuple[int, int],
+    other_dips: tuple[int, ...],
 ) -> tuple[Settings, dict[int, str], dict[int, str]]:
-    """按旧接缝规则（无 rule 字段、MOUNT #7 判为 False、无 MOUNT 配对且含旧 rejected）构造待升级图库。"""
+    """按旧接缝规则（无 rule 字段、MOUNT 双联判为 False、无 MOUNT 配对且含旧 rejected）构造待升级图库。"""
+    m1, m2 = mount_pair
+    n = len(field_pairs)
     base = tmp_path / name
     home_dir = base / "home"
     lib_dir = base / "library"
@@ -67,29 +73,30 @@ def _seed_legacy_hf256_library(
     try:
         run_import(lib, find_cards((vol_dir,))[0], ImportOptions(min_free_bytes=0))
         by_idx = _index_shots_by_jpg_sha(lib, field_pairs)
-        assert len(by_idx) == 10
-        shas = {i: hashlib.sha256(field_pairs[i - 1][1].read_bytes()).hexdigest() for i in range(1, 11)}
-        shot_ids = {i: by_idx[i]["shot_id"] for i in range(1, 11)}
+        assert len(by_idx) == n
+        shas = {i: hashlib.sha256(field_pairs[i - 1][1].read_bytes()).hexdigest() for i in range(1, n + 1)}
+        shot_ids = {i: by_idx[i]["shot_id"] for i in range(1, n + 1)}
 
-        # 模拟旧版规则写出的 .studio/halfframe-v1.json（version=1，无 rule 字段，MOUNT #7 为 False）
-        legacy_verdicts = {shas[i]: (i in {2, 10}) for i in range(1, 11)}
+        # 模拟旧版规则写出的 .studio/halfframe-v1.json（version=1，无 rule 字段，MOUNT 为 False）
+        legacy_verdicts = {shas[i]: (i in set(other_dips)) for i in range(1, n + 1)}
         lib.abspath(hf.HALFFRAME_REL).write_text(
             json.dumps({"version": 1, "verdicts": legacy_verdicts}, sort_keys=True),
             encoding="utf-8",
         )
-        # 模拟旧版规则写出的 .studio/halfframe-pairs-v1.json（保留 28mm/50mm，去掉 MOUNT 对，并模拟旧 rejected）
+        # 模拟旧版规则写出的 .studio/halfframe-pairs-v1.json（保留其余单元对，去掉 MOUNT 对，并模拟旧 rejected）
         existing_pairs = lib._pairs.all_pairs()
-        existing_pairs.pop(shas[7], None)
-        assert shas[2] in existing_pairs and shas[10] in existing_pairs
-        legacy_fl = {shas[i]: bool(lib._pairs.get_first_like(shas[i])) for i in range(1, 11)}
-        assert legacy_fl[shas[6]] is True
+        existing_pairs.pop(shas[m2], None)
+        for dip_i in other_dips:
+            assert shas[dip_i] in existing_pairs
+        legacy_fl = {shas[i]: bool(lib._pairs.get_first_like(shas[i])) for i in range(1, n + 1)}
+        assert legacy_fl[shas[m1]] is True
         lib.abspath(hfp.PAIRS_REL).write_text(
             json.dumps(
                 {
                     "version": 1,
                     "first_like": legacy_fl,
                     "pairs": existing_pairs,
-                    "rejected": {shas[7]: [shas[6]]},
+                    "rejected": {shas[m2]: [shas[m1]]},
                 },
                 sort_keys=True,
             ),
@@ -100,12 +107,13 @@ def _seed_legacy_hf256_library(
     return settings, shas, shot_ids
 
 
-def _assert_mount_paired(shots: list[dict[str, Any]], shot_ids: dict[int, str]) -> None:
+def _assert_mount_paired(shots: list[dict[str, Any]], shot_ids: dict[int, str], mount_pair: tuple[int, int]) -> None:
+    m1, m2 = mount_pair
     by_id = {s.get("shot_id") or s["id"]: s for s in shots}
-    s6, s7 = by_id[shot_ids[6]], by_id[shot_ids[7]]
-    assert s7["diptych"] is True and bool(s7["has_raw"]) is True
-    assert s6.get("pair") is not None and s6["pair"]["role"] == "first" and s6["pair"]["partner_id"] == shot_ids[7]
-    assert s7.get("pair") is not None and s7["pair"]["role"] == "second" and s7["pair"]["partner_id"] == shot_ids[6]
+    s1, s2 = by_id[shot_ids[m1]], by_id[shot_ids[m2]]
+    assert s2["diptych"] is True and bool(s2["has_raw"]) is True
+    assert s1.get("pair") is not None and s1["pair"]["role"] == "first" and s1["pair"]["partner_id"] == shot_ids[m2]
+    assert s2.get("pair") is not None and s2["pair"]["role"] == "second" and s2["pair"]["partner_id"] == shot_ids[m1]
 
 
 def _wait_halfframe_job(client: TestClient, timeout: float = 30.0) -> dict[str, Any]:
@@ -125,12 +133,15 @@ def _wait_halfframe_job(client: TestClient, timeout: float = 30.0) -> dict[str, 
 
 
 def test_f1_upgrade_old_verdicts_and_neighbor_memo_pairs_mount(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """F1：旧 halfframe-v1.json（MOUNT #7=False）与旧配对/邻居缓存升级后，启动回填、重建索引、单张读取均可配上 MOUNT。"""
-    field_pairs = _sorted_pairs(_hf256_field_folder())
-    assert len(field_pairs) == 10
+    """F1：旧 halfframe-v1.json（MOUNT=False）与旧配对/邻居缓存升级后，启动回填、重建索引、单张读取均可配上 MOUNT。"""
+    field_pairs, expected_pairs, _ordinary = _hf256_case_layout()
+    mount_entry = next(e for e in expected_pairs if e[0] == "MOUNT")
+    mount_pair = (mount_entry[1], mount_entry[2])
+    m1, m2 = mount_pair
+    other_dips = tuple(e[2] for e in expected_pairs if e[0] != "MOUNT")
 
     # 1) 启动后台回填路径（start_halfframe_job / run_backfill）：旧正判定不重解，旧负判定重查一次后自动补配对
-    s_backfill, shas, shot_ids = _seed_legacy_hf256_library(tmp_path, "upgrade_backfill", field_pairs)
+    s_backfill, shas, shot_ids = _seed_legacy_hf256_library(tmp_path, "upgrade_backfill", field_pairs, mount_pair, other_dips)
     real_detect = hf.detect_diptych
     decoded_shas: list[str] = []
 
@@ -143,59 +154,60 @@ def test_f1_upgrade_old_verdicts_and_neighbor_memo_pairs_mount(tmp_path: Path, m
         job = _wait_halfframe_job(client)
         assert job and not job.get("running") and (job.get("progress") or {}).get("state") == "done", job
         rows = client.get("/api/photos?limit=100").json()
-        _assert_mount_paired(rows, shot_ids)
+        _assert_mount_paired(rows, shot_ids, mount_pair)
 
-    # 旧正判定（28mm #2、50mm #10）无需重解码；MOUNT #7 被重查一次
-    assert shas[2] not in decoded_shas and shas[10] not in decoded_shas
-    assert shas[7] in decoded_shas
+    # 旧正判定无需重解码；MOUNT 被重查一次
+    for dip_i in other_dips:
+        assert shas[dip_i] not in decoded_shas
+    assert shas[m2] in decoded_shas
     vdoc = json.loads((s_backfill.library_dir / hf.HALFFRAME_REL).read_text(encoding="utf-8"))
     assert vdoc["version"] == hf.HALFFRAME_VERSION and vdoc["rule"] == hf.VERDICT_RULE_VERSION
-    assert vdoc["verdicts"][shas[7]] is True
+    assert vdoc["verdicts"][shas[m2]] is True
 
     # 第二次重启不再重复解码，pending 为空
     lib_again = Library(s_backfill.library_dir).open()
     try:
         assert lib_again.halfframe_pending() == []
         assert lib_again.halfframe_pair_pending() == []
-        _assert_mount_paired(lib_again.list_shots(), shot_ids)
+        _assert_mount_paired(lib_again.list_shots(), shot_ids, mount_pair)
     finally:
         lib_again.close()
     monkeypatch.undo()
 
     # 2) 重建索引路径（Library.rebuild）：含已有 neighbors_checked 缓存，重建后 MOUNT 必须配上
-    s_rebuild, r_shas, r_ids = _seed_legacy_hf256_library(tmp_path, "upgrade_rebuild", field_pairs)
+    s_rebuild, r_shas, r_ids = _seed_legacy_hf256_library(tmp_path, "upgrade_rebuild", field_pairs, mount_pair, other_dips)
     lib_r = Library(s_rebuild.library_dir).open()
     try:
-        lib_r._pairs.mark_neighbors_checked(r_shas[6])
-        lib_r._pairs.mark_neighbors_checked(r_shas[7])
+        lib_r._pairs.mark_neighbors_checked(r_shas[m1])
+        lib_r._pairs.mark_neighbors_checked(r_shas[m2])
         lib_r.rebuild()
-        assert not lib_r._pairs.neighbors_checked(r_shas[6])
-        assert not lib_r._pairs.neighbors_checked(r_shas[7])
-        _assert_mount_paired(lib_r.list_shots(), r_ids)
+        assert not lib_r._pairs.neighbors_checked(r_shas[m1])
+        assert not lib_r._pairs.neighbors_checked(r_shas[m2])
+        _assert_mount_paired(lib_r.list_shots(), r_ids, mount_pair)
     finally:
         lib_r.close()
 
-    # 3) 单张读取路径（get_shot）：即使 neighbors_checked 已预填充，读 #7 仍会失效旧备忘并配上 #6
-    s_single, g_shas, g_ids = _seed_legacy_hf256_library(tmp_path, "upgrade_get_shot", field_pairs)
+    # 3) 单张读取路径（get_shot）：即使 neighbors_checked 已预填充，读 MOUNT 第 2 张仍会失效旧备忘并配上第 1 张
+    s_single, g_shas, g_ids = _seed_legacy_hf256_library(tmp_path, "upgrade_get_shot", field_pairs, mount_pair, other_dips)
     lib_g = Library(s_single.library_dir).open()
     try:
-        lib_g._pairs.mark_neighbors_checked(g_shas[6])
-        lib_g._pairs.mark_neighbors_checked(g_shas[7])
-        got7 = lib_g.get_shot(g_ids[7])
-        assert got7 is not None and got7["diptych"] is True and got7["has_raw"] == 1
-        assert got7.get("pair") is not None and got7["pair"]["role"] == "second" and got7["pair"]["partner_id"] == g_ids[6]
-        _assert_mount_paired(lib_g.list_shots(), g_ids)
+        lib_g._pairs.mark_neighbors_checked(g_shas[m1])
+        lib_g._pairs.mark_neighbors_checked(g_shas[m2])
+        got2 = lib_g.get_shot(g_ids[m2])
+        assert got2 is not None and got2["diptych"] is True and got2["has_raw"] == 1
+        assert got2.get("pair") is not None and got2["pair"]["role"] == "second" and got2["pair"]["partner_id"] == g_ids[m1]
+        _assert_mount_paired(lib_g.list_shots(), g_ids, mount_pair)
     finally:
         lib_g.close()
 
-    # 4) 反向单张读取：未回填前先点开 #6，也能顺带配上 #7 并同步写入 #7 的双联判定
-    s_rev, _rev_shas, rev_ids = _seed_legacy_hf256_library(tmp_path, "upgrade_get_first", field_pairs)
+    # 4) 反向单张读取：未回填前先点开 MOUNT 第 1 张，也能顺带配上第 2 张并同步写入双联判定
+    s_rev, _rev_shas, rev_ids = _seed_legacy_hf256_library(tmp_path, "upgrade_get_first", field_pairs, mount_pair, other_dips)
     lib_rev = Library(s_rev.library_dir).open()
     try:
-        got6 = lib_rev.get_shot(rev_ids[6])
-        assert got6 is not None and got6.get("pair") is not None
-        assert got6["pair"]["role"] == "first" and got6["pair"]["partner_id"] == rev_ids[7]
-        _assert_mount_paired(lib_rev.list_shots(), rev_ids)
+        got1 = lib_rev.get_shot(rev_ids[m1])
+        assert got1 is not None and got1.get("pair") is not None
+        assert got1["pair"]["role"] == "first" and got1["pair"]["partner_id"] == rev_ids[m2]
+        _assert_mount_paired(lib_rev.list_shots(), rev_ids, mount_pair)
     finally:
         lib_rev.close()
 

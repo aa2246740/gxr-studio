@@ -19,18 +19,54 @@ from support import samples
 SAMPLE_DIR = samples.a12_50_samples()
 
 
-def real_pairs(limit: int) -> list[tuple[Path, Path]]:
-    """``(dng, jpg)`` pairs from the sample folder the M1/M2 browser tests use, sorted by name."""
-    if not SAMPLE_DIR.is_dir():
+def _pairs_in(folder: Path) -> list[tuple[Path, Path]]:
+    if not folder.is_dir():
         return []
     out: list[tuple[Path, Path]] = []
-    for dng in sorted(p for p in SAMPLE_DIR.iterdir() if p.is_file() and p.suffix.upper() == ".DNG"):
+    for dng in sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.upper() == ".DNG"):
         jpg = next((dng.with_suffix(ext) for ext in (".JPG", ".jpg") if dng.with_suffix(ext).is_file()), None)
         if jpg is not None:
             out.append((dng, jpg))
+    return out
+
+
+def real_pairs(limit: int) -> list[tuple[Path, Path]]:
+    """``(dng, jpg)`` pairs from ``a12_50_samples()``, falling back to curated non-diptych pairs when needed."""
+    out = _pairs_in(SAMPLE_DIR)
+    if len(out) >= limit:
+        return out[:limit]
+    seen = {d.stem for d, _ in out}
+    cap = samples.captures()
+    fallbacks = (
+        cap / "a12-50" / "2026-10-24" / "stage2l-daily-R8051312-1473",
+        cap / "r6-field-20261118" / "card250",
+        cap / "street-g137-20261031" / "dng",
+    )
+    for folder in fallbacks:
         if len(out) >= limit:
             break
-    return out
+        if folder.name == "dng":
+            jpg_dir = folder.parent / "jpg"
+            if folder.is_dir() and jpg_dir.is_dir():
+                for dng in sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.upper() == ".DNG"):
+                    jpg = jpg_dir / f"{dng.stem}.JPG"
+                    if jpg.is_file() and dng.stem not in seen:
+                        out.append((dng, jpg))
+                        seen.add(dng.stem)
+                        if len(out) >= limit:
+                            break
+            continue
+        for dng, jpg in _pairs_in(folder):
+            if dng.stem in seen:
+                continue
+            # card250 偶序号 2/4/6 是双联图，跳过以避免影响普通单图测试
+            if folder.name == "card250" and dng.stem in {"R8052700", "R8052702", "R8052704"}:
+                continue
+            out.append((dng, jpg))
+            seen.add(dng.stem)
+            if len(out) >= limit:
+                break
+    return out[:limit]
 
 
 def copy_as(src: Path, dest: Path) -> Path:
