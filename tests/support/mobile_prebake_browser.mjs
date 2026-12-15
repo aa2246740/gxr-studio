@@ -152,6 +152,7 @@ let skipped = null;
 try {
   const probeCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const probePage = await probeCtx.newPage();
+  probePage.on('pageerror', (err) => pageErrors.push(`probe:${err.message}`));
   await probePage.goto(`${mobileUrl}/`, { waitUntil: 'domcontentloaded' });
   const canGpu = await canPresentWebGpuCanvas(probePage);
   await probeCtx.close();

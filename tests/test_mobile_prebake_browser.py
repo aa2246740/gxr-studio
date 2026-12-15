@@ -78,6 +78,12 @@ def test_mobile_grid_prebake_makes_first_switch_warm(tmp_path: Path) -> None:
         report = {"ok": False, "failures": [f"driver produced no JSON rc={result.returncode} {_redacted_tail(result.stderr)}".strip()]}
     print(json.dumps(report.get("summary", {}), ensure_ascii=False))
     if report.get("skipped"):
+        unexpected = [
+            err
+            for err in report.get("pageErrors", [])
+            if not ("mapAsync" in str(err) and "GPUBuffer" in str(err) and "external Instance" in str(err))
+        ]
+        assert unexpected == [], report.get("pageErrors")
         pytest.skip(str(report["skipped"]))
     assert result.returncode == 0, report.get("failures")
     assert report.get("ok") is True, report.get("failures")

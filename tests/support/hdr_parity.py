@@ -155,7 +155,7 @@ class Flow:
 
 
 def _same_gain_codes(result: g.GainResult, rust_codes: np.ndarray, rust_delta: np.ndarray, what: str) -> None:
-    """Bit-exact uint8 gain codes on macOS; on non-darwin Linux allow <=4 1-code ties strictly on n+0.5."""
+    """Bit-exact uint8 gain codes on macOS; on non-darwin Linux verify <=4 1-code ties from <=2-ULP delta crossing n+0.5."""
     py_codes = codes_of(result)
     if sys.platform == "darwin" or np.array_equal(py_codes, rust_codes):
         same_exact(py_codes, rust_codes, what)
@@ -166,13 +166,38 @@ def _same_gain_codes(result: g.GainResult, rust_codes: np.ndarray, rust_delta: n
     diff = py_codes != rust_codes
     count = int(diff.sum())
     max_code_diff = int(np.max(np.abs(py_codes[diff].astype(np.int16) - rust_codes[diff].astype(np.int16))))
-    py_d = result.delta[diff]
-    rs_d = rust_delta[diff]
-    max_delta_diff = float(np.max(np.abs(py_d - rs_d)))
     m = result.meta
-    scaled = (np.clip((py_d - m.gain_min) / (m.gain_max - m.gain_min), 0.0, 1.0) ** m.gamma) * 255.0
-    dist_half = float(np.max(np.abs((scaled - np.floor(scaled)) - 0.5)))
-    if not (count <= 4 and max_code_diff == 1 and max_delta_diff <= 1e-5 and dist_half < 1e-3):
+    # Replay Rust `quantise_gain` on `rust_delta` (curve.rs): emitted codes must match rust_delta bit-for-bit.
+    rs_d = rust_delta[diff].astype(np.float32)
+    py_d = result.delta[diff].astype(np.float32)
+    min32 = np.float32(m.gain_min)
+    span32 = np.float32(m.gain_max - m.gain_min)
+    rs_r = np.clip((rs_d - min32) / span32, np.float32(0.0), np.float32(1.0))
+    if m.gamma == 2.0:
+        rs_r = rs_r * rs_r
+    elif m.gamma == 0.5:
+        rs_r = np.sqrt(rs_r)
+    elif m.gamma == -1.0:
+        rs_r = np.float32(1.0) / rs_r
+    elif m.gamma != 1.0:
+        rs_r = rs_r ** np.float32(m.gamma)
+    rs_scaled_f32 = rs_r * np.float32(255.0)
+    rs_recomputed = np.floor(rs_scaled_f32 + np.float32(0.5)).astype(np.uint8)
+    py_scaled = ((np.clip((py_d - m.gain_min) / (m.gain_max - m.gain_min), 0, 1) ** m.gamma) * 255.0).astype(np.float64)
+    rs_scaled = rs_scaled_f32.astype(np.float64)
+    same_sign = bool(np.all((py_d >= 0) == (rs_d >= 0)))
+    ulp_diff = np.abs(py_d.view(np.int32).astype(np.int64) - rs_d.view(np.int32).astype(np.int64))
+    max_ulp = int(np.max(ulp_diff))
+    half = np.minimum(py_codes[diff], rust_codes[diff]).astype(np.float64) + 0.5
+    straddles_half = bool(
+        np.all(np.minimum(py_scaled, rs_scaled) < half)
+        and np.all(np.maximum(py_scaled, rs_scaled) >= half)
+        and np.all(np.abs(py_scaled - half) <= 1e-4)
+        and np.all(np.abs(rs_scaled - half) <= 1e-4)
+    )
+    if not (
+        count <= 4 and max_code_diff == 1 and np.array_equal(rust_codes[diff], rs_recomputed) and same_sign and max_ulp <= 2 and straddles_half
+    ):
         same_exact(py_codes, rust_codes, what)
 
 
