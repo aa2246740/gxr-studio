@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { canPresentWebGpuCanvas } from './webgpu_canvas_probe.mjs';
 
 const [runtimePath, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
@@ -468,9 +469,14 @@ async function main() {
       const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
       return adapter ? { vendor: adapter.info.vendor, architecture: adapter.info.architecture, fallback: Boolean(adapter.info.isFallbackAdapter) } : null;
     });
+    const canPresent = report.adapter ? await canPresentWebGpuCanvas(probe) : false;
     await probe.close();
     if (!report.adapter) {
       report.skipped = 'no WebGPU adapter in pinned Chromium';
+      return;
+    }
+    if (!canPresent) {
+      report.skipped = 'Linux headless Chromium cannot present WebGPU canvas swapchain';
       return;
     }
     for (const name of manifest.scenarios ?? Object.keys(SCENARIOS)) {

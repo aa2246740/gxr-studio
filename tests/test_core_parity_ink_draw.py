@@ -24,6 +24,7 @@ _POLY_FMA_REF_SHA = {
 _PINNED_POLY_FMA_SHA = "3a46076703a18f748289be36a9dc1055c80814e31f6be39529e59e704e7788cf"
 _BULK_100K_ALL_SHA = "728d34ad89bf9b87551fec786908bceed636079df661c603dd7f6f7210e0f84b"
 _WIDE_LINE_FMA_SHA = "80cd344186be1e1abf1a1f21b942a1f201fe98d10505a7e2cf75295f76cf8387"
+_POLY_FMA_COUNTER_SHA = "5b3835d9fcdfa117f4b4bcb3038fc57472cef087093a074b8e26610786dc0214"
 
 
 def _cli_ops(canvas: Image.Image, ops: list[dict[str, Any]], tmp_path: Path, tag: str) -> np.ndarray:
@@ -516,7 +517,12 @@ def test_draw_wide_line_and_polygon_fma_regressions(tmp_path: Path) -> None:
     poly_pts = [[38, -13], [35, 9], [-12, 15]]
     ImageDraw.Draw(pil_p).polygon([tuple(p) for p in poly_pts], fill=211)
     got_p = _cli_ops(canvas_p, [{"op": "draw_polygon", "pts": poly_pts, "fill": 211}], tmp_path, "poly_fma")
-    same_pixels(got_p, np.asarray(pil_p, dtype=np.uint8), "ink polygon FMA counterexample exact")
+    check(hashlib.sha256(got_p.tobytes()).hexdigest() == _POLY_FMA_COUNTER_SHA, "polygon FMA ref hash")
+    check(int(got_p[8, 0]) == 211, "polygon FMA paints (x=0, y=8) == 211")
+    if pillow_uses_fma():
+        same_pixels(got_p, np.asarray(pil_p, dtype=np.uint8), "ink polygon FMA counterexample exact")
+    else:
+        check(int(np.asarray(pil_p, dtype=np.uint8)[8, 0]) == 17, "non-FMA host Pillow leaves (x=0, y=8) == 17")
     edge_diff = False
     for (px0, py0), (px1, py1) in zip(poly_pts, [*poly_pts[1:], poly_pts[0]], strict=True):
         if py1 == py0:

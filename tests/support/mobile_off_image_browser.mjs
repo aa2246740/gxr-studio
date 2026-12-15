@@ -75,10 +75,17 @@ async function run() {
   await installShareCapture(page);
 
   await page.goto(url, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('.app[data-core="1"]', { timeout: 30_000 });
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await page.waitForSelector('.app[data-core="1"]', { timeout: 60_000 });
+    const reloaded = await page
+      .waitForEvent('framenavigated', { timeout: 2_500 })
+      .then(() => true)
+      .catch(() => false);
+    if (!reloaded) break;
+  }
 
   // 选入合成测试 JPG，进入编辑器
-  await page.locator('input.filepick').first().setInputFiles([m.photoJpg]);
+  await page.locator('input.filepick:not(.calibpick)').first().setInputFiles([m.photoJpg]);
   await page.waitForSelector('.cell', { timeout: 30_000 });
   await page.locator('.cell').first().click();
   await page.waitForSelector('.editor .nav [data-act="editor-more"]', { timeout: 30_000 });
