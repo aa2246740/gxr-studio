@@ -29,6 +29,7 @@ from gxr_studio.library.location import card_roots
 from gxr_studio.library.store import Library, LibraryPathRefused
 from gxr_studio.lut.service import LutService
 from gxr_studio.render.service import RenderService
+from support import samples
 from test_halfframe_p0 import (
     _clear_desktop_cache,
     _field_folder,
@@ -132,7 +133,8 @@ def test_verdict_store_persistence_unbounded_rebuild_and_raw_count(
     assert halfframe.HALFFRAME_REL in lib_loc.STUDIO_PATHS
 
     pairs = _sorted_pairs(_field_folder("card250"))
-    selected = [pairs[6], pairs[1], pairs[10]]  # 单格(has_raw) + 未配对双联(exclude from raw_count) + XPan(has_raw)
+    xpan = pairs[-1] if samples.is_curated() else pairs[10]
+    selected = [pairs[6], pairs[1], xpan]  # 单格(has_raw) + 未配对双联(exclude from raw_count) + XPan(has_raw)
     _stage_volume_pairs(volumes, selected)
     run_import(lib, find_cards((volumes,))[0], ImportOptions(min_free_bytes=0))
 

@@ -120,6 +120,8 @@ def test_mobile_ui_group_copy_apply_pick_and_undo(tmp_path: Path) -> None:
     (tmp_path / "driver-stdout.json").write_text(result.stdout, encoding="utf-8")
     assert result.returncode == 0, result.stderr[-3000:] + result.stdout[-3000:]
     report = json.loads(result.stdout.strip().splitlines()[-1])
+    if report.get("skipped"):
+        pytest.skip(str(report["skipped"]))
     assert report["pageErrors"] == []
     steps: dict[str, Any] = report["steps"]
 
@@ -265,6 +267,8 @@ def test_mobile_ui_group_capture_time_falls_back_to_the_dng(tmp_path: Path) -> N
     result = _drive(CAPTURE_DRIVER, manifest, tmp_path, "", timeout=240)
     assert result.returncode == 0, result.stderr[-3000:] + result.stdout[-3000:]
     report = json.loads(result.stdout.strip().splitlines()[-1])
+    if report.get("skipped"):
+        pytest.skip(str(report["skipped"]))
     assert report["pageErrors"] == []
     got = {row["stem"]: row["ms"] for row in sorted(report["photos"], key=lambda row: row["stem"])}
     same_redacted(got, want, "paired JPG without a time uses the DNG's; a lone JPG uses lastModified")
@@ -287,6 +291,8 @@ def test_mobile_ui_group_recipe_knob_same_value_keeps_rev(tmp_path: Path) -> Non
     result = _drive(LEVEL_DRIVER, manifest, tmp_path, "", timeout=180)
     assert result.returncode == 0, result.stderr[-3000:] + result.stdout[-3000:]
     report = json.loads(result.stdout.strip().splitlines()[-1])
+    if report.get("skipped"):
+        pytest.skip(str(report["skipped"]))
     assert report["pageErrors"] == []
     cases = {row["action"]: row for row in report["cases"]}
     for name in ("default-same", "default-roundtrip"):

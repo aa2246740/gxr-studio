@@ -4,6 +4,7 @@
 
 import { pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
+import { canPresentWebGpuCanvas } from './webgpu_canvas_probe.mjs';
 
 const [runtime, url, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -106,6 +107,9 @@ try {
   page.on('pageerror', (error) => out.pageErrors.push(error.message));
   await page.goto(url);
   await settle(page);
+  if (!(await canPresentWebGpuCanvas(page))) {
+    out.skipped = 'Linux headless Chromium cannot present WebGPU canvas swapchain';
+  } else {
   await page.locator('input.filepick:not(.calibpick)').setInputFiles([...manifest.files, manifest.dat]);
   await page.waitForFunction(
     (n) => {
@@ -250,6 +254,7 @@ try {
   const pencilsBeforeUndo = await pencils(page);
   const noopLine = await undo(page);
   step('noop', { recipeOnly, before: zeroBefore, applied: noopApplied, pasted, afterNoop, line: noopLine, restored: await editOf(page, target2), pencilsBeforeUndo, pencilsAfterUndo: await pencils(page) });
+  }
 } catch (error) {
   out.error = String(error?.stack ?? error);
 } finally {

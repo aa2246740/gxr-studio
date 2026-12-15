@@ -13,6 +13,7 @@ pack is synthetic unless the owner's sources are present, and its contents are n
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -721,16 +722,21 @@ def test_decoded_pictures_are_checked(homes: dict[str, xs.Home], files: dict[str
 
 
 def _peak_rss(args: list[str]) -> tuple[int, str, int]:
-    """Exit code, stdout and the peak resident set size in bytes (`/usr/bin/time -l`, macOS)."""
+    """Exit code, stdout and the peak resident set size in bytes (macOS `-l` or GNU Linux `-v`)."""
     import re
     import subprocess  # nosec B404
 
     from support.core_cli import CLI
 
-    proc = subprocess.run(["/usr/bin/time", "-l", str(CLI), *args], capture_output=True, text=True, check=False)  # noqa: S603  # nosec B603
-    found = re.search(r"(\d+)\s+maximum resident set size", proc.stderr)
+    if sys.platform == "darwin":
+        proc = subprocess.run(["/usr/bin/time", "-l", str(CLI), *args], capture_output=True, text=True, check=False)  # noqa: S603  # nosec B603
+        found = re.search(r"(\d+)\s+maximum resident set size", proc.stderr)
+        assert found, proc.stderr
+        return proc.returncode, proc.stdout, int(found.group(1))
+    proc = subprocess.run(["/usr/bin/time", "-v", str(CLI), *args], capture_output=True, text=True, check=False)  # noqa: S603  # nosec B603
+    found = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", proc.stderr)
     assert found, proc.stderr
-    return proc.returncode, proc.stdout, int(found.group(1))
+    return proc.returncode, proc.stdout, int(found.group(1)) * 1024
 
 
 @needs_dat

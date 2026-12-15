@@ -5,6 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { canPresentWebGpuCanvas } from './webgpu_canvas_probe.mjs';
 
 const [runtime, mobileUrl, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -147,16 +148,26 @@ async function layoutCase(browser, label, viewport, hc) {
 const browser = await launchPinnedChromium({
   args: ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader'],
 });
+let skipped = null;
 try {
-  // 手机竖屏，4 个 Worker：网格上同时最多 2 张。
-  const phone = await layoutCase(browser, 'phone', { width: 390, height: 844 }, 5);
-  check(phone.bakes.maxGrid >= 1 && phone.bakes.maxGrid <= 2, `phone: ${phone.bakes.maxGrid} bakes ran at once on the grid with 4 workers (cap 2)`);
-  // iPad 竖屏，3 个 Worker：网格上同时最多 1 张，第一屏的卡更多。
-  const ipad = await layoutCase(browser, 'ipad', { width: 1024, height: 1366 }, 4);
-  check(ipad.bakes.maxGrid === 1, `ipad: ${ipad.bakes.maxGrid} bakes ran at once on the grid with 3 workers (cap 1)`);
+  const probeCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const probePage = await probeCtx.newPage();
+  await probePage.goto(`${mobileUrl}/`, { waitUntil: 'domcontentloaded' });
+  const canGpu = await canPresentWebGpuCanvas(probePage);
+  await probeCtx.close();
+  if (!canGpu) {
+    skipped = 'Linux headless Chromium cannot present WebGPU canvas swapchain';
+  } else {
+    // 手机竖屏，4 个 Worker：网格上同时最多 2 张。
+    const phone = await layoutCase(browser, 'phone', { width: 390, height: 844 }, 5);
+    check(phone.bakes.maxGrid >= 1 && phone.bakes.maxGrid <= 2, `phone: ${phone.bakes.maxGrid} bakes ran at once on the grid with 4 workers (cap 2)`);
+    // iPad 竖屏，3 个 Worker：网格上同时最多 1 张，第一屏的卡更多。
+    const ipad = await layoutCase(browser, 'ipad', { width: 1024, height: 1366 }, 4);
+    check(ipad.bakes.maxGrid === 1, `ipad: ${ipad.bakes.maxGrid} bakes ran at once on the grid with 3 workers (cap 1)`);
+  }
 } finally {
   await browser.close();
 }
 
-console.log(JSON.stringify({ ok: failures.length === 0 && pageErrors.length === 0, failures, pageErrors, summary }));
+console.log(JSON.stringify({ ok: failures.length === 0 && pageErrors.length === 0, skipped, failures, pageErrors, summary }));
 process.exit(failures.length === 0 && pageErrors.length === 0 ? 0 : 1);

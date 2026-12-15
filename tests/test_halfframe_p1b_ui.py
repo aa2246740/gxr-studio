@@ -18,6 +18,7 @@ from gxr_studio.app import create_app
 from gxr_studio.cards.discovery import find_cards
 from gxr_studio.cards.importer import ImportOptions, run_import
 from gxr_studio.library.store import Library
+from support import samples
 from test_halfframe_p0 import (
     WEB,
     _clear_desktop_cache,
@@ -56,10 +57,11 @@ def test_render_pair_single_views_on_real_card250(
     """GET/POST /api/photos/{p2}/render?view=first|second 返回对应半格整幅画面（带整对色调）、永不写 sidecar。"""
     _clear_desktop_cache()
     pairs = _sorted_pairs(_field_folder("card250"))
-    _stage_volume_pairs(volumes, [*pairs[:2], pairs[10]])
+    xpan_pair = pairs[-1] if samples.is_curated() else pairs[10]
+    _stage_volume_pairs(volumes, [*pairs[:2], xpan_pair])
     _setup_g250_calibrated_home(settings)
     run_import(lib, find_cards((volumes,))[0], ImportOptions(min_free_bytes=0))
-    by_idx = _index_shots_by_jpg_sha(lib, [*pairs[:2], pairs[10]])
+    by_idx = _index_shots_by_jpg_sha(lib, [*pairs[:2], xpan_pair])
     p2 = by_idx[2]["shot_id"]
     xpan = by_idx[3]["shot_id"]
     lib.close()

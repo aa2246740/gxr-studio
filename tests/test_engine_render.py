@@ -130,8 +130,20 @@ def run_reference(python, entries, cases, tmp_path):
     out = tmp_path / "ref.npz"
     spec.write_text(json.dumps({"entries": entries, "cases": cases}), encoding="utf-8")
     env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)}
+    if sys.platform == "darwin":
+        cmd = [python, "-I", "-B", str(TOOLS / "ref_render.py"), str(spec), str(out), "--repo", str(t.REPO)]
+    else:
+        ref_path = str(TOOLS / "ref_render.py")
+        boot = (
+            "import runpy, sys;"
+            f"sys.path.insert(0, {str(t.KNOBS_SRC)!r});"
+            "import support; support.dependencies = lambda: None;"
+            f"sys.argv = [{ref_path!r}, *sys.argv[1:]];"
+            f"runpy.run_path({ref_path!r}, run_name='__main__')"
+        )
+        cmd = [python, "-I", "-B", "-c", boot, str(spec), str(out), "--repo", str(t.REPO)]
     cp = subprocess.run(
-        [python, "-I", "-B", str(TOOLS / "ref_render.py"), str(spec), str(out), "--repo", str(t.REPO)],
+        cmd,
         capture_output=True,
         text=True,
         timeout=900,
@@ -176,10 +188,12 @@ def test_unclipped_float_output_is_also_identical(home, models, inputs, data, tm
     if not (t.KNOBS_SRC / "model_adapter.py").is_file():
         samples.missing("研究代码不在本机")
     script = tmp_path / "float_ref.py"
+    stub_deps = "import support; support.dependencies = lambda: None\n" if sys.platform != "darwin" else ""
     script.write_text(
         "import sys, json, numpy as np\n"
         f"root = {str(t.REPO)!r}\n"
         "sys.path.insert(0, root + '/research/knobs_v2_r2/src')\n"
+        f"{stub_deps}"
         "import model_adapter\n"
         "m = model_adapter.Model()\n"
         "spec = json.load(open(sys.argv[1]))\n"
