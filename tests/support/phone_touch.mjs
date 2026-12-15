@@ -4,4 +4,9 @@
 
 export function phoneTouch() {
   Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { configurable: true, get: () => 1 });
+  // Linux/Windows 无头 Chromium 上 `(pointer: fine)` 且平台为桌面 OS，会被 isComputerEnv 识别成触屏电脑；
+  // 手机模拟脚本在非苹果/非移动宿主上把 platform 标成 iPhone，和 macOS 无头 Chromium 保持一致。
+  if (!/Mac|iPhone|iPad|iPod|Android/i.test(navigator.platform || '')) {
+    Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: () => 'iPhone' });
+  }
 }

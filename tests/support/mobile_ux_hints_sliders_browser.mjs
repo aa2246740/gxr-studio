@@ -27,6 +27,9 @@ function ipadTouch() {
 
 function phoneTouch() {
   Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { configurable: true, get: () => 1 });
+  if (!/Mac|iPhone|iPad|iPod|Android/i.test(navigator.platform || '')) {
+    Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: () => 'iPhone' });
+  }
 }
 
 function disableGpu() {
