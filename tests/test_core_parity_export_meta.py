@@ -50,8 +50,9 @@ def _real_files(exts: tuple[str, ...], cap: int = _CAP) -> list[Path]:
     return sample_files.stable_sample(found, root, cap)
 
 
-REAL_DNGS = tiers.stratified_pick(_real_files((".DNG",)), 12, key=tiers.folder_group)
-REAL_JPGS = tiers.stratified_pick(_real_files((".JPG", ".JPEG")), 12, key=tiers.folder_group)
+_CURATED = sample_files.is_curated()
+REAL_DNGS = tiers.stratified_pick(_real_files((".DNG",)), 12, key=tiers.folder_group) if _CURATED else _real_files((".DNG",))
+REAL_JPGS = tiers.stratified_pick(_real_files((".JPG", ".JPEG")), 12, key=tiers.folder_group) if _CURATED else _real_files((".JPG", ".JPEG"))
 
 
 def _missing(msg: str) -> None:
@@ -395,7 +396,8 @@ def test_real_jpgs_and_dngs_exact_parity() -> None:
     if not REAL_JPGS or not REAL_DNGS:
         _missing("real JPG/DNG captures not present under GXR_STUDIO_TEST_PARENT")
     require_cli()
-    assert len(REAL_JPGS) >= 6 and len(REAL_DNGS) >= 6
+    min_need = 6 if _CURATED else 50
+    assert len(REAL_JPGS) >= min_need and len(REAL_DNGS) >= min_need
 
     now_year = datetime.now().year
     preview_found = 0

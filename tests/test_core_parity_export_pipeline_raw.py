@@ -51,7 +51,7 @@ from support import tiers
 from support.core_cli import require_cli, run_json
 from support.export_pipeline_cases import check, cli_ok, mtime_args, note, same_file_redacted, same_pixels, same_redacted
 from support.frame_cases import FIXTURE_CJK, cjk_fonts, desktop_mark, font_args
-from support.samples import missing
+from support.samples import is_curated, missing
 
 DAT = xs.real_dat()
 
@@ -302,11 +302,16 @@ def test_capture_scanners_skip_raw_compression_7(tmp_path: Path, monkeypatch: py
 @pytest.mark.skipif(DAT is None, reason="没有 g127 DAT")
 def test_raw_branches_real_pairs_match_export_finish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned_icc: bytes) -> None:
     all_pairs = [(d, j) for d, j in xs.real_pairs(20) if j is not None]
-    if len(all_pairs) < len(RAW_CASES):
-        missing(f"captures/ 里不足 {len(RAW_CASES)} 对 RAW+JPG（export-pipeline）")
-    pairs = tiers.stratified_pick(
-        all_pairs, min(len(all_pairs), 12 if tiers.is_full() else len(RAW_CASES)), key=lambda p: tiers.folder_group(p[0])
-    )
+    curated = is_curated()
+    min_pairs = len(RAW_CASES) if curated else 20
+    if len(all_pairs) < min_pairs:
+        missing(f"captures/ 里不足 {min_pairs} 对 RAW+JPG（export-pipeline）")
+    if curated:
+        pairs = tiers.stratified_pick(
+            all_pairs, min(len(all_pairs), 12 if tiers.is_full() else len(RAW_CASES)), key=lambda p: tiers.folder_group(p[0])
+        )
+    else:
+        pairs = tiers.tier_pick(all_pairs, len(RAW_CASES), key=lambda p: tiers.folder_group(p[0]))
     h = xs.make_home(tmp_path / "home", DAT)
     tally: dict[str, int] = {}
     libm = {"cases": 0, "base_values": 0, "canvas_values": 0, "files": 0}

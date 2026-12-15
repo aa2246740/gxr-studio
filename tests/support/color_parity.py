@@ -7,6 +7,7 @@ test's ``tmp_path`` and returns both results; the test asserts.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -294,11 +295,25 @@ def context_case(tmp: Path, name: str, npz: bytes, entry: bytes) -> tuple[BaseEx
 def npz_same(tmp: Path, name: str, data: bytes, entry: bytes) -> str | None:
     """None when `_context` and `color-calib-check` agree on this archive (both accept, or the
     same kind and message)."""
-    py, err = context_case(tmp, name, data, entry)
+    path = tmp / f"{name}.npz"
+    path.write_bytes(data)
+    entry_path = tmp / f"{name}-entry.bin"
+    entry_path.write_bytes(entry)
+    payload, err = cli(["color-calib-check", "--npz", path, "--entry", entry_path])
+    py = python_error(lambda: calib._context(data, calib.stock_words_of_entry(entry)))
     if py is None and err is None:
+        got = calib._context(data, calib.stock_words_of_entry(entry))
+        assert payload == {"rows": len(got[2]), "d0": 24, "d1": 24}, name
         return None
-    if name == "local_method" and err is None and type(py).__name__ == "BadZipFile" and "differs between the central directory" in str(py):
+    if (
+        name == "local_method"
+        and sys.version_info >= (3, 14, 11)
+        and err is None
+        and type(py).__name__ == "BadZipFile"
+        and "differs between the central directory" in str(py)
+    ):
         # Python >= 3.14.11 rejects local-vs-central compression method mismatch; Rust follows Python <= 3.14.10.
+        assert isinstance(payload, dict) and payload.get("d0") == 24 and payload.get("d1") == 24 and payload.get("rows") in (4, 10), payload
         return None
     return same_error(py, err)
 

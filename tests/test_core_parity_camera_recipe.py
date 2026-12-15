@@ -165,9 +165,12 @@ def test_camera_recipe_real_captures_cli_wasm_desktop_parity(tmp_path: Path) -> 
         store.import_from_dat(wrong_gen_dat.read_bytes(), home_wrong)
         wrong_cam = CameraData(home_wrong)
 
-    # Collect target DNGs: stratified minimal sample of captures/ + card250 + kubik_r6.
+    # Collect target DNGs: stable_sample of captures/ (or stratified minimal subset on curated packs) + card250 + kubik_r6.
     all_dngs = sorted(p for p in captures_root.rglob("*") if p.is_file() and p.suffix.upper() == ".DNG")
-    sampled = tiers.stratified_pick(samples.stable_sample(all_dngs, captures_root, 12), 12, key=tiers.folder_group)
+    if samples.is_curated(captures_root):
+        sampled = tiers.stratified_pick(samples.stable_sample(all_dngs, captures_root, 12), 12, key=tiers.folder_group)
+    else:
+        sampled = samples.stable_sample(all_dngs, captures_root, 120)
     card250_dir = captures_root / "r6-field-20261118" / "card250"
     kubik_dir = captures_root / "r6-field-20261118" / "kubik_r6"
     if not card250_dir.is_dir() or not kubik_dir.is_dir():

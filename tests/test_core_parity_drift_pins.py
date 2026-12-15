@@ -60,8 +60,12 @@ def _pair(pin: tuple[str, str]) -> tuple[Path, Path]:
     if samples.is_curated():
         try:
             dng = samples.pinned_capture(*pin)
-        except (pytest.skip.Exception, pytest.fail.Exception):
+        except pytest.skip.Exception:
             pytest.skip("curated minimal fixture pack omits macOS libSystem drift pins")
+        except pytest.fail.Exception as exc:
+            if "is not under captures/" in str(exc):
+                pytest.skip("curated minimal fixture pack omits macOS libSystem drift pins")
+            raise
     else:
         dng = samples.pinned_capture(*pin)
     jpg = dng.with_suffix(".JPG")

@@ -37,11 +37,27 @@ from support.wasm_check import run_area
 _PARENT = samples.sample_parent()
 CAPTURES = _PARENT / "captures"
 # Fixed, explicit named list (>= 10 DNGs, must include R8051401 and R8052220) so captures/ growth cannot shift selection.
-_NAMED_REAL_REL_PATHS = (
+_FULL_NAMED_REAL_REL_PATHS = (
+    "a12-50/2026-10-13/photos/A1-setting1/R8051129.DNG",
+    "a12-50/2026-10-24/stage2l-daily-R8051312-1473/R8051389.DNG",
+    "a12-50/2026-10-24/stage2l-daily-R8051312-1473/R8051401.DNG",
+    "cardA-28mm-20261108/R8052429.DNG",
+    "g157-lunch-20261105/R8052084.DNG",
+    "g158-field-20261105/card/R8052109.DNG",
+    "g217r3b-field-20261114/cardA/R8052566.DNG",
+    "mount-walk-20261107/R8052220.DNG",
+    "mount-walk-20261107/R8052244.DNG",
+    "screen28-20261106/R8052122.DNG",
+    "street-g150-20261101/R8051714.DNG",
+    "street-g173-20261107/R8052278.DNG",
+)
+# Curated minimal pack: 1 DNG per physical unit (50mm, 28mm, MOUNT).
+_CURATED_NAMED_REAL_REL_PATHS = (
     "a12-50/2026-10-19/stage2c-first-run/R8051145.DNG",
     "r6-field-20261118/card250/R8052699.DNG",
     "street-g137-20261031/dng/R8051532.DNG",
 )
+_NAMED_REAL_REL_PATHS = _CURATED_NAMED_REAL_REL_PATHS if samples.is_curated(CAPTURES) else _FULL_NAMED_REAL_REL_PATHS
 _DROP_BASE_TAGS = {274, 34665, 34853, 330, 513, 514}
 _DROP_EXIF_TAGS = {37500}
 
@@ -300,11 +316,18 @@ def test_real_cropped_non16_arrays_gate_a_and_b(tmp_path: Path) -> None:
             pytest.fail(f"need all {len(_NAMED_REAL_REL_PATHS)} named real DNGs under {CAPTURES}, found {len(REAL_DNGS)}")
         samples.missing(f"need named real DNGs under {CAPTURES}")
 
-    crop_specs = [
-        (0, 286, 430),  # A12 50mm: even, non-16-aligned
-        (1, 287, 431),  # A12 28mm: odd, non-16-aligned
-        (2, 214, 311),  # MOUNT A12: mixed even height, odd width, non-16-aligned
-    ]
+    if samples.is_curated(CAPTURES):
+        crop_specs = [
+            (0, 286, 430),  # A12 50mm: even, non-16-aligned
+            (1, 287, 431),  # A12 28mm: odd, non-16-aligned
+            (2, 214, 311),  # MOUNT A12: mixed even height, odd width, non-16-aligned
+        ]
+    else:
+        crop_specs = [
+            (0, 286, 430),  # R8051129: even, non-16-aligned
+            (2, 287, 431),  # R8051401: odd, non-16-aligned
+            (7, 214, 311),  # R8052220: mixed even height, odd width, non-16-aligned
+        ]
     for dng_idx, crop_h, crop_w in crop_specs:
         dng_path = REAL_DNGS[dng_idx]
         dng = open_dng(dng_path)

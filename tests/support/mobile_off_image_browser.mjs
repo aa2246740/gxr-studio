@@ -84,11 +84,17 @@ async function run() {
     if (!reloaded) break;
   }
 
-  // 选入合成测试 JPG，进入编辑器
+  // 选入合成测试 JPG，进入编辑器（单张导入时 armSingleAutoOpen 会直接跳过网格进编辑器）
   await page.locator('input.filepick:not(.calibpick)').first().setInputFiles([m.photoJpg]);
-  await page.waitForSelector('.cell', { timeout: 30_000 });
-  await page.locator('.cell').first().click();
-  await page.waitForSelector('.editor .nav [data-act="editor-more"]', { timeout: 30_000 });
+  const landed = await page.waitForFunction(
+    () => (document.querySelector('.editor .nav [data-act="editor-more"]') ? 'editor' : document.querySelector('.cell') ? 'grid' : null),
+    null,
+    { timeout: 30_000 },
+  );
+  if ((await landed.jsonValue()) === 'grid') {
+    await page.locator('.cell').first().click();
+    await page.waitForSelector('.editor .nav [data-act="editor-more"]', { timeout: 30_000 });
+  }
 
   // 打开编辑器顶栏 ⋯ 菜单，检查并进入「做成关机图」
   await page.locator('.editor .nav [data-act="editor-more"]').click();

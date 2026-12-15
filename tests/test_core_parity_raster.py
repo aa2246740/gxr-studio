@@ -459,9 +459,12 @@ def _real_capture_inputs(limit: int = 12) -> list[tuple[Path, np.ndarray, bool]]
 
 def test_finish_array_real_photos_parity(tmp_path: Path) -> None:
     require_cli()
-    samples = tiers.stratified_pick(_real_capture_inputs(limit=12), 12, key=lambda row: tiers.folder_group(row[0]))
-    if len(samples) < 6:
-        sample_files.missing(f"need >= 6 real images in {CAPTURES}, got {len(samples)}")
+    curated = sample_files.is_curated(CAPTURES)
+    raw_samples = _real_capture_inputs(limit=12)
+    samples = tiers.stratified_pick(raw_samples, 12, key=lambda row: tiers.folder_group(row[0])) if curated else raw_samples
+    min_need = 6 if curated else 20
+    if len(samples) < min_need:
+        sample_files.missing(f"need >= {min_need} real images in {CAPTURES}, got {len(samples)}")
     curve_a = {"master": [[0, 6], [84, 72], [184, 202], [255, 250]]}
     curve_b = {"master": [[0, 0], [128, 138], [255, 255]], "r": [[0, 0], [120, 140], [255, 255]], "b": [[0, 10], [128, 112], [255, 248]]}
     for idx, (path, rgb, from_raw) in enumerate(samples):

@@ -23,7 +23,7 @@ from typing import Any
 import pytest
 
 from gxr_studio.camdata import calib_export, store
-from support import tiers
+from support import samples, tiers
 from support.export_pipeline_cases import check
 from support.fixture_pad import pad_pairs_by_clone, synth_jpegs
 from support.mobile_ui_calib import pack_files
@@ -45,11 +45,25 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _street_jpgs(n: int) -> list[Path]:
+    folder = samples.captures() / "street-g173-20261107"
+    if not folder.is_dir():
+        samples.missing("captures/street-g173-20261107 不在本机")
+    jpgs = sorted(p for p in folder.iterdir() if p.suffix.upper() == ".JPG")
+    if len(jpgs) < n:
+        samples.missing(f"street-g173 fewer than {n} JPGs")
+    return jpgs[:n]
+
+
 def _run(tmp_path: Path, mode: str, extra: dict[str, Any] | None = None) -> tuple[dict[str, Any], Path]:
     _prereq()
     raw250, lib250, dat250, fx250 = _need_g185_or_g250(250)
-    pairs = pad_pairs_by_clone(_card250_pairs(), 11, tmp_path / "zip_pairs")
-    street = synth_jpegs(tmp_path / "zip_jpgs", 3, prefix="R930")
+    if samples.is_curated():
+        pairs = pad_pairs_by_clone(_card250_pairs(), 11, tmp_path / "zip_pairs")
+        street = synth_jpegs(tmp_path / "zip_jpgs", 3, prefix="R930")
+    else:
+        pairs = [_card250_pair(i) for i in range(1, 12)]
+        street = _street_jpgs(3)
     _parsed, entries = store.entries_from_dat(raw250, library=lib250)
     all_units = ("jlaunch", "qlaunch", "l08firm")
     pack = pack_files({name: entries[(unit, 4)] for unit, name in enumerate(all_units)})
