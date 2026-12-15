@@ -17,8 +17,11 @@ verifyPinnedRuntime();
 const browser = await launchPinnedChromium({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
 const out = { runs: {}, pageErrors: [], error: null };
 
-function touchPoints(n) {
+function touchPoints({ n, ipad }) {
   Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { configurable: true, get: () => n });
+  if (ipad && !/Mac|iPad/i.test(navigator.platform || '')) {
+    Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: () => 'MacIntel' });
+  }
 }
 
 /** 假共享面板：有触摸的设备上「存」走共享，记下文件，让脚本取回字节。 */
@@ -76,7 +79,7 @@ async function walk(run) {
   const steps = [];
   const facts = { steps };
   const ctx = await browser.newContext({ ...run.context, acceptDownloads: true });
-  if (run.touch) await ctx.addInitScript(touchPoints, run.touch);
+  if (run.touch) await ctx.addInitScript(touchPoints, { n: run.touch, ipad: run.name.startsWith('ipad') });
   await ctx.addInitScript(fakeShare);
   const page = await ctx.newPage();
   page.on('pageerror', (err) => out.pageErrors.push(`${run.name}: ${String(err.message).split('\n')[0].slice(0, 200)}`));

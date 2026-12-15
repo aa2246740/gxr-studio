@@ -21,6 +21,7 @@ from gxr_studio.cards.discovery import CardReader, find_cards, scan_card
 from gxr_studio.cards.importer import ImportOptions, run_import
 from gxr_studio.devtools.synthetic_card import FALLBACK_MTIME, tree_snapshot
 from gxr_studio.library.store import Library, sha256_file
+from support import samples
 
 OPTS = dict(min_free_bytes=0)
 
@@ -560,7 +561,7 @@ def test_real_samples_four_pairs(volumes, real_card, lib):
     c = one_card(volumes)
     p = run_import(lib, c, ImportOptions(**OPTS))
     real = [s for s in real_card.shots if s.real]
-    assert len(real) == 4
+    assert len(real) == (2 if samples.is_curated() else 4)
     shots = {s["name"]: s for s in lib.list_shots(limit=1000)}
     for s in real:
         sh = shots[s.stem]

@@ -151,6 +151,8 @@ def pythons():
 
 @pytest.mark.parametrize("python", pythons())
 def test_render_equals_the_research_model_pixel_for_pixel(home, models, inputs, data, tmp_path, python):
+    if sys.platform != "darwin":
+        pytest.skip("frozen research model_adapter references macOS-only paths; golden preview parity still runs on Linux")
     if not (t.KNOBS_SRC / "model_adapter.py").is_file() or not (t.RESEARCH / "closed_loop/model.py").is_file():
         samples.missing("研究代码不在本机")
     entries, cases = reference_cases(home, data)
@@ -173,6 +175,8 @@ def test_render_equals_the_research_model_pixel_for_pixel(home, models, inputs, 
 
 def test_unclipped_float_output_is_also_identical(home, models, inputs, data, tmp_path):
     """不量化的浮点输出同样相同：量化不会把差异藏起来。"""
+    if sys.platform != "darwin":
+        pytest.skip("frozen research model_adapter references macOS-only paths; golden preview parity still runs on Linux")
     if not (t.KNOBS_SRC / "model_adapter.py").is_file():
         samples.missing("研究代码不在本机")
     script = tmp_path / "float_ref.py"

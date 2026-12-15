@@ -6,6 +6,7 @@
 
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { canPresentWebGpuCanvas } from './webgpu_canvas_probe.mjs';
 
 const [runtime, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -43,6 +44,10 @@ async function frame(page, n = 2) {
 
     await page.goto(`${manifest.mobileUrl}/`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.app[data-screen="start"][data-core="1"]', { timeout: 45_000 });
+    if (!(await canPresentWebGpuCanvas(page))) {
+      summary.gpuSectionSkipped = 'Linux headless Chromium cannot present WebGPU canvas swapchain';
+      await ctx.close();
+    } else {
     await page.locator('input.calibpick').setInputFiles(manifest.pack);
     await page.waitForFunction(() => window.__gxrBook?.pack?.kind === 'user' && !window.__gxrBook.packBusy, null, { timeout: 60_000 });
     await page.locator('input.filepick:not(.calibpick)').first().setInputFiles(manifest.files);
@@ -252,6 +257,7 @@ async function frame(page, n = 2) {
     check(focusedBandBeforeRotate && portraitRestored.keptBandFocus, `rotating landscape->portrait dropped focus from band: ${JSON.stringify(summary.portraitRestored)}`);
 
     await ctx.close();
+    }
   } finally {
     await browser.close();
   }
