@@ -315,3 +315,63 @@ def test_changed_test_files_run_first_in_their_shard_and_in_the_browser_stage(tm
     proc = _go(tmp_path, tree, {"GXR_CHANGED_TESTS": os.pathsep.join(changed)}, workers=1)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert [name for name, _where, _x in _marks(tmp_path)] == ["c", "a", "b", "w2", "w1", "w3"], proc.stdout
+
+
+def _runner_module() -> Any:
+    sys.path.insert(0, str(RUNNER.parent))
+    spec = importlib.util.spec_from_file_location("gxr_run_tests_workers_mod", RUNNER)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("raw", "ncpu", "expected"),
+    [
+        (None, 16, 6),
+        ("", 16, 6),
+        ("10", 16, 10),
+        ("32", 16, 15),
+        ("4", 16, 4),
+        ("0", 16, 6),
+        ("-2", 16, 6),
+        ("abc", 16, 6),
+    ],
+)
+def test_max_workers_env_overrides_fallback_cap_safely(monkeypatch: pytest.MonkeyPatch, raw: str | None, ncpu: int, expected: int) -> None:
+    runner = _runner_module()
+    monkeypatch.setattr(os, "cpu_count", lambda: ncpu)
+    if raw is None:
+        monkeypatch.delenv(runner.MAX_WORKERS_ENV, raising=False)
+    else:
+        monkeypatch.setenv(runner.MAX_WORKERS_ENV, raw)
+    assert runner.fallback_workers("probe") == expected
+    assert runner._single_thread_blas({"OPENBLAS_NUM_THREADS": "2"})["OPENBLAS_NUM_THREADS"] == "2"
+    assert runner._single_thread_blas({})["OPENBLAS_NUM_THREADS"] == "1"
+
+
+def test_parallel_shards_pin_blas_threads_while_exclusive_keeps_parent_env(tmp_path: Path, scratch: Path) -> None:
+    tree = scratch / "tree"
+    _write_tree(tree, exclusive=False)
+    for name in ("a", "b"):
+        _test_file(
+            tree,
+            f"test_blas_{name}",
+            f"def test_blas_{name}():\n    hits.hit('{name}:' + os.environ.get('OPENBLAS_NUM_THREADS', 'unset'))\n",
+        )
+    _test_file(
+        tree,
+        "test_blas_excl",
+        "def test_blas_excl():\n    hits.hit('excl:' + os.environ.get('OPENBLAS_NUM_THREADS', 'unset'))\n",
+        mark="exclusive",
+    )
+    _rcfile(tmp_path / "coveragerc")
+    env = _runner_env(tmp_path, _base_opts(tree, tmp_path / "junit.xml"), workers=2)
+    for key in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+        env.pop(key, None)
+    proc = subprocess.run([sys.executable, "-I", str(RUNNER)], cwd=ROOT, env=env, text=True, capture_output=True, timeout=120, check=False)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    lines = set((tmp_path / "hits.log").read_text(encoding="utf-8").splitlines())
+    assert {"a:1", "b:1", "excl:unset"} <= lines, lines

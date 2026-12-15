@@ -121,6 +121,7 @@ def _runner_env(tmp: Path, addopts: list[str], *, workers: int) -> dict[str, str
         "GXR_STOP_ON_FAILURE",
         "GXR_CHANGED_TESTS",
         "GXR_BROWSER_LANES",
+        "GXR_MAX_WORKERS",
         "GXR_NO_COV",
         "GXR_TIMING_HISTORY",
     ):  # 外层检查的设置不漏进内层 runner

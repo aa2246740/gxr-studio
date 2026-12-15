@@ -45,3 +45,51 @@ export const diagnosticsExpression = (photoId) => `(async () => {
   d.stage = { classes: document.querySelector('.stage-area, .stage')?.className || null, img: !!document.querySelector('.pv-img'), canvas: !!document.querySelector('canvas') };
   return d;
 })()`;
+
+// 等显卡画布出现并接手（readyExpr 为页面内返回真值的表达式）。
+// Linux 无头 Chrome 的软件显卡能建设备但画布共享图像建不起来时，Chrome 日志会立刻出现 SHARED_IMAGE_ERROR，
+// 页面引擎随即退回服务器出图；未设 GXR_REQUIRE_GPU_TEST=1 时不必干等满 120 秒再交给 Python 跳过。
+// macOS 或 GXR_REQUIRE_GPU_TEST=1 保持原有单次 timeoutMs 等待，行为不变。
+export async function waitForGpuCanvas({ evalIn, gpuLog, readyExpr, settleMs = 0, timeoutMs = 120000 }) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const waitBody = (ms) => `(async () => {
+    const wait = (n) => new Promise((r) => setTimeout(r, n));
+    const t0 = performance.now();
+    while (performance.now() - t0 < ${ms}) {
+      if (${readyExpr}) return Math.round(performance.now() - t0);
+      await wait(15);
+    }
+    return null;
+  })()`;
+  const started = Date.now();
+  const canFastFail = process.platform === 'linux' && process.env.GXR_REQUIRE_GPU_TEST !== '1';
+  if (!canFastFail) {
+    const ok = await evalIn(waitBody(timeoutMs), timeoutMs + 10000);
+    if (ok === null) return null;
+    if (settleMs > 0) await sleep(settleMs);
+    return Date.now() - started;
+  }
+  let sharedErrAt = null;
+  while (Date.now() - started < timeoutMs) {
+    const remain = timeoutMs - (Date.now() - started);
+    const slice = Math.min(1000, remain);
+    const ok = await evalIn(waitBody(slice), slice + 10000);
+    if (ok !== null) {
+      // Linux 无头 SwiftShader 的 .gpu 画布可能短暂挂载后再报 SharedImage 错并退回服务器，
+      // 至少稳住 1 秒确认没有退回也没有 SharedImage 报错才算真正接手。
+      await sleep(Math.max(settleMs, 1000));
+      const stillReady = await evalIn(`Boolean(${readyExpr})`, 5000).catch(() => false);
+      if (stillReady && !gpuLog.sharedImageError()) return Date.now() - started;
+    }
+    if (gpuLog.sharedImageError()) {
+      if (sharedErrAt === null) sharedErrAt = Date.now();
+      // 等页面把失效引擎清成 null（cannot_present 需要 pageEngine === null），最多宽限 5 秒防卡死
+      const engine = await evalIn(
+        `import('/assets/gpu_stage.js').then((st) => { const e = st.gpuEngineForTests(); return e ? { lost: !!e.lost } : null; })`,
+        5000,
+      ).catch(() => ({ probeError: true }));
+      if (engine === null || Date.now() - sharedErrAt >= 5000) return null;
+    }
+  }
+  return null;
+}

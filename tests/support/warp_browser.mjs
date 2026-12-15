@@ -6,7 +6,7 @@
 import { spawn } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
 import { closeChrome, readDebugPort } from './debug_port.mjs';
-import { chromeLogReader, diagnosticsExpression } from './gpu_diag.mjs';
+import { chromeLogReader, diagnosticsExpression, waitForGpuCanvas } from './gpu_diag.mjs';
 
 const [chromePath, port, token, photoId, mode, profile] = process.argv.slice(2);
 const extra = JSON.parse(process.env.CHROME_FLAGS || '[]');
@@ -145,13 +145,12 @@ try {
   await evalIn(`(async () => { ${helpers} document.querySelector('#tab-crop').click(); await until(() => document.querySelector('.crop-box'), 20000); await wait(600); return true; })()`);
   if (mode === 'gpu') {
     step('wait for the WebGPU canvas');
-    out.gpuWaitMs = await evalIn(`(async () => { ${helpers}
-      const t0 = performance.now();
-      const ok = await until(() => document.querySelector('.gpu') && document.querySelector('.gpu .crop-box'), 120000);
-      if (!ok) return null;
-      await wait(600);
-      return Math.round(performance.now() - t0);
-    })()`, 130000);
+    out.gpuWaitMs = await waitForGpuCanvas({
+      evalIn,
+      gpuLog: chromeLogFile,
+      readyExpr: "Boolean(document.querySelector('.gpu') && document.querySelector('.gpu .crop-box'))",
+      settleMs: 600,
+    });
   }
   out.gpu = await evalIn(`!!document.querySelector('.gpu')`);
   if (mode === 'gpu' && !out.gpu) {

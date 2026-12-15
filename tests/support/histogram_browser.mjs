@@ -5,8 +5,9 @@
 // 按 J / 点三角标出溢出（显卡路径读回显示结果、服务器路径读叠加层）→ 收起记住 → 裁剪页只数框里面 → 快捷键表里有 J。
 // 每一步都有超时，总时限在环境变量 VIEWER_DEADLINE_MS；卡住时也输出 JSON，step 是卡住的那一步。进度逐行写到 stderr。
 import { spawn } from 'node:child_process';
-import { closeSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, openSync } from 'node:fs';
 import { closeChrome, readDebugPort } from './debug_port.mjs';
+import { chromeLogReader, waitForGpuCanvas } from './gpu_diag.mjs';
 
 const [chromePath, port, token, photoId, mode, profile] = process.argv.slice(2);
 const extra = JSON.parse(process.env.CHROME_FLAGS || '[]');
@@ -27,14 +28,12 @@ const step = (name) => {
   process.stderr.write(`[${((Date.now() - started) / 1000).toFixed(1)}s] ${name}\n`);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const chromeTail = () => {
-  try { return readFileSync(chromeLogPath, 'utf8').slice(-3000); } catch { return ''; }
-};
+const gpuLog = chromeLogReader(chromeLogPath);
 let finished = false;
 async function finish(code) {
   if (finished) return;
   finished = true;
-  if (code !== 0) out.chromeLog = chromeTail();
+  if (code !== 0) out.chromeLog = gpuLog.tail();
   console.log(JSON.stringify(out));
   await closeChrome(chrome, () => ws);
   try { ws.close(); } catch { /* 已经关了 */ }
@@ -200,17 +199,17 @@ try {
 
   if (mode === 'gpu') {
     step('wait for the WebGPU canvas');
-    out.gpuWaitMs = await evalIn(`(async () => { ${helpers}
-      const t0 = performance.now();
-      const ok = await until(() => document.querySelector('.gpu'), 120000);
-      if (!ok) return null;
-      await wait(300);
-      return Math.round(performance.now() - t0);
-    })()`, 130000);
+    out.gpuWaitMs = await waitForGpuCanvas({
+      evalIn,
+      gpuLog,
+      readyExpr: "Boolean(document.querySelector('.gpu'))",
+      settleMs: 300,
+    });
   }
   out.gpu = await evalIn(`!!document.querySelector('.gpu')`);
   if (mode === 'gpu') {
     out.adapter = await evalIn(`navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).then((a) => a && { vendor: a.info.vendor, architecture: a.info.architecture, description: a.info.description, fallback: !!a.info.isFallbackAdapter })`, 20000).catch(() => null);
+    if (!out.gpu) out.gpuSharedImageError = gpuLog.sharedImageError();
   }
   if (mode === 'gpu' && !out.gpu) {
     // 这台机器没有走显卡预览：交给 Python 判断是跳过还是失败
