@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import struct
+import sys
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from pathlib import Path
@@ -224,18 +225,26 @@ _ORACLE = srgb_oracle()
 
 
 def check_sdr(python: np.ndarray, rust: np.ndarray, rgb: np.ndarray, factor: int, what: str) -> int:
-    """Rust ``sdr_luma_grid`` must equal numpy's computed from the correctly rounded sRGB table, and
-    the desktop's grid must equal the same computation from the host's own table (the host-libm
-    replay), bit for bit. The two tables differ only at POW_CODES (Apple ``powf``), so every cell
-    where the desktop and Rust differ is attributed to them; any other change to the desktop's
-    grid fails here instead of reaching the gain codes.
+    """Rust ``sdr_luma_grid`` must equal sequential IEEE float32 luma computed from the correctly
+    rounded sRGB table, and the desktop's grid must equal the host-libm + host-BLAS replay bit
+    for bit. On macOS arm64 (Apple Accelerate + libSystem ``powf``), ``@ LUMA`` also matches
+    sequential IEEE bitwise and the sRGB table differs only at POW_CODES.
 
-    Returns how many grid cells differ from numpy itself (Apple ``powf`` at POW_CODES).
+    Returns how many grid cells differ between desktop numpy and Rust.
     """
-    same_f32(g.block_mean(_ORACLE[0][rgb] @ g.LUMA, factor), rust, what)
+    lin = _ORACLE[0][rgb]
+    seq_luma = (lin[..., 0] * g.LUMA[0] + lin[..., 1] * g.LUMA[1]) + lin[..., 2] * g.LUMA[2]
+    same_f32(g.block_mean(seq_luma, factor), rust, what)
+    if sys.platform == "darwin":
+        same_f32(g.block_mean(lin @ g.LUMA, factor), rust, f"{what}: accelerate @")
     host = g.srgb_to_linear(np.arange(256, dtype=np.uint8))
     off = [c for c in range(256) if int(host[c].view(np.uint32)) != int(_ORACLE[0][c].view(np.uint32))]
-    assert set(off) <= set(POW_CODES), f"{what}: host sRGB table differs from the correctly rounded one at codes {off}"
+    if sys.platform == "darwin":
+        assert set(off) <= set(POW_CODES), f"{what}: host sRGB table differs from the correctly rounded one at codes {off}"
+    else:
+        for c in off:
+            ulp = abs(int(host[c].view(np.uint32)) - int(_ORACLE[0][c].view(np.uint32)))
+            assert ulp <= 1, f"{what}: host sRGB code {c} differs by {ulp} ULPs (> 1)"
     same_f32(g.block_mean(host[rgb] @ g.LUMA, factor), python, f"{what}: host-libm replay vs desktop")
     return int((python.view(np.uint32) != rust.view(np.uint32)).sum())
 

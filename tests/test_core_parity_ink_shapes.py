@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 from pathlib import Path
@@ -19,6 +20,14 @@ from support import frame_cases as fc
 from support import tiers
 from support.core_cli import run_json, run_npy
 from support.export_pipeline_cases import anon_ids, check, same_pixels
+from support.host_fma import pillow_uses_fma
+
+# Reference SHA-256 digests of Rust FMA-contracted outputs for the 300 randomized supersampled polygons.
+_RAND_SS_300_REF_SHA = {
+    0: "bd137a1fc4c18cc2f13395562368a398f20c7f6f34ad85a02bcb42fc48a6d3b6",
+    100: "2ebfe01e53c54230088e635c47c8d8b7329611c962316d6ee1aba166358eed86",
+    200: "0ec848a025a26628d725e832aa4cec81386a4658d053bdc32c41e88782d2e6a9",
+}
 
 SHAPE_KINDS = {"rect", "poly", "ellipse", "hole", "shadow"}
 
@@ -85,7 +94,7 @@ def _py_paint_item(canvas: Image.Image, it: dict[str, Any], base: Image.Image) -
         raise ValueError(f"unexpected item kind {k!r}")
 
 
-def _run_batch(w: int, h: int, items: list[dict[str, Any]], tmp_path: Path, tag: str, seed: int) -> None:
+def _run_batch(w: int, h: int, items: list[dict[str, Any]], tmp_path: Path, tag: str, seed: int, *, ref_sha: str | None = None) -> None:
     canvas_arr = _synth_rgb(w, h, seed)
     base_arr = _synth_rgb(w, h, seed + 1)
     pil_canvas = Image.fromarray(canvas_arr.copy(), "RGB")
@@ -138,7 +147,10 @@ def _run_batch(w: int, h: int, items: list[dict[str, Any]], tmp_path: Path, tag:
     ] + [_item_to_op(it) for it in valid_items]
     ops_p.write_text(json.dumps(ops), encoding="utf-8")
     got = run_npy(["ink-ops", "--canvas", str(in_npy), "--mode", "RGB", "--logo", f"base_in={base_npy}", "--ops", str(ops_p)], out_npy)
-    same_pixels(got, np.asarray(pil_canvas, dtype=np.uint8), f"ink shapes {tag}")
+    if ref_sha is not None:
+        check(hashlib.sha256(got.tobytes()).hexdigest() == ref_sha, "ink shapes FMA ref hash")
+    if ref_sha is None or pillow_uses_fma():
+        same_pixels(got, np.asarray(pil_canvas, dtype=np.uint8), f"ink shapes {tag}")
 
 
 class _CachedMetrics(FontMetrics):
@@ -369,7 +381,7 @@ def test_shapes_300_randomized_supersampled_polygons(tmp_path: Path) -> None:
         alpha = round(float(rng.uniform(0.15, 1.0)), 3)
         ss_polys.append({"k": "poly", "pts": pts, "fill": fill, "alpha": alpha})
     for b in range(0, 300, 100):
-        _run_batch(64, 64, ss_polys[b : b + 100], tmp_path, f"rand_ss_{b}", 800 + b)
+        _run_batch(64, 64, ss_polys[b : b + 100], tmp_path, f"rand_ss_{b}", 800 + b, ref_sha=_RAND_SS_300_REF_SHA[b])
     check(len(ss_polys) == 300, "ran 300 randomized supersampled polygons")
 
 

@@ -21,6 +21,7 @@ from gxr_studio.raw import NEUTRAL, RawDecodeError, open_dng, render_full
 from support import samples as sample_files
 from support import tiers
 from support.core_cli import error_of, require_cli, run_json, run_npy
+from support.host_fma import IS_DARWIN_ARM64
 from support.resample_alloc import run_resample_oom_probe
 from support.resample_oracle import oracle_pixel_f32, oracle_resample_f32, precompute_coeffs_seq
 from support.wasm_check import CLI, PKG, run_area
@@ -305,15 +306,18 @@ def test_f32_gate_b_real_hdr_shapes_and_fma_attribution(tmp_path: Path) -> None:
     """Gate B: compare float32 BOX/LANCZOS on real _to_grid shapes against real Pillow, attributing any FMA diffs."""
     require_cli()
 
-    # Negative control: prove real Pillow on this host contracts FMA on (120, 90) -> (41, 33) BOX,
-    # violating sequential Gate A when host Pillow is tested directly.
+    # Negative control: on macOS arm64, prove real Pillow contracts FMA on (120, 90) -> (41, 33) BOX,
+    # violating sequential Gate A; on non-FMA Pillow builds (e.g. Linux x86_64 wheels), prove Pillow
+    # matches the sequential IEEE oracle bitwise instead.
     neg_small = _synth_f32(120, 90, seed=77)
     neg_py = np.asarray(Image.fromarray(neg_small, "F").resize((41, 33), Image.Resampling.BOX))
     neg_seq = oracle_resample_f32(neg_small, 41, 33, "box", use_fma=False)
     neg_fma = oracle_resample_f32(neg_small, 41, 33, "box", use_fma=True)
     neg_diff_bits = int(np.sum(neg_py.view(np.uint32) != neg_seq.view(np.uint32)))
-    assert neg_diff_bits > 0, "negative control expected Pillow arm64 FMA to differ from sequential IEEE"
-    _assert_f32_bits_equal(neg_fma, neg_py, "negative-control FMA oracle matches host Pillow")
+    host_uses_fma = neg_diff_bits > 0
+    if IS_DARWIN_ARM64:
+        assert host_uses_fma, "negative control expected Pillow arm64 FMA to differ from sequential IEEE"
+    _assert_f32_bits_equal(neg_fma if host_uses_fma else neg_seq, neg_py, "negative-control oracle matches host Pillow")
 
     # Real _to_grid shapes on well-conditioned non-negative HDR luminance values ([0.05, 4.0]).
     # Up to 2 ULPs can occur when both horizontal and vertical passes contract FMA at a 0.5-ULP tie.
@@ -348,9 +352,9 @@ def test_f32_gate_b_real_hdr_shapes_and_fma_attribution(tmp_path: Path) -> None:
 
             if iw <= 128 and ih <= 128:
                 or_seq = oracle_resample_f32(src, ow, oh, filt, use_fma=False)
-                or_fma = oracle_resample_f32(src, ow, oh, filt, use_fma=True)
+                or_host = oracle_resample_f32(src, ow, oh, filt, use_fma=host_uses_fma)
                 _assert_f32_bits_equal(or_seq, rs_out, f"{label} {filt} gateA")
-                _assert_f32_bits_equal(or_fma, py_out, f"{label} {filt} gateB-fma")
+                _assert_f32_bits_equal(or_host, py_out, f"{label} {filt} gateB-host")
             elif n_diff > 0:
                 _, bh, kkh = precompute_coeffs_seq(iw, 0.0, float(iw), ow, filt)
                 _, bv, kkv = precompute_coeffs_seq(ih, 0.0, float(ih), oh, filt)
@@ -361,12 +365,12 @@ def test_f32_gate_b_real_hdr_shapes_and_fma_attribution(tmp_path: Path) -> None:
                 for yy, xx in to_check:
                     yi, xi = int(yy), int(xx)
                     seq_px = oracle_pixel_f32(src, xi, yi, bh, kkh, bv, kkv, use_fma=False)
-                    fma_px = oracle_pixel_f32(src, xi, yi, bh, kkh, bv, kkv, use_fma=True)
+                    host_px = oracle_pixel_f32(src, xi, yi, bh, kkh, bv, kkv, use_fma=host_uses_fma)
                     assert seq_px.view(np.uint32) == rs_out[yi, xi].view(np.uint32), (
                         f"{label} {filt} ({yi},{xi}): Rust diverged from sequential oracle"
                     )
-                    assert fma_px.view(np.uint32) == py_out[yi, xi].view(np.uint32), (
-                        f"{label} {filt} ({yi},{xi}): Pillow diverged from FMA oracle"
+                    assert host_px.view(np.uint32) == py_out[yi, xi].view(np.uint32), (
+                        f"{label} {filt} ({yi},{xi}): Pillow diverged from host oracle"
                     )
             print(f"[gate-b-f32] {label} ({iw}x{ih}->{ow}x{oh}) {filt}: diff={n_diff}/{rs_out.size} max_ulp={max_ulp} max_abs={max_abs:.3e}")
 

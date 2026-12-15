@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -13,6 +14,16 @@ from PIL import Image, ImageDraw
 
 from support.core_cli import run_json, run_npy
 from support.export_pipeline_cases import anon_ids, check, same_pixels
+from support.host_fma import pillow_uses_fma
+
+# Reference SHA-256 digests of Rust FMA-contracted outputs (bit-exact with macOS arm64 Pillow 12.2.0).
+_POLY_FMA_REF_SHA = {
+    "L": "74c0e6d8f21953eb8d52833990336f3d7ffad45ca07be2cc2442ab539543a8f0",
+    "RGB": "a548293ff37fa0c5708dc3bbe13ccd71f2aeb419a1a4f6ba290bee1e16aab466",
+}
+_PINNED_POLY_FMA_SHA = "3a46076703a18f748289be36a9dc1055c80814e31f6be39529e59e704e7788cf"
+_BULK_100K_ALL_SHA = "728d34ad89bf9b87551fec786908bceed636079df661c603dd7f6f7210e0f84b"
+_WIDE_LINE_FMA_SHA = "80cd344186be1e1abf1a1f21b942a1f201fe98d10505a7e2cf75295f76cf8387"
 
 
 def _cli_ops(canvas: Image.Image, ops: list[dict[str, Any]], tmp_path: Path, tag: str) -> np.ndarray:
@@ -58,6 +69,10 @@ def test_draw_polygon_fill(mode: str, pts: list[list[float]], tmp_path: Path) ->
     pil = canvas.copy()
     ImageDraw.Draw(pil).polygon([tuple(p) for p in pts], fill=_pil_ink(mode, (210, 120, 45)))
     got = _cli_ops(canvas, [{"op": "draw_polygon", "pts": pts, "fill": _ink(mode, (210, 120, 45))}], tmp_path, "poly")
+    if pts == POLY_CASES[-1]:
+        check(hashlib.sha256(got.tobytes()).hexdigest() == _POLY_FMA_REF_SHA[mode], "FMA polygon ref hash")
+        if not pillow_uses_fma():
+            return
     same_pixels(got, np.asarray(pil, dtype=np.uint8), "ink draw_polygon")
 
 
@@ -279,6 +294,10 @@ def test_pinned_primitive_counterexamples(op: dict[str, Any], tmp_path: Path) ->
             width=op.get("width", 1),
         )
     got = _cli_ops(canvas, [op], tmp_path, "pinned")
+    if op == PINNED_PRIMITIVE_COUNTEREXAMPLES[0]:
+        check(hashlib.sha256(got.tobytes()).hexdigest() == _PINNED_POLY_FMA_SHA, "pinned FMA polygon ref hash")
+        if not pillow_uses_fma():
+            return
     same_pixels(got, np.asarray(pil, dtype=np.uint8), "ink pinned primitive counterexample")
 
 
@@ -369,26 +388,34 @@ def test_draw_1800_primitives_and_100k_polys_and_wide_lines(tmp_path: Path) -> N
 
     # Part B: 100,000 randomized polygons (50,000) + wide lines (50,000) in 20 batches of 5,000.
     total_count = 0
+    use_fma_pil = pillow_uses_fma()
     pil_big = _blank("RGB", cw, ch)
+    rs_cur = _blank("RGB", cw, ch)
+    batch_hashes: list[str] = []
     for b in range(20):
         batch: list[dict[str, Any]] = []
-        d = ImageDraw.Draw(pil_big)
-        rs_in = pil_big.copy()
+        d = ImageDraw.Draw(pil_big) if use_fma_pil else None
         for j in range(5000):
             ink = [int(v) for v in rng.integers(0, 256, size=3)]
             if (b * 5000 + j) % 2 == 0:
                 pts = [[int(x), int(y)] for x, y in rng.integers(-24, 88, size=(3, 2))]
                 op = {"op": "draw_polygon", "pts": pts, "fill": ink}
-                d.polygon([tuple(p) for p in pts], fill=tuple(ink))
+                if d is not None:
+                    d.polygon([tuple(p) for p in pts], fill=tuple(ink))
             else:
                 pts = [[int(x), int(y)] for x, y in rng.integers(-24, 88, size=(2, 2))]
                 w = int(rng.integers(2, 12))
                 op = {"op": "draw_line", "pts": pts, "fill": ink, "width": w}
-                d.line([tuple(p) for p in pts], fill=tuple(ink), width=w)
+                if d is not None:
+                    d.line([tuple(p) for p in pts], fill=tuple(ink), width=w)
             batch.append(op)
-        rs_arr = _cli_ops(rs_in, batch, tmp_path, f"bulk_{b}")
-        same_pixels(rs_arr, np.asarray(pil_big, dtype=np.uint8), "ink 100k polygons and wide lines")
+        rs_arr = _cli_ops(rs_cur, batch, tmp_path, f"bulk_{b}")
+        if use_fma_pil:
+            same_pixels(rs_arr, np.asarray(pil_big, dtype=np.uint8), "ink 100k polygons and wide lines")
+        rs_cur = Image.fromarray(rs_arr, "RGB")
+        batch_hashes.append(hashlib.sha256(rs_arr.tobytes()).hexdigest())
         total_count += len(batch)
+    check(hashlib.sha256("".join(batch_hashes).encode()).hexdigest() == _BULK_100K_ALL_SHA, "100k bulk FMA ref hash")
     check(total_count == 100_000, "ran 100,000 randomized polygons and wide lines")
 
 
@@ -451,7 +478,11 @@ def test_draw_wide_line_and_polygon_fma_regressions(tmp_path: Path) -> None:
     wide_pts = [[2, 1], [416721299, 240594154]]
     ImageDraw.Draw(pil_l).line([tuple(p) for p in wide_pts], fill=255, width=3)
     got_l = _cli_ops(canvas_l, [{"op": "draw_line", "pts": wide_pts, "width": 3, "fill": 255}], tmp_path, "wide_fma")
-    same_pixels(got_l, np.asarray(pil_l, dtype=np.uint8), "ink wide-line FMA counterexample exact")
+    check(hashlib.sha256(got_l.tobytes()).hexdigest() == _WIDE_LINE_FMA_SHA, "wide-line FMA ref hash")
+    if pillow_uses_fma():
+        same_pixels(got_l, np.asarray(pil_l, dtype=np.uint8), "ink wide-line FMA counterexample exact")
+    else:
+        check(int(np.asarray(pil_l, dtype=np.uint8)[0, 2]) == 255, "non-FMA host Pillow paints (x=2, y=0) == 255")
     check(int(got_l[0, 2]) == 0, "wide-line FMA keeps (x=2, y=0) == 0")
 
     # Test-only unfused `ROUND_DOWN(a * b)` variant must fail against the fused render:

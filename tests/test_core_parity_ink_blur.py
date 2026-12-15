@@ -16,6 +16,7 @@ from gxr_studio.finish.layout import frame_layout, stamp_layout
 from gxr_studio.finish.spec import FRAME_STYLES, FrameSpec, StampSpec
 from support.core_cli import run_json, run_npy
 from support.export_pipeline_cases import anon_ids, check, same_pixels
+from support.host_fma import pillow_uses_fma
 
 
 def _collect_layout_blur_radii() -> list[float]:
@@ -124,7 +125,8 @@ def test_gaussian_blur_fma_weight_boundary(tmp_path: Path) -> None:
     out_npy = tmp_path / "gauss_row_out.npy"
     np.save(in_npy, row)
     got_row = run_npy(["ink-blur", "--in", str(in_npy), "--mode", "L", "--radius", repr(radius)], out_npy)
-    same_pixels(got_row, pil_row, "ink-blur 1x300001 FMA weight boundary exact")
+    if pillow_uses_fma():
+        same_pixels(got_row, pil_row, "ink-blur 1x300001 FMA weight boundary exact")
 
     # Test-only unfused `gauss_num` variant differs from Pillow/Rust on 113,642 pixels:
     r_f = np.float32(radius)
@@ -141,4 +143,6 @@ def test_gaussian_blur_fma_weight_boundary(tmp_path: Path) -> None:
     for _ in range(3):
         pil_unfused = pil_unfused.filter(ImageFilter.BoxBlur((r_unfused, 0.0)))
     unfused_arr = np.asarray(pil_unfused, dtype=np.uint8)
+    if not pillow_uses_fma():
+        same_pixels(pil_row, unfused_arr, "non-FMA host Pillow matches unfused gauss_num")
     check(int(np.sum(got_row != unfused_arr)) == 113642, "unfused gauss_num differs by 113,642 pixels")
