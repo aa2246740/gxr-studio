@@ -37,9 +37,11 @@ from run_tests_timing import record_timing  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 LOADGATE_ENV = "GXR_LOADGATE"
+MAX_WORKERS_ENV = "GXR_MAX_WORKERS"
 LOCK_PATH = "/tmp/gxr-heavy.lock"
 MAX_SHARDS = 6
 FALLBACK_CAP = 6
+_BLAS_THREAD_ENVS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
 _GRACE_S = 1.0
 _ALLOWED = ("python", "pytest", "node", "sleep", "lockf", "flock", "chrome", "chromium", "headless")
 _TAKES_VALUE = set(
@@ -122,10 +124,35 @@ def raise_nice() -> None:
         print(f"没法把本进程调到 nice 15（{exc}），按现在的优先级继续。", flush=True)
 
 
+def _worker_cap(default: int) -> int:
+    raw = os.environ.get(MAX_WORKERS_ENV, "").strip()
+    if not raw:
+        return default
+    try:
+        requested = int(raw)
+    except ValueError:
+        print(f"{MAX_WORKERS_ENV}={raw!r} 不是正整数，上限保持 {default}。", flush=True)
+        return default
+    if requested < 1:
+        print(f"{MAX_WORKERS_ENV}={raw!r} 不是正整数，上限保持 {default}。", flush=True)
+        return default
+    ncpu = os.cpu_count() or 1
+    return min(requested, max(1, ncpu))
+
+
+def _single_thread_blas(env: dict[str, str]) -> dict[str, str]:
+    """多进程并行阶段默认把 BLAS/OpenMP 压到单线程，防止 N 分片 × 多核线程争抢；已显式设置时不覆盖。"""
+    pinned = dict(env)
+    for key in _BLAS_THREAD_ENVS:
+        pinned.setdefault(key, "1")
+    return pinned
+
+
 def fallback_workers(reason: str) -> int:
     ncpu = os.cpu_count() or 1
-    workers = max(1, min(ncpu - 1, FALLBACK_CAP))
-    print(f"{reason} 并行进程数改为 {workers}（min(cpu_count-1, {FALLBACK_CAP})，至少 1）。", flush=True)
+    cap = _worker_cap(FALLBACK_CAP)
+    workers = max(1, min(ncpu - 1, cap))
+    print(f"{reason} 并行进程数改为 {workers}（min(cpu_count-1, {cap})，至少 1）。", flush=True)
     return workers
 
 
@@ -138,14 +165,15 @@ def decide_workers() -> int | None:
     module = _gate_module = load_gate(path)
     if module is None:
         return fallback_workers(f"{LOADGATE_ENV} 不可用。")
+    cap = _worker_cap(MAX_SHARDS)
     for attempt in range(1, 13):
         if _shutdown is not None:
             return None
         workers, gate = module.workers()  # type: ignore[attr-defined]
         print(f"loadgate attempt {attempt} workers={workers} {gate}", flush=True)
         if workers:
-            capped = min(int(workers), MAX_SHARDS)
-            print(f"并行进程数 {capped}（loadgate.workers()={workers}，上限 {MAX_SHARDS}）。", flush=True)
+            capped = min(int(workers), cap)
+            print(f"并行进程数 {capped}（loadgate.workers()={workers}，上限 {cap}）。", flush=True)
             return capped
         print("load gate: 这次不新开测试进程，15 秒后再问一次。", flush=True)
         if not _nap(15):
@@ -642,8 +670,9 @@ def _browser(work: Path, ids: list[str], alone: list[str], cpus: int, env: dict[
         print(f"浏览器阶段：串行，不拿锁，{len(ids)} 个用例。", flush=True)
         return [_launch_ids("browser", work, browser_plan(ids, ROOT, os.environ), env, junit, cov, extra=halt)]
     plans, solo = lane_plan(ids, alone, lanes, ROOT, os.environ)
+    lane_env = _single_thread_blas(env) if len(plans) > 1 else env
     print(f"浏览器阶段：{len(plans)} 道并行，不拿锁，{len(ids) - len(solo)} 个用例；之后单独阶段 {len(solo)} 个。", flush=True)
-    codes = _wait_all([_start_stage(f"browser-lane-{n}", work, plan, env, junit, cov, extra=halt) for n, plan in enumerate(plans)], stop)
+    codes = _wait_all([_start_stage(f"browser-lane-{n}", work, plan, lane_env, junit, cov, extra=halt) for n, plan in enumerate(plans)], stop)
     if solo and _stopped() is None and not halted(stop, codes, "浏览器单独阶段"):
         print(f"浏览器单独阶段：串行，{len(solo)} 个用例。", flush=True)
         codes.append(_launch_ids("browser-alone", work, solo, env, junit, cov, extra=halt))
@@ -684,9 +713,11 @@ def _run(parsed: Addopts) -> int:
     halt = ("-x",) if stop else ()  # 只给计算分片和浏览器阶段，不走 PYTEST_ADDOPTS，exclusive 拿不到
     t_compute = time.monotonic()
     if normal:
+        shard_plans = shard_plan(normal, workers, ROOT, os.environ)
+        shard_env = _single_thread_blas(child_env) if len(shard_plans) > 1 else child_env
         jobs = [
-            _start_stage(f"shard-{index}", work, ids, child_env, junit_parts, coverage_files, extra=halt)
-            for index, ids in enumerate(shard_plan(normal, workers, ROOT, os.environ))
+            _start_stage(f"shard-{index}", work, ids, shard_env, junit_parts, coverage_files, extra=halt)
+            for index, ids in enumerate(shard_plans)
         ]
         codes.extend(_wait_all(jobs, stop))
     else:

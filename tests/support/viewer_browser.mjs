@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, openSync, readFileSync } from 'node:fs';
 import { closeChrome, readDebugPort } from './debug_port.mjs';
 import { walkRounds } from './frame_nav_walk.mjs';
-import { chromeLogReader, diagnosticsExpression } from './gpu_diag.mjs';
+import { chromeLogReader, diagnosticsExpression, waitForGpuCanvas } from './gpu_diag.mjs';
 import { walkLibrary, walkLibraryRefresh } from './library_walk.mjs';
 import { walkPanelLayout } from './panel_layout_walk.mjs';
 import { walkSliderKeys } from './slider_keys_walk.mjs';
@@ -357,13 +357,12 @@ try {
     // 软件显卡（SwiftShader）在慢机器上建管线、传源图要好几秒，这期间页面照常用服务器出图；
     // 等显卡真正接手（画布出来、框也在）再往下点，不在切换的半路上判断
     step('wait for the WebGPU canvas');
-    out.gpuWaitMs = await evalIn(`(async () => { ${helpers}
-      const t0 = performance.now();
-      const ok = await until(() => document.querySelector('.gpu') && document.querySelector('.gpu .crop-box'), 120000);
-      if (!ok) return null;
-      await wait(600);
-      return Math.round(performance.now() - t0);
-    })()`, 130000);
+    out.gpuWaitMs = await waitForGpuCanvas({
+      evalIn,
+      gpuLog,
+      readyExpr: "Boolean(document.querySelector('.gpu') && document.querySelector('.gpu .crop-box'))",
+      settleMs: 600,
+    });
   }
   out.gpu = await evalIn(`!!document.querySelector('.gpu')`);
   if (mode === 'gpu' && !out.gpu) await collectGpuDiagnostics();
