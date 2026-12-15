@@ -503,10 +503,12 @@ def test_draw_wide_line_and_polygon_fma_regressions(tmp_path: Path) -> None:
         [x1 + unfused_dxmax, y1 - unfused_dymin],
         [x0 + unfused_dxmax, y0 - unfused_dymin],
     ]
-    pil_unfused = canvas_l.copy()
-    ImageDraw.Draw(pil_unfused).polygon([tuple(p) for p in unfused_quad], fill=255)
-    unfused_arr = np.asarray(pil_unfused, dtype=np.uint8)
+    unfused_arr = _cli_ops(canvas_l, [{"op": "draw_polygon", "pts": unfused_quad, "fill": 255}], tmp_path, "unfused_wide")
     check(int(unfused_arr[0, 2]) == 255 and int(np.sum(got_l != unfused_arr)) == 10, "unfused wide line differs by 10 pixels")
+    if pillow_uses_fma():
+        pil_unfused = canvas_l.copy()
+        ImageDraw.Draw(pil_unfused).polygon([tuple(p) for p in unfused_quad], fill=255)
+        same_pixels(unfused_arr, np.asarray(pil_unfused, dtype=np.uint8), "unfused wide line matches FMA Pillow polygon")
 
     # 2. Sol r1 `_polygon_generic` FMA counterexample: edge_x_f32 fused vs unfused differs.
     canvas_p = Image.new("L", (48, 40), 17)

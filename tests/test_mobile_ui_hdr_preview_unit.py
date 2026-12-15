@@ -24,5 +24,5 @@ def test_mobile_ui_hdr_preview_units() -> None:
         text=True,
         timeout=120,
     )
-    if result.returncode != 0 or "ℹ fail 0" not in result.stdout:
+    if result.returncode != 0 or ("ℹ fail 0" not in result.stdout and "# fail 0" not in result.stdout):
         pytest.fail(result.stdout + result.stderr, pytrace=False)

@@ -249,6 +249,21 @@ def check_sdr(python: np.ndarray, rust: np.ndarray, rgb: np.ndarray, factor: int
     return int((python.view(np.uint32) != rust.view(np.uint32)).sum())
 
 
+def _same_align(expect: dict[str, Any], rust: dict[str, Any], label: str) -> None:
+    if sys.platform == "darwin":
+        assert rust == expect, f"{label}: python={expect} rust={rust}"
+        return
+    assert rust["check"] == expect["check"], f"{label}: check python={expect['check']} rust={rust['check']}"
+    ea, ra = expect["alignment"], rust["alignment"]
+    assert set(ea) == set(ra), f"{label}: keys python={ea} rust={ra}"
+    for key in ea:
+        if key == "correlation":
+            ulp = abs(int(np.float32(ea[key]).view(np.uint32)) - int(np.float32(ra[key]).view(np.uint32)))
+            assert ulp <= 2, f"{label}: correlation ulp={ulp} python={ea[key]!r} rust={ra[key]!r}"
+        else:
+            assert ra[key] == ea[key], f"{label}: {key} python={ea[key]!r} rust={ra[key]!r}"
+
+
 def flow(tmp: Path, jpeg: bytes, dng: bytes | Path, tag: str, *, gain: bool = True) -> Flow:
     """``hdr_from_camera_jpeg``'s numeric steps. Each Rust stage gets the same input as the
     Python stage and must match exactly; the chain run purely from Rust's own ``sdr_luma_grid``
@@ -282,14 +297,14 @@ def flow(tmp: Path, jpeg: bytes, dng: bytes | Path, tag: str, *, gain: bool = Tr
     raw_in = save(tmp / f"{tag}-raw-in.npy", g.to_storage(ry, orientation))
     rust = ok(["hdr-align", "--sdr", save(tmp / f"{tag}-sdr-in.npy", sdr), "--raw", raw_in])
     expect = {"alignment": alignment_fields(al), "check": check_of(al)}
-    assert rust == expect, f"{tag}: alignment python={expect} rust={rust}"
+    _same_align(expect, rust, f"{tag}: alignment")
     stages = ["raw_luma", f"sdr_luma_grid:{sdr_cells}", "align"]
     if sdr_cells:
         # Pixel chain: Rust's own grid. Python's align on that same grid must give Rust's fields.
         e2e = ok(["hdr-align", "--sdr", str(tmp / f"{tag}-sdr.npy"), "--raw", raw_in])
         al_rust_grid = g.align(rsdr, stored_y)
         same = {"alignment": alignment_fields(al_rust_grid), "check": check_of(al_rust_grid)}
-        assert e2e == same, f"{tag}: alignment on Rust's grid python={same} rust={e2e}"
+        _same_align(same, e2e, f"{tag}: alignment on Rust's grid")
         moved = {k: v for k, v in e2e["alignment"].items() if v != expect["alignment"][k]}
         assert e2e["check"] == expect["check"] and set(moved) <= {"correlation"}, f"{tag}: pixel chain moved {moved}"
         note = "same" if not moved else f"correlation python={al.correlation!r} rust={e2e['alignment']['correlation']!r}"

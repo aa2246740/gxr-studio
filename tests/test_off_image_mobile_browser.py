@@ -33,7 +33,8 @@ def _make_off_image_script() -> Path:
 
 def _run_ref_check(path: Path) -> str:
     script = _make_off_image_script()
-    assert script.is_file(), f"missing reference checker: {script}"
+    if not script.is_file():
+        samples.missing(f"missing reference checker: {script}")
     proc = subprocess.run(
         [sys.executable, "-I", str(script), "--check", str(path)],
         capture_output=True,

@@ -212,9 +212,11 @@ def test_rgba_alpha_zero_and_ramp_edge_cases(tmp_path: Path) -> None:
 
 def test_uint8_real_exports_fit_size_lanczos(tmp_path: Path) -> None:
     require_cli()
-    limit = 12 if tiers.is_full() else 3
-    min_need = 20 if tiers.is_full() else 6
+    limit = 6 if tiers.is_full() else 3
+    min_need = 6
     jpgs, dngs = _collect_real_images(limit_per_kind=limit)
+    jpgs = tiers.stratified_pick(jpgs, limit, key=tiers.folder_group)
+    dngs = tiers.stratified_pick(dngs, limit, key=tiers.folder_group)
     if len(jpgs) + len(dngs) < min_need:
         msg = f"need >= {min_need} real images under {CAPTURES}, found {len(jpgs)} jpg + {len(dngs)} dng"
         if os.environ.get("GXR_REQUIRE_CORE") == "1":

@@ -16,8 +16,8 @@ from typing import Any
 
 import pytest
 
-from support import samples
 from support.export_pipeline_cases import check
+from support.fixture_pad import synth_jpegs
 from test_mobile_camera_recipe_browser import _prereq
 from test_mobile_ui_browser import _drive
 
@@ -25,20 +25,7 @@ pytestmark = pytest.mark.browser_serial
 
 REPO = Path(__file__).resolve().parents[1]
 DRIVER = REPO / "tests" / "support" / "mobile_grid_tab_browser.mjs"
-FOLDERS = ("r6-field-20261118/card250", "r6-field-20261118/kubik_r6", "r6-field-20261118/vertical", "r6-field-20261118/card249")
 COUNT = 30
-
-
-def _jpgs() -> list[Path]:
-    out: list[Path] = []
-    for name in FOLDERS:
-        folder = samples.captures() / name
-        if not folder.is_dir():
-            samples.missing(f"captures/{folder.name} 不在本机")
-        out += sorted(p for p in folder.iterdir() if p.suffix == ".JPG")
-    if len(out) < COUNT:
-        samples.missing(f"need {COUNT} camera JPGs, found {len(out)}")
-    return out[:COUNT]
 
 
 @pytest.fixture(scope="module")
@@ -48,8 +35,9 @@ def steps(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
 
 def _run(tmp_path: Path) -> dict[str, Any]:
     _prereq()
+    jpgs = synth_jpegs(tmp_path / "jpgs", COUNT)
     report_path = tmp_path / "report.json"
-    manifest = {"files": [str(p) for p in _jpgs()], "count": COUNT, "reportPath": str(report_path)}
+    manifest = {"files": [str(p) for p in jpgs], "count": COUNT, "reportPath": str(report_path)}
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     result = _drive(DRIVER, manifest_path, tmp_path, "", timeout=900)

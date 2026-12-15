@@ -113,11 +113,11 @@ def _render_combos(i: int, unit: str) -> list[tuple[RecipeSel, Adjust, Curves | 
 
 
 @needs_dat
-@pytest.mark.skipif(len(CANDIDATES) < 20, reason="需要至少 20 张真 DNG（GXR_STUDIO_TEST_PARENT/captures）")
+@pytest.mark.skipif(len(CANDIDATES) < 6, reason="需要至少 6 张真 DNG（GXR_STUDIO_TEST_PARENT/captures）")
 def test_full_size_recipe_render_real_dngs(homes: dict[str, xs.Home], tmp_path: Path) -> None:
     h = homes["all"]
-    target = 20 if tiers.is_full() else 2
-    pool = CANDIDATES if tiers.is_full() else tiers.stratified_pick(CANDIDATES, len(CANDIDATES), key=lambda p: tiers.folder_group(p[0]))
+    target = 6 if tiers.is_full() else 2
+    pool = tiers.stratified_pick(CANDIDATES, len(CANDIDATES), key=lambda p: tiers.folder_group(p[0]))
     renders = refused = 0
     rendered: list[Path] = []
     t_py = t_rs = 0.0

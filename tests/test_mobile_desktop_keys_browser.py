@@ -23,8 +23,8 @@ from typing import Any
 
 import pytest
 
-from support import samples
 from support.export_pipeline_cases import check
+from support.fixture_pad import synth_pairs
 from support.lut_cases import cube_text
 from test_g250 import _need_g185_or_g250
 from test_mobile_camera_recipe_browser import _card250_pair, _prereq
@@ -34,38 +34,14 @@ pytestmark = pytest.mark.browser_serial
 
 REPO = Path(__file__).resolve().parents[1]
 DRIVER = REPO / "tests" / "support" / "mobile_desktop_keys_browser.mjs"
-FOLDERS = (
-    "r6-field-20261118/card250",
-    "r6-field-20261118/kubik_r6",
-    "r6-field-20261118/vertical",
-    "r6-field-20261118/card249",
-    "r6-field-20261118/probe251",
-    "hf256-field-20261120/card",
-    "hf258-field-20261120/card",
-)
-
-
-def _pairs(folder: Path) -> list[tuple[Path, Path]]:
-    if not folder.is_dir():
-        samples.missing(f"captures/{folder.name} 不在本机")
-    out: list[tuple[Path, Path]] = []
-    for stem in sorted({p.stem for p in folder.iterdir() if p.suffix.upper() in (".DNG", ".JPG")}):
-        dng = next((p for p in folder.iterdir() if p.stem == stem and p.suffix == ".DNG"), None)
-        jpg = next((p for p in folder.iterdir() if p.stem == stem and p.suffix == ".JPG"), None)
-        if dng is not None and jpg is not None:
-            out.append((dng, jpg))
-    return out
 
 
 def _run(tmp_path: Path) -> dict[str, Any]:
     _prereq()
     _raw250, _lib250, dat250, fx250 = _need_g185_or_g250(250)
     _raw185, _lib185, dat185, fx185 = _need_g185_or_g250(185)
-    pairs = [pair for folder in FOLDERS for pair in _pairs(samples.captures() / folder)]
-    if len(pairs) < 53:
-        samples.missing(f"need 53 RAW+JPG pairs, found {len(pairs)}")
-    pairs = pairs[:53]
     a, b = _card250_pair(1), _card250_pair(3)
+    pairs = [a, b, *synth_pairs(tmp_path / "grid53", 51)]
 
     bad = tmp_path / "R9990001.DNG"
     bad.write_bytes(b"not a tiff")

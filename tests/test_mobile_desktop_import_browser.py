@@ -21,8 +21,9 @@ from typing import Any
 import pytest
 
 from support.export_pipeline_cases import check
+from support.fixture_pad import pad_pairs_by_clone
 from test_g250 import _need_g185_or_g250
-from test_mobile_camera_recipe_browser import _card250_pair, _prereq
+from test_mobile_camera_recipe_browser import _card250_pair, _card250_pairs, _prereq
 from test_mobile_ui_browser import _drive
 
 pytestmark = pytest.mark.browser_serial
@@ -55,7 +56,7 @@ def steps(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     bad_dat.write_bytes(os.urandom(4096))
     card = tmp_path / "card"
     card.mkdir()
-    card_pairs = [_card250_pair(i) for i in range(1, 12)]
+    card_pairs = pad_pairs_by_clone(_card250_pairs(), 11, tmp_path / "card_pad")
     card_files = []
     for pair in card_pairs:
         for src in pair:

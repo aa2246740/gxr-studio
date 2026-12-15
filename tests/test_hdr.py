@@ -170,7 +170,10 @@ def _real(jpg_path: Path, dng_path: Path, tmp_path: Path) -> tuple[bytes, bytes,
 @pytest.mark.parametrize("name", ["R8051532", "R8051627", "R8051653"])
 def test_real_mount_samples(name, tmp_path, imageio_exe):
     """MOUNT 单元（LensInfo 是 0/0）：三项检查 + macOS 上的系统 ImageIO。黑白、夜里灯笼、夜里招牌各一张。"""
-    jpg, out, stats = _real(STREET / "jpg" / f"{name}.JPG", STREET / "dng" / f"{name}.DNG", tmp_path)
+    jpg_p, dng_p = STREET / "jpg" / f"{name}.JPG", STREET / "dng" / f"{name}.DNG"
+    if samples.is_curated() and name != "R8051532" and (not jpg_p.is_file() or not dng_p.is_file()):
+        pytest.skip("curated minimal fixture pack keeps R8051532")
+    jpg, out, stats = _real(jpg_p, dng_p, tmp_path)
     r = hs.check_file(jpg, out)
     assert r["ok"], r["fail"]
     assert 0.3 < stats["gain_max_stops"] <= 2.5
@@ -189,7 +192,10 @@ def test_real_mount_samples(name, tmp_path, imageio_exe):
 @pytest.mark.parametrize("name", ["R8051312", "R8051435", "R8051465"])
 def test_real_50mm_pairs_are_aligned(name, tmp_path):
     """A12 50mm：DNG 和 JPG 逐块都对得上（没有机内畸变校正带来的局部错位），能做 HDR。"""
-    jpg, out, stats = _real(A12_50 / f"{name}.JPG", A12_50 / f"{name}.DNG", tmp_path)
+    jpg_p, dng_p = A12_50 / f"{name}.JPG", A12_50 / f"{name}.DNG"
+    if samples.is_curated() and name != "R8051435" and (not jpg_p.is_file() or not dng_p.is_file()):
+        pytest.skip("curated minimal fixture pack keeps R8051435")
+    jpg, out, stats = _real(jpg_p, dng_p, tmp_path)
     al = stats["alignment"]
     assert al["correlation"] > 0.8 and al["shift"] == [0, 0] and al["scale"] == 1.0 and al["tiles_moved"] == 0
     assert hs.check_file(jpg, out)["ok"]
@@ -197,9 +203,12 @@ def test_real_50mm_pairs_are_aligned(name, tmp_path):
 
 @needs_50mm
 def test_real_pair_with_wrong_dng_is_unsupported():
-    jpg = (A12_50 / "R8051312.JPG").read_bytes()
+    jpg_p, wrong_dng = A12_50 / "R8051312.JPG", A12_50 / "R8051313.DNG"
+    if not jpg_p.is_file() or not wrong_dng.is_file():
+        jpg_p, wrong_dng = A12_50 / "R8051435.JPG", samples.a12_50_samples() / "R8051145.DNG"
+    jpg = jpg_p.read_bytes()
     with pytest.raises(g.HdrUnsupported):
-        g.hdr_from_camera_jpeg(jpg, g.raw_luma(open_dng(A12_50 / "R8051313.DNG")))
+        g.hdr_from_camera_jpeg(jpg, g.raw_luma(open_dng(wrong_dng)))
 
 
 @hs.needs_imageio

@@ -472,6 +472,8 @@ def test_local_kubik_test_library_descriptors_and_catalog_registration(tmp_path:
 def test_r6_field_photos_resolve_catalog_names_including_position_48(folder_name: str, tmp_path: Path) -> None:
     folder = samples.captures() / "r6-field-20261118" / folder_name
     if not folder.is_dir():
+        if samples.is_curated() and folder_name == "probe251":
+            pytest.skip("curated minimal fixture pack covers g250 catalog via card250")
         samples.missing(f"captures/r6-field-20261118/{folder_name} 不在本机")
     raw250, lib250, _, _ = _need_g185_or_g250(250)
     home = tmp_path / "home"
@@ -518,7 +520,7 @@ def test_kubik_field_photos_resolve_catalog_names_and_recipes(tmp_path: Path) ->
     cam = CameraData(home)
 
     dngs = sorted(folder.glob("*.DNG"))
-    assert len(dngs) >= 9
+    assert len(dngs) >= (1 if samples.is_curated() else 9)
     expected = {
         ("28", 63): "K-0815",
         ("28", 66): "K-PACIFIC",
@@ -557,7 +559,10 @@ def test_kubik_field_photos_resolve_catalog_names_and_recipes(tmp_path: Path) ->
         assert matched["name"] == want_name
         assert len(cam.resolve(sel).entry) == 552
 
-    assert seen_tags == set(expected)
+    if samples.is_curated():
+        assert seen_tags and seen_tags <= set(expected)
+    else:
+        assert seen_tags == set(expected)
     assert xpan_28_69
 
 

@@ -55,7 +55,15 @@ def _bits(x: float) -> int:
 
 
 def _pair(pin: tuple[str, str]) -> tuple[Path, Path]:
-    dng = samples.pinned_capture(*pin)
+    if sys.platform != "darwin":
+        pytest.skip("macOS libSystem drift pin applies only to darwin")
+    if samples.is_curated():
+        try:
+            dng = samples.pinned_capture(*pin)
+        except (pytest.skip.Exception, pytest.fail.Exception):
+            pytest.skip("curated minimal fixture pack omits macOS libSystem drift pins")
+    else:
+        dng = samples.pinned_capture(*pin)
     jpg = dng.with_suffix(".JPG")
     if not jpg.is_file():
         samples.missing(f"pinned capture {pin[0]} has no JPG")

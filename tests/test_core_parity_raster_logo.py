@@ -468,12 +468,13 @@ def test_logo_fit_coverage_comp_gate_a_and_listed_gate_b_points() -> None:
         # Negative control: macOS host pow oracle fails bit-exact match and reproduces real Python;
         # on non-macOS hosts (e.g. Linux glibc) host pow stays within 1 ULP of Rust libm.
         host_bits = int(np.float64(coverage_comp(float(info_dict["coverage"]))).view(np.uint64))
-        assert host_bits == int(np.float64(expected_host["coverage_comp"]).view(np.uint64)), idx
+        exp_host_bits = int(np.float64(expected_host["coverage_comp"]).view(np.uint64))
         if sys.platform == "darwin":
-            assert host_bits == py_bits, idx
+            assert host_bits == exp_host_bits == py_bits, idx
             assert coverage_comp(float(info_dict["coverage"])) == py_val, idx
             assert got_bits != host_bits and abs(got_bits - host_bits) == 1, idx
         else:
+            assert abs(host_bits - exp_host_bits) <= 1, idx
             assert abs(got_bits - host_bits) <= 1, idx
 
 

@@ -302,9 +302,11 @@ def test_capture_scanners_skip_raw_compression_7(tmp_path: Path, monkeypatch: py
 @pytest.mark.skipif(DAT is None, reason="没有 g127 DAT")
 def test_raw_branches_real_pairs_match_export_finish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned_icc: bytes) -> None:
     all_pairs = [(d, j) for d, j in xs.real_pairs(20) if j is not None]
-    if len(all_pairs) < 20:
-        missing("captures/ 里不足 20 对 RAW+JPG（export-pipeline）")
-    pairs = tiers.tier_pick(all_pairs, len(RAW_CASES), key=lambda p: tiers.folder_group(p[0]))
+    if len(all_pairs) < len(RAW_CASES):
+        missing(f"captures/ 里不足 {len(RAW_CASES)} 对 RAW+JPG（export-pipeline）")
+    pairs = tiers.stratified_pick(
+        all_pairs, min(len(all_pairs), 12 if tiers.is_full() else len(RAW_CASES)), key=lambda p: tiers.folder_group(p[0])
+    )
     h = xs.make_home(tmp_path / "home", DAT)
     tally: dict[str, int] = {}
     libm = {"cases": 0, "base_values": 0, "canvas_values": 0, "files": 0}

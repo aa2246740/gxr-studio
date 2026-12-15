@@ -17,7 +17,10 @@ const ID = { jpeg: idOf(jpeg), jpeg2: idOf(jpeg2), raw: idOf(raw) };
 const FILES = [jpeg, jpeg2, raw];
 
 const FORBIDDEN_PORTS = new Set([60887, 18772, 18801, 18802, 18803, 5290]);
-const CHROMIUM_ARGS = ['--enable-unsafe-webgpu', '--use-angle=metal'];
+const CHROMIUM_ARGS =
+  process.platform === 'darwin'
+    ? ['--enable-unsafe-webgpu', '--use-angle=metal']
+    : ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader'];
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.zip': 'application/zip', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml' };
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 };
 const LANDSCAPE = { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 };

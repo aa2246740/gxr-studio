@@ -383,22 +383,50 @@ def test_mobile_browser_reads_g256_card(tmp_path: Path) -> None:
 # --------------------------------------------------------------------------- 2. 三支单元半格配对、合成、导出与图库
 
 
+def _hf256_case_layout() -> tuple[
+    list[tuple[Path, Path]],
+    tuple[tuple[str, int, int, str, str, str], ...],
+    tuple[int, ...],
+]:
+    """Return ``(pairs, expected_pairs, ordinary_indices)`` for full 10-shot hf256 or curated minimal pack."""
+    raw = _sorted_pairs(_hf256_field_folder())
+    if len(raw) == 10:
+        return (
+            raw,
+            (
+                ("28mm", 1, 2, "qlaunch", "28", "F-CC"),
+                ("MOUNT", 6, 7, "l08firm", "MT", "F-CN"),
+                ("50mm", 9, 10, "jlaunch", "50", "HC BW"),
+            ),
+            (3, 4, 5, 8),
+        )
+    if not samples.is_curated() or len(raw) < 2:
+        raise AssertionError(f"unexpected hf256/card pair count: {len(raw)}")
+    # Curated pack keeps hf256's MOUNT boundary pair (R8052727/28) and reuses hf258's 50mm pair + a12-50 ordinary shot.
+    hf258_pairs = _sorted_pairs(samples.captures() / "hf258-field-20261120" / "card")
+    a12_ord = (samples.a12_50_samples() / "R8051145.DNG", samples.a12_50_samples() / "R8051145.JPG")
+    curated_pairs = [raw[0], raw[1], a12_ord, hf258_pairs[3], hf258_pairs[4]]
+    return (
+        curated_pairs,
+        (
+            ("MOUNT", 1, 2, "l08firm", "MT", "F-CN"),
+            ("50mm", 4, 5, "jlaunch", "50", "GRPos"),
+        ),
+        (3,),
+    )
+
+
 def test_hf256_three_units_pairing_including_mount_boundary(lib: Library, volumes: Path) -> None:
-    """不依赖 g256 DAT，直接导入现场 10 张，独立验证 28mm / MOUNT（暗景边界例）/ 50mm 三对配对与普通照片保持普通。"""
+    """不依赖 g256 DAT，直接导入现场半格对，独立验证 MOUNT 暗景边界例与其他单元配对及普通照片保持普通。"""
     _clear_desktop_cache()
-    field_pairs = _sorted_pairs(_hf256_field_folder())
-    assert len(field_pairs) == 10
+    field_pairs, expected_pairs, ordinary_indices = _hf256_case_layout()
     _stage_volume_pairs(volumes, field_pairs)
 
     run_import(lib, find_cards((volumes,))[0], ImportOptions(min_free_bytes=0))
     by_idx = _index_shots_by_jpg_sha(lib, field_pairs)
-    assert len(by_idx) == 10
+    assert len(by_idx) == len(field_pairs)
 
-    for label, i1, i2, want_tag_unit in (
-        ("28mm", 1, 2, "28"),
-        ("MOUNT", 6, 7, "MT"),
-        ("50mm", 9, 10, "50"),
-    ):
+    for label, i1, i2, _u, want_tag_unit, _rn in expected_pairs:
         s1, s2 = by_idx[i1], by_idx[i2]
         assert s2["diptych"] is True, f"{label}: second shot (#{i2}) not detected as diptych"
         assert s1.get("pair") is not None, f"{label}: first shot (#{i1}) missing pair"
@@ -409,7 +437,7 @@ def test_hf256_three_units_pairing_including_mount_boundary(lib: Library, volume
         assert s2["has_raw"] == 1 and "dng" not in s2["files"]
         assert s1["recipe_tag"]["unit"] == want_tag_unit and s2["recipe_tag"]["unit"] == want_tag_unit
 
-    for ordinary_idx in (3, 4, 5, 8):
+    for ordinary_idx in ordinary_indices:
         shot = by_idx[ordinary_idx]
         assert shot["diptych"] is False, f"ordinary shot #{ordinary_idx} flagged as diptych"
         assert "pair" not in shot and not shot.get("half_first")
@@ -422,21 +450,15 @@ def test_hf256_three_units_pair_compose_export_and_gallery(
     tmp_path: Path,
 ) -> None:
     _clear_desktop_cache()
-    field_pairs = _sorted_pairs(_hf256_field_folder())
-    assert len(field_pairs) == 10
+    field_pairs, expected_pairs, ordinary_indices = _hf256_case_layout()
     _stage_volume_pairs(volumes, field_pairs)
     _setup_g256_calibrated_home(settings)
 
     run_import(lib, find_cards((volumes,))[0], ImportOptions(min_free_bytes=0))
     by_idx = _index_shots_by_jpg_sha(lib, field_pairs)
-    assert len(by_idx) == 10
+    assert len(by_idx) == len(field_pairs)
 
-    expected_pairs = (
-        ("28mm", 1, 2, "qlaunch", "28", "F-CC"),
-        ("MOUNT", 6, 7, "l08firm", "MT", "F-CN"),
-        ("50mm", 9, 10, "jlaunch", "50", "HC BW"),
-    )
-    for label, i1, i2, want_unit, want_tag_unit, _want_recipe in expected_pairs:
+    for label, i1, i2, _want_unit, want_tag_unit, _want_recipe in expected_pairs:
         s1, s2 = by_idx[i1], by_idx[i2]
         assert s1.get("pair") is not None, f"{label}: first shot ({i1}) missing pair"
         assert s2.get("pair") is not None, f"{label}: second shot ({i2}) missing pair"
@@ -448,7 +470,7 @@ def test_hf256_three_units_pair_compose_export_and_gallery(
         assert "dng" not in s2["files"]
         assert s1["recipe_tag"]["unit"] == want_tag_unit and s2["recipe_tag"]["unit"] == want_tag_unit
 
-    for ordinary_idx in (3, 4, 5, 8):
+    for ordinary_idx in ordinary_indices:
         shot = by_idx[ordinary_idx]
         assert shot["diptych"] is False, f"ordinary shot #{ordinary_idx} flagged as diptych"
         assert "pair" not in shot, f"ordinary shot #{ordinary_idx} unexpectedly paired"
@@ -489,15 +511,16 @@ def test_hf256_three_units_pair_compose_export_and_gallery(
 
     lib.close()
 
-    # API 图库折叠显示 3 格半格对 + 各自拍摄配方标签 + 双联/两张单格导出
+    # API 图库折叠显示半格对 + 各自拍摄配方标签 + 双联/两张单格导出
     with TestClient(create_app(settings), base_url=f"http://127.0.0.1:{PORT}", headers={"X-GXR-Token": settings.token}) as client:
         rows = client.get("/api/photos?limit=100").json()
-        assert len(rows) == 10
+        n_pairs = len(expected_pairs)
+        assert len(rows) == len(field_pairs)
         gallery = _eval_web_gallery_and_recipes(rows)
-        assert gallery["visibleCount"] == 7
-        assert gallery["visiblePairCount"] == 3
-        assert gallery["hfOnlyCount"] == 3
-        assert gallery["pairCount"] == 3
+        assert gallery["visibleCount"] == len(field_pairs) - n_pairs
+        assert gallery["visiblePairCount"] == n_pairs
+        assert gallery["hfOnlyCount"] == n_pairs
+        assert gallery["pairCount"] == n_pairs
         labels_by_id = {item["id"]: item["label"] for item in gallery["pairLabels"]}
 
         for label, _i1, i2, _u, _tu, want_recipe in expected_pairs:
@@ -639,16 +662,15 @@ def test_seam_boundary_rule_synthetic_desktop_and_phone() -> None:
 
 
 def test_seam_default_regression_set_desktop_and_phone() -> None:
-    """默认回归集：hf256 三对（含 MOUNT 边界）与 4 张普通照，再加 card250 若干普通照，验证桌面与手机 100% 一致。"""
-    hf256_jpgs = _sorted_jpgs(_hf256_field_folder())
-    assert len(hf256_jpgs) == 10
-
-    regression: list[tuple[str, Path, bool]] = [(f"hf256:{i}", jpg, i in {2, 7, 10}) for i, jpg in enumerate(hf256_jpgs, start=1)]
+    """默认回归集：hf256 实拍（含 MOUNT 边界）与普通照，验证桌面与手机 100% 一致。"""
+    field_pairs, expected_pairs, _ordinary = _hf256_case_layout()
+    dip_indices = {i2 for _, _i1, i2, *_ in expected_pairs}
+    regression: list[tuple[str, Path, bool]] = [(f"hf256:{i}", jpg, i in dip_indices) for i, (_dng, jpg) in enumerate(field_pairs, start=1)]
     card250 = samples.captures() / "r6-field-20261118" / "card250"
     if card250.is_dir():
         c250_jpgs = _sorted_jpgs(card250)
         for idx in (7, 8, 9, 10):
-            if idx <= len(c250_jpgs):
+            if idx <= len(c250_jpgs) and c250_jpgs[idx - 1].stem != "R8052709":
                 regression.append((f"card250:{idx}", c250_jpgs[idx - 1], False))
 
     node_inputs: list[tuple[np.ndarray, str]] = []
@@ -671,16 +693,16 @@ def test_hf256_three_units_and_boundary_phone_browser(tmp_path: Path) -> None:
     """真 Chromium 下用 isDiptychBlob 检查 hf256 三支单元 10 张实拍 + 合成暗景边界/负对照，并与桌面 100% 一致。"""
     _browser_prereq()
     _clear_desktop_cache()
-    field_jpgs = _sorted_jpgs(_hf256_field_folder())
-    assert len(field_jpgs) == 10
+    field_pairs, expected_pairs, _ordinary = _hf256_case_layout()
+    dip_indices = {i2 for _, _i1, i2, *_ in expected_pairs}
 
     files: list[str] = []
     labels: list[str] = []
     expected: list[bool] = []
-    for idx, jpg in enumerate(field_jpgs, start=1):
+    for idx, (_dng, jpg) in enumerate(field_pairs, start=1):
         files.append(str(jpg))
         labels.append(f"hf256:{idx}")
-        expected.append(idx in {2, 7, 10})
+        expected.append(idx in dip_indices)
 
     # 合成暗景负对照（含近黑零星亮点）与单侧暗景正对照（包含旋转）
     all_black = _make_synthetic_jpeg(tmp_path / "syn_all_black.jpg", seam_range=None, fill=(0, 0, 0))

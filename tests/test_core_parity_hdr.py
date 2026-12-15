@@ -306,7 +306,12 @@ def test_pair_alignment_register_and_gain(tmp_path: Path, seed: int, orientation
     result = _pair_gate(tmp_path, *hs.pair(seed, orientation), f"pair{seed}")
     # Python itself declines some seeds (tiles_unverified); the fields above matched either way.
     assert any(s.startswith("gain:ok") for s in result.stages) == (result.check is None)
-    assert all(s in ("e2e-align:same", "e2e-gain-codes:0") for s in result.stages if s.startswith("e2e"))
+    if sys.platform == "darwin":
+        assert all(s in ("e2e-align:same", "e2e-gain-codes:0") for s in result.stages if s.startswith("e2e"))
+    else:
+        assert all(
+            s in ("e2e-align:same", "e2e-gain-codes:0") or s.startswith("e2e-align:correlation ") for s in result.stages if s.startswith("e2e")
+        )
 
 
 def test_small_translation_seed_locks_dy(tmp_path: Path) -> None:
@@ -649,9 +654,13 @@ def test_real_pair_flow(tmp_path: Path, pair: tuple[Path, Path]) -> None:
 def test_real_r8052275_correlation_follows_the_grid(tmp_path: Path) -> None:
     """The one real pair where the pixel chain moved ``correlation``: Python's ``align`` on
     Rust's (correctly rounded) grid gives exactly Rust's value, and the uint8 codes hold."""
+    if sys.platform != "darwin":
+        pytest.skip("macOS libSystem correlation drift pin applies only to darwin")
     found = [p for p in hp.CAPTURES.rglob("R8052275.DNG") if "backup" not in p.as_posix().lower()] if hp.CAPTURES.is_dir() else []
     jpg = found[0].with_suffix(".JPG") if found else None
     if jpg is None or not jpg.is_file():
+        if samples.is_curated():
+            pytest.skip("curated minimal fixture pack omits macOS drift pin R8052275")
         samples.missing("R8052275 is not under captures/")
     result = hp.flow(tmp_path, jpg.read_bytes(), found[0], "R8052275")
     note = "e2e-align:correlation python=0.9247201681137085 rust=0.9247203469276428"

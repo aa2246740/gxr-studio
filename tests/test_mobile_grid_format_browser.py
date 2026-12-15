@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from support import samples
+from support import mobile_ui_export as mue
 from support.export_pipeline_cases import check
 from test_mobile_camera_recipe_browser import _prereq
 from test_mobile_ui_browser import _drive
@@ -29,18 +29,7 @@ DRIVER = REPO / "tests" / "support" / "mobile_grid_format_browser.mjs"
 
 
 def _pairs() -> list[tuple[Path, Path]]:
-    folder = samples.a12_50_samples()
-    if not folder.is_dir():
-        samples.missing("captures/a12-50 样本不在本机")
-    out: list[tuple[Path, Path]] = []
-    for stem in sorted({p.stem for p in folder.iterdir() if p.suffix.upper() in (".DNG", ".JPG")}):
-        dng = next((p for p in folder.iterdir() if p.stem == stem and p.suffix.upper() == ".DNG"), None)
-        jpg = next((p for p in folder.iterdir() if p.stem == stem and p.suffix.upper() == ".JPG"), None)
-        if dng is not None and jpg is not None:
-            out.append((dng, jpg))
-    if len(out) < 4:
-        samples.missing(f"a12-50: need 4 RAW+JPG pairs, found {len(out)}")
-    return out[:4]
+    return mue.real_pairs(4)
 
 
 @pytest.fixture(scope="module")

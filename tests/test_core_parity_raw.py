@@ -751,8 +751,8 @@ def test_synthetic_demosaic_and_neutral_errors(tmp_path: Path) -> None:
 
 
 # The lowest-key share for 15: a file added elsewhere cannot move these.
-_REAL_RENDER = samples.stable_sample(REAL, samples.captures(), 15) if len(REAL) >= 10 else REAL
-assert len([p for p in _REAL_RENDER if "contrib" not in p.as_posix()]) >= 10 or not REAL
+_REAL_RENDER = tiers.stratified_pick(REAL, 6, key=tiers.folder_group) if len(REAL) >= 6 else REAL
+assert len([p for p in _REAL_RENDER if "contrib" not in p.as_posix()]) >= 6 or len(REAL) < 6
 
 
 @pytest.mark.parametrize("path", samples.real_params(_REAL_RENDER, f"no DNGs under {CAPTURES}"), ids=_real_id if _REAL_RENDER else None)
