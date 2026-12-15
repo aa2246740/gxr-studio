@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from support import samples
 from support.export_pipeline_cases import check
 from test_mobile_ui_browser import MODULES, PKG, RUNTIME, SAMPLES, _drive, _need, _pairs
 
@@ -34,7 +35,8 @@ HDR_NO_RAW = "HDR 需要 RAW 文件"
 
 def _run(tmp: Path, part: str) -> dict[str, Any]:
     files = _pairs()
-    _need(len(files) >= 6, f"need three DNG+JPG pairs in {SAMPLES}")
+    if len(files) < 6:
+        samples.missing(f"need three DNG+JPG pairs in {SAMPLES}")
     _need(PKG.is_file(), "wasm package is missing; run make core-wasm")
     _need(MODULES.is_dir(), "mobile/node_modules is missing")
     _need(RUNTIME.is_file(), "pinned Playwright runtime is missing")

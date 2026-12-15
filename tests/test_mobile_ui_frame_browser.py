@@ -31,8 +31,8 @@ def _make_logo_png(dest: Path) -> Path:
 
 def test_mobile_ui_frame_browser(tmp_path: Path) -> None:
     files = _pairs()
-    samples.need_sample(len(files) >= 2, f"need a DNG+JPG pair in {REPO}")
-    _need(len(files) >= 2, "need a DNG+JPG pair")
+    if len(files) < 2:
+        samples.missing(f"need a DNG+JPG pair in {REPO}")
     _need(PKG.is_file(), "wasm package is missing; run make core-wasm")
     _need(MODULES.is_dir(), "mobile/node_modules is missing")
     _need(shutil.which("node") is not None, "node is required")

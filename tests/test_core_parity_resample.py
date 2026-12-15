@@ -221,8 +221,6 @@ def test_uint8_real_exports_fit_size_lanczos(tmp_path: Path) -> None:
         dngs = tiers.stratified_pick(dngs, limit, key=tiers.folder_group)
     if len(jpgs) + len(dngs) < min_need:
         msg = f"need >= {min_need} real images under {CAPTURES}, found {len(jpgs)} jpg + {len(dngs)} dng"
-        if os.environ.get("GXR_REQUIRE_CORE") == "1":
-            pytest.fail(msg)
         sample_files.missing(msg)
 
     images: list[tuple[str, np.ndarray]] = []

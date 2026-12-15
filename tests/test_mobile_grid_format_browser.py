@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from support import mobile_ui_export as mue
+from support import samples
 from support.export_pipeline_cases import check
 from test_mobile_camera_recipe_browser import _prereq
 from test_mobile_ui_browser import _drive
@@ -29,7 +30,10 @@ DRIVER = REPO / "tests" / "support" / "mobile_grid_format_browser.mjs"
 
 
 def _pairs() -> list[tuple[Path, Path]]:
-    return mue.real_pairs(4)
+    pairs = mue.real_pairs(4)
+    if len(pairs) < 4:
+        samples.missing(f"need 4 RAW+JPG pairs under {samples.captures()}, found {len(pairs)}")
+    return pairs[:4]
 
 
 @pytest.fixture(scope="module")

@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 
 from support import mobile_ui_export as mue
+from support import samples
 from support.export_pipeline_cases import check
 from test_mobile_camera_recipe_browser import _prereq
 from test_mobile_ui_browser import _drive
@@ -40,7 +41,10 @@ APPLEDOUBLE = b"\x00\x05\x16\x07\x00\x02\x00\x00" + b"\x00" * 120
 
 
 def _pairs() -> list[tuple[Path, Path]]:
-    return mue.real_pairs(3)
+    pairs = mue.real_pairs(3)
+    if len(pairs) < 3:
+        samples.missing(f"need 3 RAW+JPG pairs under {samples.captures()}, found {len(pairs)}")
+    return pairs[:3]
 
 
 def _tree(root: Path, files: list[str]) -> dict[str, Any]:

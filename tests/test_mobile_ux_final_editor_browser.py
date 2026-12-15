@@ -26,6 +26,7 @@ from typing import Any
 import pytest
 
 from gxr_studio.camdata import calib_export, store
+from support import samples
 from support.mobile_ui_calib import pack_files
 from test_g250 import _need_g185_or_g250
 from test_mobile_ui_browser import PKG, RUNTIME, _drive, _need, _pairs
@@ -66,7 +67,8 @@ def _run(tmp_path: Path) -> dict[str, Any]:
     _need(RUNTIME.is_file(), "pinned Playwright runtime is missing")
     _need(PKG.is_file(), "wasm package is missing; run make core-wasm")
     files = _pairs()[:4]
-    _need(len(files) == 4, "need two a12-50 DNG+JPG pairs")
+    if len(files) < 4:
+        samples.missing("need two a12-50 DNG+JPG pairs")
     raw250, lib250, dat250, fx250 = _need_g185_or_g250(250)
     _parsed, entries = store.entries_from_dat(raw250, library=lib250)
     pack = pack_files({name: entries[(unit, 4)] for unit, name in enumerate(("jlaunch", "qlaunch", "l08firm"))})
@@ -208,7 +210,8 @@ def test_wide_computer_panel_fits_all_knobs(tmp_path: Path) -> None:
     _need(RUNTIME.is_file(), "pinned Playwright runtime is missing")
     _need((WIDE_DIST / "index.html").is_file(), "mobile/dist is missing; run make mobile-build")
     files = _pairs()[:2]
-    _need(len(files) == 2, "need one a12-50 DNG+JPG pair")
+    if len(files) < 2:
+        samples.missing("need one a12-50 DNG+JPG pair")
     _raw, _lib, dat250, fx250 = _need_g185_or_g250(250)
     out = tmp_path / "report.json"
     manifest = tmp_path / "manifest.json"

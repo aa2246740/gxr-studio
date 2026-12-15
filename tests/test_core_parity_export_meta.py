@@ -10,7 +10,6 @@ import hashlib
 import io
 import json
 import math
-import os
 import shutil
 import struct
 import subprocess
@@ -56,8 +55,6 @@ REAL_JPGS = tiers.stratified_pick(_real_files((".JPG", ".JPEG")), 12, key=tiers.
 
 
 def _missing(msg: str) -> None:
-    if os.environ.get("GXR_REQUIRE_CORE") == "1":
-        pytest.fail(msg)
     sample_files.missing(msg)
 
 

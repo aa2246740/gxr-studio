@@ -8,7 +8,6 @@ A miss reports the first index and both values.
 
 from __future__ import annotations
 
-import os
 import struct
 from collections import Counter
 from dataclasses import asdict
@@ -163,8 +162,6 @@ def test_real_sample_set() -> None:
     """The Pro has real DNGs. The count and the unit mix are what the spread selected."""
     require_cli()
     if not REAL:
-        if os.environ.get("GXR_REQUIRE_CORE") == "1":
-            pytest.fail(f"no DNGs under {CAPTURES}")
         samples.missing(f"no DNGs under {CAPTURES}")
     units = Counter(path.relative_to(CAPTURES).parts[0] for path in REAL)
     print(f"real_dngs={len(REAL)} units={dict(sorted(units.items()))}")
@@ -646,8 +643,7 @@ def test_wb_block_uses_the_crop_row(tmp_path: Path) -> None:
     wide = _write(tmp_path, "cfa3", image, cfa=((0, 1, 2), (1, 2, 0), (2, 0, 1)))
     _expect_wb(wide, 0, 1, tmp_path)
     if not REAL:
-        if os.environ.get("GXR_REQUIRE_CORE") == "1":
-            pytest.fail("no real DNGs for wb-block")
+        samples.need_sample(False, "no real DNGs for wb-block")
         return
     for path in REAL[:7]:
         for y0 in (0, 1, 17):

@@ -24,8 +24,8 @@ DRIVER = REPO / "tests" / "support" / "mobile_ui_regress.mjs"
 
 
 def _prerequisites(files: list[Path]) -> None:
-    samples.need_sample(len(files) >= 2, f"need a DNG+JPG pair in {SAMPLES}")
-    _need(len(files) >= 2, f"need a DNG+JPG pair in {SAMPLES}")
+    if len(files) < 2:
+        samples.missing(f"need a DNG+JPG pair in {SAMPLES}")
     _need(PKG.is_file(), "wasm package is missing; run make core-wasm")
     _need(MODULES.is_dir(), "mobile/node_modules is missing")
     _need(RUNTIME.is_file(), "pinned Playwright runtime is missing")

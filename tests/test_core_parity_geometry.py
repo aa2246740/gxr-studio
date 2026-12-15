@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 from pathlib import Path
 from typing import Any
 
@@ -564,8 +563,6 @@ def test_final_box_on_real_dng_dimensions() -> None:
     require_cli()
     sizes = _real_dng_sizes()
     if not sizes:
-        if os.environ.get("GXR_REQUIRE_CORE") == "1":
-            pytest.fail(f"no DNGs under {CAPTURES}")
         samples.missing(f"no DNGs under {CAPTURES}")
     seen: dict[tuple[int, int], str] = {}
     for rel, w, h in sizes:

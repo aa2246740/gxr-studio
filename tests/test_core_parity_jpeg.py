@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
 from pathlib import Path
 from typing import Any
 
@@ -284,9 +283,7 @@ def test_real_exported_arrays_gate_a_and_b(tmp_path: Path) -> None:
     require_cli()
     if len(REAL_DNGS) < len(_NAMED_REAL_REL_PATHS):
         missing = [rel for rel in _NAMED_REAL_REL_PATHS if not (CAPTURES / rel).is_file()]
-        if os.environ.get("GXR_REQUIRE_CORE") == "1":
-            pytest.fail(f"missing {len(missing)} named real DNGs under {CAPTURES}: {missing[:3]}")
-        samples.missing(f"missing named real DNGs under {CAPTURES}")
+        samples.missing(f"missing {len(missing)} named real DNGs under {CAPTURES}: {missing[:3]}")
 
     for idx, dng_path in enumerate(REAL_DNGS):
         dng = open_dng(dng_path)
@@ -312,9 +309,7 @@ def test_real_cropped_non16_arrays_gate_a_and_b(tmp_path: Path) -> None:
     """F2 regression: real arrays cropped to non-16-aligned odd and even sizes at all 3 tiers."""
     require_cli()
     if len(REAL_DNGS) < len(_NAMED_REAL_REL_PATHS):
-        if os.environ.get("GXR_REQUIRE_CORE") == "1":
-            pytest.fail(f"need all {len(_NAMED_REAL_REL_PATHS)} named real DNGs under {CAPTURES}, found {len(REAL_DNGS)}")
-        samples.missing(f"need named real DNGs under {CAPTURES}")
+        samples.missing(f"need all {len(_NAMED_REAL_REL_PATHS)} named real DNGs under {CAPTURES}, found {len(REAL_DNGS)}")
 
     if samples.is_curated(CAPTURES):
         crop_specs = [
