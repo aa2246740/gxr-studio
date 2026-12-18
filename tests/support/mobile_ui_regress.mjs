@@ -111,9 +111,21 @@ function asFiles(files) {
 async function pick(page, files) {
   await page.locator('input.filepick:not(.calibpick)').setInputFiles(asFiles(files));
   await page.waitForFunction(() => {
+    if (document.querySelector('.app')?.dataset.screen === 'editor') return Boolean(document.querySelector('.editor')?.dataset.photo);
     const sub = document.querySelector('.nav small');
     return sub && !sub.textContent.includes('正在读取') && document.querySelectorAll('.cell').length > 0 && !document.querySelector('.cell.skel');
   }, null, { timeout: 120_000 });
+  if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen === 'grid')) {
+    await page.waitForSelector('.app[data-screen="editor"]', { timeout: 300 }).catch(() => null);
+  }
+  if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen === 'editor')) {
+    await page.getByRole('button', { name: '照片', exact: true }).click();
+    await page.waitForSelector('.app[data-screen="grid"]', { timeout: 30_000 });
+    await page.waitForFunction(() => {
+      const sub = document.querySelector('.nav small');
+      return sub && !sub.textContent.includes('正在读取') && document.querySelectorAll('.cell').length > 0 && !document.querySelector('.cell.skel');
+    }, null, { timeout: 30_000 });
+  }
 }
 
 function gridIds(page) {
@@ -139,7 +151,7 @@ async function editorState(page) {
 }
 
 async function setGridOrder(page, order) {
-  await page.locator('.nav .nb.plain').click();
+  await page.locator('.nav .nb.plain[aria-label="更多"]').click();
   await page.locator(`.ms [data-order="${order}"]`).click();
   await page.waitForFunction(() => !document.querySelector('.ms'));
 }

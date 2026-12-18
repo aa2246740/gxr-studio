@@ -58,6 +58,7 @@ const picker = (page) => page.locator('input.filepick:not(.calibpick)');
 async function waitGrid(page, n) {
   await page.waitForFunction(
     (want) => {
+      if (want === 1 && document.querySelector('.app')?.dataset.screen === 'editor') return Boolean(document.querySelector('.editor')?.dataset.photo);
       const sub = document.querySelector('.nav small');
       return sub && !sub.textContent.includes('正在读取') && document.querySelectorAll('.cell').length === want && !document.querySelector('.cell.skel');
     },
@@ -67,6 +68,27 @@ async function waitGrid(page, n) {
     const cells = await page.evaluate(() => document.querySelectorAll('.cell').length);
     throw new Error(`grid has ${cells} photos, want ${n}`);
   });
+  if (n === 1) {
+    await page.waitForFunction(() => !window.__gxrBook?.datBusy, null, { timeout: 60_000 });
+    if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen === 'grid')) {
+      await page.waitForSelector('.app[data-screen="editor"]', { timeout: 300 }).catch(() => null);
+    }
+    if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen === 'editor')) {
+      if (await page.evaluate(() => Boolean(window.__gxrBook?.dat) && document.querySelector('.app')?.dataset.gpu === '1')) {
+        await waitRaw(page, 1);
+      }
+      await page.getByRole('button', { name: '照片', exact: true }).click();
+      await page.waitForSelector('.app[data-screen="grid"]', { timeout: 30_000 });
+      await page.waitForFunction(
+        (want) => {
+          const sub = document.querySelector('.nav small');
+          return sub && !sub.textContent.includes('正在读取') && document.querySelectorAll('.cell').length === want && !document.querySelector('.cell.skel');
+        },
+        n,
+        { timeout: 30_000 },
+      );
+    }
+  }
 }
 
 /** 选一个文件夹：给选择框临时加上 webkitdirectory，Chromium 给每个文件填 webkitRelativePath（和「选文件夹」一样）。 */

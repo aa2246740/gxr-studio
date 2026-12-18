@@ -154,11 +154,15 @@ try {
   await page.waitForSelector('.app[data-core="1"]', { timeout: 60_000 });
   await page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.files);
   await page.waitForFunction(
-    () => !document.querySelector('.nav small')?.textContent?.includes('正在读取') && document.querySelectorAll('.cell').length >= 1,
+    () =>
+      (document.querySelector('.app')?.dataset.screen === 'editor' && Boolean(document.querySelector('.editor')?.dataset.photo)) ||
+      (!document.querySelector('.nav small')?.textContent?.includes('正在读取') && document.querySelectorAll('.cell').length >= 1),
     null,
     { timeout: 60_000 },
   );
-  await page.locator('.cell').first().click();
+  if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen !== 'editor')) {
+    await page.locator('.cell').first().click();
+  }
   await page.waitForSelector('.editor', { timeout: 30_000 });
   const askLater = page.locator('.ask-sheet button', { hasText: '先不用' });
   if (await askLater.isVisible({ timeout: 2_000 }).catch(() => false)) {

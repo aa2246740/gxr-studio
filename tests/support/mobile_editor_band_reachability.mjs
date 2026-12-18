@@ -74,7 +74,7 @@ export async function runReachability(page, session, ctx) {
 
   // 3. 调整：10 个参数 + 全部重置 + 浮窗直方图 + 曲线 ›
   if (await clickVisible(page, '.editor .toolbar [data-tool="adjust"]', 'reach adjust')) {
-    const paramNames = ['曝光', '对比度', '高光', '阴影', '黑点', '色温', '色调', '饱和度', '自然饱和度', '暗角'];
+    const paramNames = ['曝光', '对比', '高光', '阴影', '黑点', '色温', '色调', '饱和度', '自然饱和度', '暗角'];
     const reachedParams = [];
     for (const name of paramNames) {
       const chip = page.locator('.editor .band .panel.adjust .chips .chip', { hasText: new RegExp(`^${name}$`) });
@@ -88,7 +88,7 @@ export async function runReachability(page, session, ctx) {
       await slider.dispatchEvent('change');
       await frame(page, 2);
     }
-    await clickVisible(page, page.locator('.editor .band .panel.adjust button', { hasText: '全部重置' }), 'adjust 全部重置');
+    await clickVisible(page, page.locator('.editor .band .panel.adjust [data-act="adjust-reset"]'), 'adjust 全部重置');
     paths.adjust_10_and_reset = ['底栏点「调整」', '滑片横条选 10 项参数 + 大滑块', '横条末点「全部重置」'];
 
     // P2-2：直方图关闭时 20 步拖滑块必须 0 次 engine.histogram() 读回；打开后拖滑块有读回
@@ -152,7 +152,7 @@ export async function runReachability(page, session, ctx) {
       behaviour.histOpenDragReadbacks = openHistReadbacks;
       check(openHistReadbacks > 0, `histogram open drag triggered ${openHistReadbacks} engine.histogram() readbacks, want > 0`);
       await clickVisible(page, '.editor .band .panel.adjust [data-act="hist-toggle"]', 'hist toggle off');
-      await clickVisible(page, page.locator('.editor .band .panel.adjust button', { hasText: '全部重置' }), 'adjust reset after hist check');
+      await clickVisible(page, page.locator('.editor .band .panel.adjust [data-act="adjust-reset"]'), 'adjust reset after hist check');
       paths.histogram = ['底栏点「调整」', '点直方图图标开/关浮窗直方图'];
     }
 

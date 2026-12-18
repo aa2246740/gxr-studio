@@ -45,7 +45,8 @@ def run_driver(tmp_path: Path, manifest: dict[str, Any], *, query: str = "", tim
     out = tmp_path / f"{manifest['mode']}-report.json"
     path = tmp_path / f"{manifest['mode']}-manifest.json"
     path.write_text(json.dumps({**manifest, "out": str(out)}), encoding="utf-8")
-    result = _drive(DRIVER, path, tmp_path, query, timeout=timeout)
+    # flows 会在 setInputFiles 后删磁盘文件测试 read 失败，不能走会缓冲输入的远端共享 Chromium 代理。
+    result = _drive(DRIVER, path, tmp_path, query, timeout=timeout, shared_chromium=manifest.get("mode") != "flows")
     debug = os.environ.get("GXR_M3_DEBUG")
     if debug:
         Path(debug, f"{manifest['mode']}-driver.log").write_text(result.stdout + result.stderr, encoding="utf-8")

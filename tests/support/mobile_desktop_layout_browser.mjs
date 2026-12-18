@@ -375,8 +375,9 @@ const HOVER_TARGETS = {
 };
 
 async function hoverStyle(page, sel, sub) {
-  const loc = page.locator(sel).first();
+  const loc = page.locator(sel).filter({ visible: true }).first();
   if (!(await loc.isVisible().catch(() => false))) return null;
+  await loc.scrollIntoViewIfNeeded().catch(() => {});
   const read = () =>
     loc.evaluate((node, subSel) => {
       const target = (subSel && node.querySelector(subSel)) || node;

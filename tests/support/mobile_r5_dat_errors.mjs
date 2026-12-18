@@ -28,9 +28,17 @@ try {
     await picker.setInputFiles([manifest.dng, manifest.jpg, manifest.dat, manifest.bin]);
     await page.waitForFunction(() => {
       const book = window.__gxrBook;
-      return book?.dat?.read?.entries?.length === 13248 && !book.datBusy && Boolean(document.querySelector('.cell canvas'));
+      if (!(book?.dat?.read?.entries?.length === 13248 && !book.datBusy)) return false;
+      return (
+        (document.querySelector('.app')?.dataset.screen === 'editor' && Boolean(document.querySelector('.editor')?.dataset.photo)) ||
+        Boolean(document.querySelector('.cell canvas'))
+      );
     }, null, { timeout: 120_000 });
-    await page.locator('.cell').first().evaluate((node) => node.click());
+    await page.evaluate(() => {
+      if (document.querySelector('.app')?.dataset.screen !== 'editor') {
+        document.querySelector('.cell')?.click();
+      }
+    });
     await page.waitForFunction(() => Boolean(document.querySelector('.editor .lbl')?.textContent), null, { timeout: 120_000 });
     await page.locator('.editor .toolbar [data-tool="recipe"]').click();
     await page.waitForSelector('.editor .strip[data-recipes] .rc');

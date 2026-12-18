@@ -420,18 +420,28 @@ async function runViewport(page, session, vp, shotDir) {
     const pillDuring = await page.evaluate(() => {
       const pill = document.querySelector('.editor .scrub-pill');
       const band = document.querySelector('.editor .band');
+      const dock = document.querySelector('.editor .stage .stage-dock');
       if (!pill || !band) return null;
       const pr = pill.getBoundingClientRect();
       const br = band.getBoundingClientRect();
+      const dockH = dock ? Math.round(dock.getBoundingClientRect().height * 10) / 10 : 0;
       return {
         visible: pill.dataset.visible,
         text: pill.textContent?.trim() ?? '',
         h: Math.round(pr.height * 10) / 10,
         gapAboveBand: Math.round((br.top - pr.bottom) * 10) / 10,
+        wantGap: dockH > 0 ? dockH + 8 : 12,
       };
     });
     check(
-      Boolean(pillDuring && pillDuring.visible === '1' && pillDuring.h >= 24 && pillDuring.h <= 32 && Math.abs(pillDuring.gapAboveBand - 12) <= 2 && pillDuring.text.includes('曝光')),
+      Boolean(
+        pillDuring &&
+          pillDuring.visible === '1' &&
+          pillDuring.h >= 24 &&
+          pillDuring.h <= 32 &&
+          Math.abs(pillDuring.gapAboveBand - pillDuring.wantGap) <= 2 &&
+          pillDuring.text.includes('曝光'),
+      ),
       `${vp.label} adjust scrub pill mismatch: ${JSON.stringify(pillDuring)}`,
     );
     await snap(page, shotDir, `${vp.label}-04-adjust-scrub-pill`);

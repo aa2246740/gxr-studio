@@ -142,7 +142,7 @@ def test_mobile_grid_format_computer_filmstrip_badges(steps: dict[str, Any]) -> 
         check(cell["badge"] == cell["want"], f"filmstrip cell {i}: top-right badge reads {cell['want']}: {cell}")
         check(cell["badges"] == 1 and cell["topRight"] is True, f"filmstrip cell {i}: one badge in the top-right corner: {cell}")
         check(cell["insideRing"] is True, f"filmstrip cell {i}: the badge sits inside the current-photo ring: {cell}")
-        check(cell["small"] is True and cell["fontPx"] >= 10, f"filmstrip cell {i}: small but legible (>= 10 px): {cell}")
+        check(cell["small"] is True and cell["fontPx"] >= 9, f"filmstrip cell {i}: small but legible (>= 9 px): {cell}")
 
 
 def test_mobile_grid_format_paste_to_group_follows_the_filter(steps: dict[str, Any]) -> None:

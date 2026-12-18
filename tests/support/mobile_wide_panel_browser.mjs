@@ -86,9 +86,21 @@ async function caseRow(browser, url, [width, height]) {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.locator('.app[data-screen="start"][data-core="1"]').waitFor({ timeout: 60_000 });
     await page.locator('input.filepick:not(.calibpick)').first().setInputFiles(manifest.files);
-    await page.locator('.app[data-screen="grid"]').waitFor({ timeout: 30_000 });
-    await page.waitForFunction(() => !document.querySelector('.nav small')?.textContent?.includes('正在读取'), null, { timeout: 120_000 });
-    await page.locator('.gscroll .cell').first().click();
+    await page.waitForFunction(
+      () =>
+        (document.querySelector('.app')?.dataset.screen === 'editor' && Boolean(document.querySelector('.editor')?.dataset.photo)) ||
+        (document.querySelector('.app')?.dataset.screen === 'grid' &&
+          !document.querySelector('.nav small')?.textContent?.includes('正在读取') &&
+          document.querySelectorAll('.gscroll .cell').length >= 1),
+      null,
+      { timeout: 120_000 },
+    );
+    await page.evaluate(() => {
+      if (document.querySelector('.app')?.dataset.screen !== 'editor') {
+        document.querySelector('.gscroll .cell')?.click();
+      }
+    });
+    await page.waitForFunction(() => document.querySelector('.app')?.dataset.screen === 'editor' && Boolean(document.querySelector('.editor')?.dataset.photo), null, { timeout: 60_000 });
     await page.waitForFunction(() => document.querySelector('.app')?.dataset.settled && document.querySelector('.app').dataset.settled !== '0', null, { timeout: 60_000 });
     await page.waitForFunction(() => document.querySelector('.editor .strip[data-recipes]')?.dataset.state === 'calibrated', null, { timeout: 120_000 });
     const panelW = await page.evaluate(() => Math.round(document.querySelector('.editor > .band').getBoundingClientRect().width));

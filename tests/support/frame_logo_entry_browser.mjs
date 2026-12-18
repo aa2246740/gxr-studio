@@ -77,12 +77,26 @@ async function walk(run) {
       if (!reloaded) break;
     }
     await page.locator('input.filepick:not(.calibpick)').first().setInputFiles(manifest.pairs);
-    await page.waitForSelector('.cell canvas', { timeout: 60_000 });
-    await page.locator('.cell').first().click();
+    await page.waitForFunction(
+      () => {
+        if (document.querySelector('.app')?.dataset.screen === 'editor') return Boolean(document.querySelector('.editor')?.dataset.photo);
+        return Boolean(document.querySelector('.cell canvas'));
+      },
+      null,
+      { timeout: 60_000 },
+    );
+    if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen !== 'editor')) {
+      await page.locator('.cell').first().click();
+    }
     await page.waitForSelector('[data-screen="editor"]', { timeout: 30_000 });
     layout = await page.evaluate(() => document.querySelector('.app')?.dataset.layout ?? null);
-    await page.locator('.editor .toolbar [data-tool="more"]').filter({ visible: true }).first().click();
-    await page.locator('[data-more="frame"]').filter({ visible: true }).first().click();
+    const frameTab = page.locator('.editor .toolbar [data-tool="frame"]').filter({ visible: true });
+    if (await frameTab.count()) {
+      await frameTab.first().click();
+    } else {
+      await page.locator('.editor .toolbar [data-tool="more"]').filter({ visible: true }).first().click();
+      await page.locator('[data-more="frame"]').filter({ visible: true }).first().click();
+    }
     await page.waitForSelector('.panel.frame .rc[data-style="hasselblad"]', { state: 'visible', timeout: 15_000 });
 
     for (const style of run.styles) {

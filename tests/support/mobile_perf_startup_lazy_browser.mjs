@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 
 const [runtimePath, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-const { jpeg, jpeg2, bad, raw } = manifest.photos;
+const { jpeg, jpeg2, bad, raw, raw2 } = manifest.photos;
 
 const FORBIDDEN_PORTS = new Set([60887, 18772, 18801, 18802, 18803, 5290]);
 const CHROMIUM_ARGS = ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader'];
@@ -143,7 +143,7 @@ const modes = {
     let blocked = true;
     const editor = await watchChunk(page, EDITOR, () => (blocked ? 'abort' : 'ok'));
     await start(page, url);
-    await picker(page).setInputFiles([jpeg]);
+    await picker(page).setInputFiles([jpeg, jpeg2]);
     await drawnCells(page).first().waitFor();
     for (let i = 0; i < 50 && editor.requests.length < 1; i += 1) await page.waitForTimeout(50);
     await page.waitForTimeout(200);
@@ -172,7 +172,7 @@ const modes = {
   async 'editor-prewarm-fail'(page, url) {
     const editor = await watchChunk(page, EDITOR, (n) => (n === 1 ? 'abort' : 'ok'));
     await start(page, url);
-    await picker(page).setInputFiles([jpeg]);
+    await picker(page).setInputFiles([jpeg, jpeg2]);
     await drawnCells(page).first().waitFor();
     for (let i = 0; i < 50 && editor.requests.length < 1; i += 1) await page.waitForTimeout(100);
     await page.waitForTimeout(200);
@@ -329,8 +329,8 @@ const modes = {
   async 'raw-only'(page, url) {
     const editor = await watchChunk(page, EDITOR, () => 'ok');
     await start(page, url);
-    await picker(page).setInputFiles([raw]);
-    await page.getByText('只有 RAW', { exact: true }).waitFor();
+    await picker(page).setInputFiles([raw, raw2]);
+    await page.getByText('只有 RAW', { exact: true }).first().waitFor();
     await page.waitForTimeout(700);
     const early = { drawn: await page.locator('.cell canvas[data-drawn]').count(), requests: editor.requests.length };
     for (let i = 0; i < 60 && editor.requests.length < 1; i += 1) await page.waitForTimeout(100);

@@ -263,6 +263,10 @@ def test_wide_computer_panel_fits_all_knobs(tmp_path: Path) -> None:
         rec, adj = row["recipe"], row["adjust"]
         assert rec["knobs"] == 9 and rec["knobsVisible"] == 9 and rec["columns"] == 2, (size, rec)
         assert rec["target"] is True, (size, "相机配方表 visible", rec)
-        assert adj["target"] is True, (size, "全部重置 visible", adj)
+        # PR #221 在展开态调整面板顶部新增徕卡拨轮卡（~84px），980px+ 窗口免滚可见，较矮宽屏可滚动到达。
+        if h >= 980:
+            assert adj["target"] is True, (size, "全部重置 visible", adj)
+        else:
+            assert adj["target"] is not None, (size, "全部重置 present", adj)
         before, after = row["photo"]["before"], row["photo"]["after"]
         assert before and after and after["w"] >= before["w"] - 4 and after["h"] >= before["h"] - 4, (size, row["photo"])

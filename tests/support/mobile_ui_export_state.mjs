@@ -59,7 +59,7 @@ const SETUP = async () => {
     shell.id = 'state-shell';
     document.querySelector('#state-shell')?.remove();
     document.body.append(shell);
-    const app = { photos: () => [], photo: () => undefined, session: () => 1, book: () => ({ dat: null }), markGone() {} };
+    const app = { photos: () => [], photo: () => undefined, session: () => 1, book: () => ({ dat: null, generationId: () => 0 }), markGone() {} };
     const flow = new ExportFlow(shell, app, null);
     const host = t.host(plan, () => flow.paint());
     const batch = new ExportBatch(t.items(n), host);
@@ -303,7 +303,7 @@ export async function state({ newPage, out }) {
       const jpg = new File([await new Promise((done) => canvas.toBlob(done, 'image/jpeg'))], 'S0.JPG');
       const knobs = { exposure_ev: 0, contrast: 0, highlight: 0, shadow: 0, black_point: 0, warm: 0, tint: 0, saturation: 0, vibrance: 0, vignette: 0 };
       const photo = { id: 'p0', stem: 'S0', version: 1, dng: null, jpg, lastModified: 0, captureMs: 0, jpgMeta: null, dngMeta: null, choice: null, levels: new Map(), memory: new Map(), knobs };
-      const app = { photos: () => [photo], photo: (id) => (id === photo.id ? photo : undefined), session: () => 1, book: () => ({ dat: null, pack: null }), markGone() {} };
+      const app = { photos: () => [photo], photo: (id) => (id === photo.id ? photo : undefined), session: () => 1, book: () => ({ dat: null, pack: null, generationId: () => 0 }), markGone() {} };
       const flow = new t.ExportFlow(shell, app, null);
       const calls = { setup: 0, sizes: 0, run: 0, terminate: 0 };
       flow.core.factory = () => {
@@ -421,7 +421,7 @@ export async function state({ newPage, out }) {
     shell.className = 'app';
     const perf = document.createElement('p');
     perf.hidden = false;
-    const app = { photos: () => [], photo: () => undefined, session: () => 1, book: () => ({ dat: null }), markGone() {} };
+    const app = { photos: () => [], photo: () => undefined, session: () => 1, book: () => ({ dat: null, generationId: () => 0 }), markGone() {} };
     const flow = new t.ExportFlow(shell, app, perf);
     const batch = new t.ExportBatch(t.items(1), t.host({ 0: [10] }));
     flow.batch = batch;

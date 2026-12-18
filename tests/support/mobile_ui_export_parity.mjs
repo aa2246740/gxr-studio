@@ -14,12 +14,34 @@ export async function pickAll(page, manifest, files) {
   await page.locator('input.filepick:not(.calibpick)').setInputFiles(files);
   await page.waitForFunction(
     (n) => {
+      if (window.__gxrBook?.datBusy) return false;
+      const screen = document.querySelector('.app')?.dataset.screen;
+      if (n === 1 && screen === 'editor') return Boolean(document.querySelector('.editor')?.dataset.photo);
       const sub = document.querySelector('.nav small');
       return sub && !sub.textContent.includes('正在读取') && document.querySelectorAll('.cell').length >= n;
     },
     manifest.count,
     { timeout: 120_000 },
   );
+  if (manifest.count === 1) {
+    const screen = await page.evaluate(() => document.querySelector('.app')?.dataset.screen);
+    if (screen === 'grid') {
+      // 单张导入时 checkAutoOpen 可能在读完的下一帧切到编辑器：等一小会儿，若切进去了就返回图库。
+      await page.waitForSelector('.app[data-screen="editor"]', { timeout: 300 }).catch(() => null);
+    }
+    if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen === 'editor')) {
+      await page.getByRole('button', { name: '照片', exact: true }).click();
+      await page.waitForSelector('.app[data-screen="grid"]', { timeout: 30_000 });
+      await page.waitForFunction(
+        () => {
+          const sub = document.querySelector('.nav small');
+          return Boolean(sub && !sub.textContent.includes('正在读取') && document.querySelectorAll('.cell').length >= 1);
+        },
+        null,
+        { timeout: 30_000 },
+      );
+    }
+  }
 }
 
 async function openPhoto(page, stem) {

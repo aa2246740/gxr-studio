@@ -226,7 +226,7 @@ try {
   }));
   await page.locator('.screen.editor .nav .nav-back').click();
   await page.waitForSelector('[data-screen="grid"]', { timeout: 15_000 });
-  await page.locator('.nav .nb.plain').click();
+  await page.locator('.nav .nb.plain[aria-label="更多"]').click();
   await page.locator('.ms .lrow', { hasText: '清空照片，重新选' }).click();
   await page.locator('.dlg[data-state="confirm-clear"] [data-act="clear-confirm"]').click();
   await page.waitForSelector('[data-screen="start"]', { timeout: 15_000 });

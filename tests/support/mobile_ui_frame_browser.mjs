@@ -80,20 +80,28 @@ try {
   await page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.pairs);
   await page.waitForFunction(
     () => {
+      if (document.querySelector('.app')?.dataset.screen === 'editor') return Boolean(document.querySelector('.editor')?.dataset.photo);
       const sub = document.querySelector('.nav small');
       return sub && !sub.textContent?.includes('正在读取') && document.querySelector('.cell canvas');
     },
     null,
     { timeout: 60_000 },
   );
-  await page.locator('.cell').first().click();
+  if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen !== 'editor')) {
+    await page.locator('.cell').first().click();
+  }
   await page.waitForSelector('[data-screen="editor"]', { timeout: 30_000 });
   await page.waitForTimeout(600);
 
   // 3. 切到「边框」页，等待 13 张缩略卡画完
   const openFrame = async () => {
-    await page.locator('.editor .toolbar [data-tool="more"]').click();
-    await page.locator('.more-sheet [data-more="frame"]').click();
+    const tab = page.locator('.editor .toolbar [data-tool="frame"]');
+    if (await tab.count()) {
+      await tab.first().click();
+    } else {
+      await page.locator('.editor .toolbar [data-tool="more"]').click();
+      await page.locator('.more-sheet [data-more="frame"]').click();
+    }
     await page.waitForSelector('.panel.frame');
   };
   const openFrameOpts = async () => {
