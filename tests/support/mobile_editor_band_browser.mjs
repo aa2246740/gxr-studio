@@ -325,10 +325,10 @@ async function runPhotoRectChecks(page, session, vp) {
   const openPwa = await measurePhoto(page, pAspect);
   check(Boolean(openPwa), `${vp.label}: missing photo media`);
   if (!openPwa) return;
-  check(openPwa.stageBg === 'rgb(3, 3, 4)' || openPwa.stageBg === 'rgb(0, 0, 0)', `${vp.label}: stage background is ${openPwa.stageBg}, want rgb(3, 3, 4)`);
+  check(openPwa.stageBg === 'rgb(3, 3, 4)', `${vp.label}: stage background is ${openPwa.stageBg}, want rgb(3, 3, 4)`);
   check(!openPwa.stageHasLbl, `${vp.label}: stage .lbl still drawn over photo`);
   check(openPwa.bandH !== null && Math.abs(openPwa.bandH - 128) <= 1, `${vp.label}: band height is ${openPwa.bandH}, want 128`);
-  check(openPwa.pct >= 46, `${vp.label} portrait open (PWA safe): ${openPwa.pct}% < 46%`);
+  check(openPwa.pct >= 47, `${vp.label} portrait open (PWA safe): ${openPwa.pct}% < 47%`);
 
   // 切四个工具 + 边框，测照片矩形不变
   const toolRects = { recipe: openPwa };
@@ -425,15 +425,15 @@ async function runPhotoRectChecks(page, session, vp) {
   await tapStageCenter(page, session);
   const collapsedPwa = await measurePhoto(page, pAspect);
   check(collapsedPwa?.bandCollapsed === '1', `${vp.label}: tap photo did not collapse band`);
-  check((collapsedPwa?.pct ?? 0) >= 58, `${vp.label} portrait collapsed (PWA safe): ${collapsedPwa?.pct}% < 58%`);
+  check((collapsedPwa?.pct ?? 0) >= 68, `${vp.label} portrait collapsed (PWA safe): ${collapsedPwa?.pct}% < 68%`);
 
   // 也在默认 0 safe-area 下测一次
   await setSafeArea(page, 0, 0);
   const collapsedZero = await measurePhoto(page, pAspect);
   await tapStageCenter(page, session);
   const openZero = await measurePhoto(page, pAspect);
-  check((openZero?.pct ?? 0) >= 52, `${vp.label} portrait open (0 safe): ${openZero?.pct}% < 52%`);
-  check((collapsedZero?.pct ?? 0) >= 62, `${vp.label} portrait collapsed (0 safe): ${collapsedZero?.pct}% < 62%`);
+  check((openZero?.pct ?? 0) >= 64, `${vp.label} portrait open (0 safe): ${openZero?.pct}% < 64%`);
+  check((collapsedZero?.pct ?? 0) >= 68, `${vp.label} portrait collapsed (0 safe): ${collapsedZero?.pct}% < 68%`);
 
   // 恢复 PWA safe-area，测横图满宽
   await setSafeArea(page, vp.safeTop, vp.safeBottom);

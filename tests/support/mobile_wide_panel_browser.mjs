@@ -66,10 +66,19 @@ const panelFit = (page, sel) => page.evaluate((want) => {
   };
   const rows = [...document.querySelectorAll('.editor .panel.recipe .krow')].filter((n) => n.getClientRects().length > 0);
   const target = want ? document.querySelector(want) : null;
+  const targetInView = target ? inside(target) : null;
+  let targetAfterScroll = targetInView;
+  if (target && !targetInView && body.scrollHeight > body.clientHeight + 1) {
+    const prevTop = body.scrollTop;
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    targetAfterScroll = inside(target);
+    body.scrollTop = prevTop;
+  }
   return {
     knobs: rows.length,
     knobsVisible: rows.filter(inside).length,
-    target: target ? inside(target) : null,
+    target: targetInView,
+    targetAfterScroll,
     scroll: body.scrollHeight > body.clientHeight + 1,
     histH: Math.round(document.querySelector('.editor .ipad-hist-slot .hist')?.getBoundingClientRect().height ?? 0),
     columns: getComputedStyle(document.querySelector('.editor .panel.recipe .knobs') ?? document.body).gridTemplateColumns.split(' ').length,

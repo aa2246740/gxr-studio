@@ -266,12 +266,15 @@ class App implements AppApi {
   }
 
   openPhotoInfo(photo: Photo): void {
-    const session = this.generation;
     const open = (mod: typeof EditorChunk) => {
-      if (this.generation === session && this.byId.get(photo.id) === photo && this.screen === 'grid') mod.openPhotoInfoSheet(this.shell, this, photo);
+      if (this.byId.get(photo.id) === photo && this.screen === 'grid') mod.openPhotoInfoSheet(this.shell, this, photo);
     };
     if (this.editorMod) return open(this.editorMod);
-    this.loadEditor().then(open, () => { if (this.generation === session && this.screen === 'grid') showToast(this.shell, '加载照片信息失败'); });
+    const ticket = this.navigate();
+    this.loadEditor().then(
+      (mod) => { if (ticket === this.nav) open(mod); },
+      () => { if (ticket === this.nav && this.screen === 'grid') showToast(this.shell, '加载照片信息失败'); },
+    );
   }
 
   /** 图库里改了多选或打开了面板：在等分包的点开和导出作废（AppApi.dropPending）。 */
