@@ -645,6 +645,6 @@
    手机、iPad 和小窗口碰不到这一段。 ---------- */
 @media (min-width: 2000px) and (min-height: 1100px) {
   .app[data-layout="ipad-landscape"] .screen.editor:not([data-collapsed="1"]) { grid-template-columns: minmax(0, 1fr) 456px; }
-  .app .bdg { height: 20px; padding: 0 6px; font-size: 12px; }
+  .app .bdg, .app[data-layout] .cell .fmt { height: 20px; padding: 0 6px; font-size: 12px; }
   .app .ruler-tape .tnum { font-size: 12px; line-height: 14px; }
 }

@@ -254,6 +254,8 @@ export interface AppApi {
   showCalib(): void;
   /** 打开导出面板（05a）。`ids` 按网格的顺序导出；点了「存到相册」时调 `onStart`。 */
   exportPhotos(ids: string[], onStart?: () => void): void;
+  /** 从网格右键或长按菜单打开照片信息（走主包的 editorChunk 懒加载与失败重试）。 */
+  openPhotoInfo?(photo: Photo): void;
   /** 图库多选变了（进出多选、勾选变了）：还在等分包的点开、导出连同它们的错误提示和重试一起作废。 */
   dropPending(): void;
 }

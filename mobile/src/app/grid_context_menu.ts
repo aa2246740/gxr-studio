@@ -530,16 +530,7 @@ export class GridContextMenu {
   }
 
   private openInfo(photo: Photo): void {
-    const api = this.hooks.api;
-    const session = api.session();
-    void import('./editor_chunk')
-      .then(({ openPhotoInfoSheet }) => {
-        if (this.destroyed || api.session() !== session || api.photo(photo.id) !== photo) return;
-        if (this.hooks.shell.dataset.screen !== 'grid') return;
-        openPhotoInfoSheet(this.hooks.host, api, photo);
-      })
-      .catch(() => {
-        if (!this.destroyed) showToast(this.hooks.shell, '加载照片信息失败');
-      });
+    if (this.destroyed || this.hooks.shell.dataset.screen !== 'grid') return;
+    this.hooks.api.openPhotoInfo?.(photo);
   }
 }

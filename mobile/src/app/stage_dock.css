@@ -51,7 +51,9 @@
 }
 /* 触屏向上下扩展命中区凑满 44px，不增加视觉胶囊高度 */
 .app .mode-seg-btn::before { content: ""; position: absolute; inset: -9px 0; }
-.app .mode-seg-btn:hover:not(:disabled) { color: var(--text-1); }
+@media (hover: hover) and (pointer: fine) {
+  .app .mode-seg-btn:hover:not(:disabled) { color: var(--text-1); }
+}
 .app .mode-seg-btn.on {
   background: var(--surface-selected);
   color: var(--text-1);
@@ -179,8 +181,10 @@
   z-index: -1;
   transition: background-color 140ms var(--ease-leica);
 }
-.app .screen.editor > .nav .nav-back:hover { color: var(--text-1); }
-.app .screen.editor > .nav .nav-back:hover::before { background: var(--surface-selected); }
+@media (hover: hover) and (pointer: fine) {
+  .app .screen.editor > .nav .nav-back:hover { color: var(--text-1); }
+  .app .screen.editor > .nav .nav-back:hover::before { background: var(--surface-selected); }
+}
 .app .screen.editor > .nav .nav-back:active { transform: scale(0.94); }
 .app .screen.editor > .nav .nav-back .ico { width: 15px; height: 15px; margin: 0; }
 .app .screen.editor > .nav .nav-back-lab { display: none; }
@@ -405,7 +409,9 @@
   position: relative;
   transition: background-color 140ms var(--ease-leica), color 140ms var(--ease-leica), box-shadow 140ms var(--ease-leica), transform 120ms var(--ease-leica);
 }
-.app .stage-dock .ai-btn:hover:not(:disabled) { color: var(--text-1); }
+@media (hover: hover) and (pointer: fine) {
+  .app .stage-dock .ai-btn:hover:not(:disabled) { color: var(--text-1); }
+}
 .app .stage-dock .ai-btn:active:not(:disabled) { transform: scale(0.95); }
 .app .stage-dock .ai-btn:disabled { opacity: 0.28; cursor: default; }
 .app .stage-dock .ai-btn .ico { width: 12.5px; height: 12.5px; stroke-width: 1.4; }
@@ -516,9 +522,11 @@
   -webkit-backdrop-filter: none;
   color: var(--text-2);
 }
-.app .screen.editor .stage .stage-dock .compare-hold:hover .compare-dot {
-  background: var(--surface-control);
-  color: var(--text-1);
+@media (hover: hover) and (pointer: fine) {
+  .app .screen.editor .stage .stage-dock .compare-hold:hover .compare-dot {
+    background: var(--surface-control);
+    color: var(--text-1);
+  }
 }
 .app .screen.editor .stage .stage-dock .compare-hold.active .compare-dot,
 .app .screen.editor .stage .stage-dock .compare-hold[aria-pressed="true"] .compare-dot {
@@ -551,7 +559,9 @@
   position: relative;
   transition: background-color 140ms var(--ease-leica), color 140ms var(--ease-leica), box-shadow 140ms var(--ease-leica);
 }
-.app .stage-dock .mi-btn:hover { color: var(--text-1); }
+@media (hover: hover) and (pointer: fine) {
+  .app .stage-dock .mi-btn:hover { color: var(--text-1); }
+}
 .app .stage-dock .mi-btn.on {
   height: 30px;
   min-height: 30px;
