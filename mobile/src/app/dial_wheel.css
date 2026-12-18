@@ -48,7 +48,9 @@
   transition: background-color 140ms var(--ease-leica), color 140ms var(--ease-leica);
 }
 .app .dial-tab::before { content: ""; position: absolute; inset: -6px 0; }
-.app .dial-tab:hover { color: var(--text-2); }
+@media (hover: hover) and (pointer: fine) {
+  .app .dial-tab:hover { color: var(--text-2); }
+}
 .app .dial-tab.on {
   background: var(--surface-selected);
   color: var(--text-1);

@@ -41,12 +41,30 @@ async function openPage(browser, label, options, inits = []) {
 async function waitCells(page, n) {
   await page.waitForFunction(
     (want) => {
+      if (want === 1 && document.querySelector('.app')?.dataset.screen === 'editor') return Boolean(document.querySelector('.editor')?.dataset.photo);
       const sub = document.querySelector('.nav small');
       return sub && !sub.textContent.includes('正在读取') && document.querySelectorAll('.cell').length >= want;
     },
     n,
     { timeout: 120_000 },
   );
+  if (n === 1) {
+    if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen === 'grid')) {
+      await page.waitForSelector('.app[data-screen="editor"]', { timeout: 300 }).catch(() => null);
+    }
+    if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen === 'editor')) {
+      await page.getByRole('button', { name: '照片', exact: true }).click();
+      await page.waitForSelector('.app[data-screen="grid"]', { timeout: 30_000 });
+      await page.waitForFunction(
+        (want) => {
+          const sub = document.querySelector('.nav small');
+          return sub && !sub.textContent.includes('正在读取') && document.querySelectorAll('.cell').length >= want;
+        },
+        n,
+        { timeout: 30_000 },
+      );
+    }
+  }
 }
 const cellCount = (page) => page.evaluate(() => document.querySelectorAll('.cell').length);
 async function waitToast(page, timeout = 5_000) {

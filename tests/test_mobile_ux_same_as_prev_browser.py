@@ -231,10 +231,10 @@ def test_mobile_ux_same_as_prev_shortcuts_and_context_menu(tmp_path: Path) -> No
     check(
         cm["opened"] is True
         and cm["role"] == "menu"
-        and cm["itemCount"] == 6
+        and cm["itemCount"] == 9
         and cm["insideViewport"] is True
         and cm["clampedCorner"] is True
-        and cm["kbds"] == [f"{cm['mod']}C", f"{cm['mod']}V", "\\"],
+        and cm["kbds"] == [f"{cm['mod']}C", f"{cm['mod']}V", "P", "X", "U", "\\"],
         f"context menu structure and clamping: {cm}",
     )
     check(

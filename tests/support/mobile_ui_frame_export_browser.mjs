@@ -277,7 +277,11 @@ export async function parity({ newPage, manifest, out }) {
     await page.waitForFunction(() => !document.querySelector('.ms.stamp-sheet'));
     await backToGrid(page);
 
-    // Pair D：leica + 内置 GXR 标志 + 参数 + 日期
+    // Pair D：leica + 内置 GXR 标志 + 参数 + 日期（清除 Pair B 记下的边框/标志偏好，测 leica 自身默认）
+    await page.evaluate(() => {
+      localStorage.removeItem('gxr.mobile.frame_pref');
+      localStorage.removeItem('gxr.mobile.frame_logo');
+    });
     await openEditorFrameTab(page, s.d);
     await pickFrameStyle(page, 'leica');
     await openFrameOpts(page);

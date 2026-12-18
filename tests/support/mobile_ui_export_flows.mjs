@@ -25,7 +25,7 @@ const flowOf = (page) =>
 
 /** 清空照片，回到起始页（「更多 → 清空照片，重新选」）。 */
 async function wipe(page) {
-  await page.locator('.nav .nb.plain').click();
+  await page.locator('.nav .nb.plain[aria-label="更多"]').click();
   await page.getByRole('button', { name: /清空照片，重新选/ }).click();
   // 电脑（没有触摸点）上清空前先问一句（desktop-keys）：点「清空」；手机上没有这一步。
   await page.locator('.dlg[data-state="confirm-clear"] [data-act="clear-confirm"]').click({ timeout: 3_000 }).catch(() => {});

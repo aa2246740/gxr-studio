@@ -394,10 +394,13 @@ try {
   }
   await page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.pairs);
   await page.waitForFunction(() => {
+    if (document.querySelector('.app')?.dataset.screen === 'editor') return Boolean(document.querySelector('.editor')?.dataset.photo);
     const sub = document.querySelector('.nav small');
     return sub && !sub.textContent.includes('正在读取') && document.querySelector('.cell canvas');
   }, null, { timeout: 120_000 });
-  await page.locator('.cell').first().evaluate((node) => node.click());
+  if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen !== 'editor')) {
+    await page.locator('.cell').first().evaluate((node) => node.click());
+  }
   await page.waitForSelector('.screen.editor', { timeout: 120_000 });
   await page.waitForFunction(() => {
     const settled = document.querySelector('.app')?.dataset.settled;

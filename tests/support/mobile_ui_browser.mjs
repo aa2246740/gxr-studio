@@ -49,7 +49,7 @@ try {
   }, null, { timeout: 60_000 });
   out.groups = await page.locator('[data-kind="group"]').count();
   out.orderBefore = await ids(page);
-  await page.locator('.nav .nb.plain').click();
+  await page.locator('.nav .nb.plain[aria-label="更多"]').click();
   await page.locator('.ms [data-order="newest"]').click();
   await page.waitForFunction((before) => {
     const now = [...document.querySelectorAll('.cell')].map((node) => node.dataset.id || '');

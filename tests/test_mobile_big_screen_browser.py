@@ -129,13 +129,13 @@ def test_mobile_big_screen_layout(tmp_path: Path) -> None:
         grid, editor, ruler = row["grid"], row["editor"], row["ruler"]
         check(grid["big"] is False, f"{size}: not a big screen")
         cols = max(4, (grid["scrollerW"] + 2) // 160)
-        want_cell = (grid["scrollerW"] - (cols - 1) * 2) / cols
+        want_cell = (grid["scrollerW"] - 16 - (cols - 1) * 6) / cols
         check(
             grid["cols"] == cols and abs(grid["cellW"] - want_cell) <= 0.6, f"{size}: grid unchanged ({grid['cols']} cols, {grid['cellW']} px)"
         )
         check(editor["panelW"] == panel, f"{size}: side panel unchanged ({editor['panelW']})")
         check(
-            grid["badge"] is not None and grid["badge"]["font"] == 10 and grid["badge"]["h"] == 17, f"{size}: badge unchanged ({grid['badge']})"
+            grid["badge"] is not None and grid["badge"]["font"] == 9 and grid["badge"]["h"] == 17, f"{size}: badge unchanged ({grid['badge']})"
         )
         check(ruler["label"] is not None and ruler["label"]["font"] == 10, f"{size}: ruler text unchanged ({ruler['label']})")
         check(

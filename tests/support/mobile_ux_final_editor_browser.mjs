@@ -44,6 +44,10 @@ async function openNth(page, n) {
   await page.locator('.cell').nth(n).evaluate((node) => node.click());
   await page.waitForSelector('.screen.editor', { timeout: 30_000 });
   await page.waitForFunction(() => document.querySelector('.editor .strip[data-recipes]')?.dataset.state === 'calibrated', null, { timeout: 120_000 });
+  await page.waitForFunction(() => {
+    const s = document.querySelector('.app')?.dataset.settled;
+    return Boolean(s && s !== '0');
+  }, null, { timeout: 120_000 });
   await frames(page, 300);
 }
 

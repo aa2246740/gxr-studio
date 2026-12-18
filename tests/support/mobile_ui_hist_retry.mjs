@@ -90,7 +90,7 @@ try {
         let drawnAtFrame = null;
         for (let i = 0; i < 60; i++) {
           await frame();
-          if (v.histDrawn === 1) {
+          if (v.histPoller.drawn === 1) {
             drawnAtFrame = state.frames;
             break;
           }
@@ -100,7 +100,7 @@ try {
           calls: state.calls,
           guardHit: state.guardHit,
           timerAtCalls,
-          histDrawn: v.histDrawn,
+          histDrawn: v.histPoller.drawn,
           drawnAtFrame,
           ms: Math.round(performance.now() - t0),
         };
@@ -194,7 +194,7 @@ try {
         // 4b. 空下来：不调 requestHist，下一个慢周期自己画上，然后什么都不排。
         s1.busy = false;
         await advance(250);
-        result.freeWithoutInput = { calls: s1.calls, histDrawn: v1.histDrawn, ...queued() };
+        result.freeWithoutInput = { calls: s1.calls, histDrawn: v1.histPoller.drawn, ...queued() };
         // 4c. 慢阶段里来一次新的调整：慢定时器取消，重新按帧试。
         s1.busy = true;
         e1.contentVersion = 2;
@@ -206,7 +206,7 @@ try {
         const beforeAdjust = s1.calls;
         v1.requestHist();
         await flush();
-        result.newAdjustment = { calls: s1.calls - beforeAdjust, misses: v1.histMisses, ...queued() };
+        result.newAdjustment = { calls: s1.calls - beforeAdjust, misses: v1.histPoller.misses, ...queued() };
         // 4d. 换片：排着的帧取消；已经拿在手里的旧回调晚到也不再问。
         const staleFrame = [...frames.values()][0];
         v1.destroy();
@@ -254,7 +254,7 @@ try {
         v4.destroy();
         release({ counts: new Uint32Array(1026), samples: 1, version: 1 });
         await flush();
-        result.lateReadback = { histDrawn: v4.histDrawn, ...queued() };
+        result.lateReadback = { histDrawn: v4.histPoller.drawn, ...queued() };
 
         // 5. Sol r7：显卡丢了、pending 一直是 true。用真的 Engine 原型的 pending getter 和 histogram()
         //    （丢了就给 null），不建显卡。pending 和忙一样占同一个预算：300 帧后每 250 ms 只看一次 pending，不排帧。
@@ -279,7 +279,7 @@ try {
         v5.requestHist();
         await flush();
         for (let i = 0; i < 299; i++) await step();
-        result.lostAt300 = { isLost: lostEngine.isLost, pendingReads: lost.pendingReads, histogramCalls: lost.calls, misses: v5.histMisses, ...queued() };
+        result.lostAt300 = { isLost: lostEngine.isLost, pendingReads: lost.pendingReads, histogramCalls: lost.calls, misses: v5.histPoller.misses, ...queued() };
         const reads300 = lost.pendingReads;
         await advance(250);
         const afterTimer = { pendingReads: lost.pendingReads - reads300, ...queued() };
@@ -301,7 +301,7 @@ try {
         const whilePending = { calls: s6.calls, ...queued() };
         s6.pending = false;
         await advance(250);
-        result.pendingThenReady = { whilePending, calls: s6.calls, histDrawn: v6.histDrawn, ...queued() };
+        result.pendingThenReady = { whilePending, calls: s6.calls, histDrawn: v6.histPoller.drawn, ...queued() };
         v6.destroy();
       } finally {
         window.requestAnimationFrame = real.raf;

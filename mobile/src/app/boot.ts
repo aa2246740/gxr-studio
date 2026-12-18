@@ -251,10 +251,7 @@ class App implements AppApi {
   pickDat(): void { this.picker.click(); }
   pickCalib(): void { this.calibPicker.click(); }
 
-  showCalib(): void {
-    this.navigate();
-    showCalibSheet(this.shell, this);
-  }
+  showCalib(): void { this.navigate(); showCalibSheet(this.shell, this); }
 
   exportPhotos(ids: string[], onStart?: () => void): void {
     const want = new Set(ids);
@@ -263,24 +260,27 @@ class App implements AppApi {
     // 图库多选导出时编辑器分包（导出在里面）还没到：等它；这期间切了屏、清空了就作废。
     const ticket = this.navigate();
     this.loadEditor().then(
-      () => {
-        if (ticket === this.nav) this.exporter?.open(list, onStart);
-      },
-      () => {
-        if (ticket === this.nav) showChunkError(this.shell, 'editor', () => this.exportPhotos(ids, onStart));
-      },
+      () => { if (ticket === this.nav) this.exporter?.open(list, onStart); },
+      () => { if (ticket === this.nav) showChunkError(this.shell, 'editor', () => this.exportPhotos(ids, onStart)); },
+    );
+  }
+
+  openPhotoInfo(photo: Photo): void {
+    const open = (mod: typeof EditorChunk) => {
+      if (this.byId.get(photo.id) === photo && this.screen === 'grid') mod.openPhotoInfoSheet(this.shell, this, photo);
+    };
+    if (this.editorMod) return open(this.editorMod);
+    const ticket = this.navigate();
+    this.loadEditor().then(
+      (mod) => { if (ticket === this.nav) open(mod); },
+      () => { if (ticket === this.nav && this.screen === 'grid') showToast(this.shell, '加载照片信息失败'); },
     );
   }
 
   /** 图库里改了多选或打开了面板：在等分包的点开和导出作废（AppApi.dropPending）。 */
   readonly dropPending = (): void => void this.navigate();
-  takeCalib(file: File): void {
-    void this.recipeBook.importPack(file);
-  }
-
-  takeLuts(files: File[]): void {
-    void this.lutBookStore.importFiles(files);
-  }
+  takeCalib(file: File): void { void this.recipeBook.importPack(file); }
+  takeLuts(files: File[]): void { void this.lutBookStore.importFiles(files); }
 
   loading(): { done: number; total: number } {
     let done = 0;

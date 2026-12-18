@@ -270,6 +270,7 @@ async function checkVisibleControlNotCovered(page, selector, label) {
       return cx >= 0 && cy >= 0 && cx < window.innerWidth && cy < window.innerHeight;
     }) ?? nodes[0];
     if (!node) return { found: false, onTop: false };
+    node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     const r = node.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;

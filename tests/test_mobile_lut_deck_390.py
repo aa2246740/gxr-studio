@@ -21,9 +21,9 @@ pytestmark = pytest.mark.browser_serial
 REPO = Path(__file__).resolve().parents[1]
 DRIVER = REPO / "tests" / "support" / "mobile_lut_deck_390.mjs"
 
-# 390×844、安全区为 0 时 ipad-a 量得的照片、带子和底栏。
+# 390×844、安全区为 0 时量得的照片（扣掉 48px 底轨）、带子和底栏。
 BASE_RECTS = {
-    "photo": {"x": 0.0, "y": 44.0, "w": 390.0, "h": 616.0},
+    "photo": {"x": 0.0, "y": 44.0, "w": 390.0, "h": 568.0},
     "band": {"x": 0.0, "y": 660.0, "w": 390.0, "h": 128.0},
     "bar": {"x": 0.0, "y": 788.0, "w": 390.0, "h": 56.0},
 }

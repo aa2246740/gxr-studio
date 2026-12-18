@@ -140,10 +140,15 @@ body {
   font-weight: 400;
   transition: color 140ms var(--ease-leica), opacity 140ms var(--ease-leica);
 }
-.app .nb:hover,
 .app .nb.bold,
 .app .nb.plain {
   color: var(--text-1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .app .nb:hover,
+  .app .theme-toggle:hover {
+    color: var(--text-1);
+  }
 }
 .app .nb.bold {
   font-weight: 500;
@@ -153,9 +158,6 @@ body {
   min-height: 44px;
   padding: 0;
   color: var(--text-2);
-}
-.app .theme-toggle:hover {
-  color: var(--text-1);
 }
 .app .theme-toggle .ico {
   width: 17px;
@@ -207,8 +209,10 @@ body {
   color: var(--text-on-accent);
   box-shadow: none;
 }
-.app .btn.primary:hover {
-  opacity: 0.9;
+@media (hover: hover) and (pointer: fine) {
+  .app .btn.primary:hover {
+    opacity: 0.9;
+  }
 }
 .app .btn:active {
   transform: scale(0.98);
@@ -217,8 +221,10 @@ body {
   color: var(--text-2);
   font-weight: 400;
 }
-.app .lnk:hover {
-  color: var(--text-1);
+@media (hover: hover) and (pointer: fine) {
+  .app .lnk:hover {
+    color: var(--text-1);
+  }
 }
 .app .fbtn {
   border-radius: 999px;
@@ -277,6 +283,9 @@ body {
 .app .gscroll .cells {
   gap: 6px;
   padding: 3px 8px;
+}
+.app .gscroll .cells.solo-sep {
+  padding-top: 14px;
 }
 .app .gscroll .cell {
   border-radius: 6px;
@@ -400,8 +409,10 @@ body {
   letter-spacing: 0.02em;
   transition: color 140ms var(--ease-leica);
 }
-.app .grid-cull-bar .chip:hover {
-  color: var(--text-2);
+@media (hover: hover) and (pointer: fine) {
+  .app .grid-cull-bar .chip:hover {
+    color: var(--text-2);
+  }
 }
 /* 格式筛选与选片筛选并存时加一条极细竖分隔线 */
 .app .grid-cull-filters .chips:not([hidden]) + .chips:not([hidden]) {
@@ -450,8 +461,10 @@ body {
   box-shadow: inset 0 0 0 0.5px var(--line);
   transition: background-color 140ms var(--ease-leica), opacity 140ms var(--ease-leica);
 }
-.app .cull-act-btn:hover {
-  background: var(--surface-selected);
+@media (hover: hover) and (pointer: fine) {
+  .app .cull-act-btn:hover {
+    background: var(--surface-selected);
+  }
 }
 .app .cull-act-btn.keep-export {
   background: var(--accent);
@@ -459,8 +472,10 @@ body {
   font-weight: 500;
   box-shadow: none;
 }
-.app .cull-act-btn.keep-export:hover {
-  opacity: 0.88;
+@media (hover: hover) and (pointer: fine) {
+  .app .cull-act-btn.keep-export:hover {
+    opacity: 0.88;
+  }
 }
 .app .cull-act-btn.keep-export::before {
   content: "";
@@ -520,8 +535,10 @@ body {
   color: var(--text-3);
   transition: color 140ms var(--ease-leica), background-color 140ms var(--ease-leica);
 }
-.app .toolbar .tbtn:hover {
-  color: var(--text-2);
+@media (hover: hover) and (pointer: fine) {
+  .app .toolbar .tbtn:hover {
+    color: var(--text-2);
+  }
 }
 .app .toolbar .tbtn.on {
   color: var(--text-1);

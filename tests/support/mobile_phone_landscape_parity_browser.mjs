@@ -64,8 +64,16 @@ try {
   await page.locator('input.calibpick').setInputFiles(manifest.pack);
   await page.waitForFunction(() => window.__gxrBook?.pack?.kind === 'user' && !window.__gxrBook.packBusy, null, { timeout: 60_000 });
   await page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.files);
-  await page.waitForFunction(() => !document.querySelector('.nav small')?.textContent?.includes('正在读取') && document.querySelectorAll('.cell').length >= 1, null, { timeout: 120_000 });
-  await page.locator('.cell').first().evaluate((node) => node.click());
+  await page.waitForFunction(
+    () =>
+      (document.querySelector('.app')?.dataset.screen === 'editor' && Boolean(document.querySelector('.editor')?.dataset.photo)) ||
+      (!document.querySelector('.nav small')?.textContent?.includes('正在读取') && document.querySelectorAll('.cell').length >= 1),
+    null,
+    { timeout: 120_000 },
+  );
+  if (await page.evaluate(() => document.querySelector('.app')?.dataset.screen !== 'editor')) {
+    await page.locator('.cell').first().evaluate((node) => node.click());
+  }
   await page.waitForSelector('.screen.editor', { timeout: 30_000 });
   await page.waitForFunction(() => document.querySelector('.editor .strip[data-recipes]')?.dataset.state === 'calibrated', null, { timeout: 120_000 });
   await frames(page, 300);

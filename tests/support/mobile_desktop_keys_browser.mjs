@@ -237,7 +237,7 @@ async function computerGrid(browser) {
   await page.mouse.move(5, 450);
 
   // 网格 ⋯ 菜单
-  step.menu = await escSheet(page, () => page.locator('.nav .nb.plain').click(), '.ms:has(.seg)', { opener: '.nav .nb.plain' });
+  step.menu = await escSheet(page, () => page.locator('.nav .nb.plain[aria-label="更多"]').click(), '.ms:has(.seg)', { opener: '.nav .nb.plain[aria-label="更多"]' });
 
   // 「选择」：Shift 点一段、Cmd/Ctrl 点一张、Cmd/Ctrl+A、Esc 离开
   const mod = await page.evaluate(() => (/Mac/i.test(navigator.platform) ? 'Meta' : 'Control'));
@@ -420,7 +420,7 @@ async function computerGrid(browser) {
   await ensureGrid(page);
 
   // 清空前确认
-  await page.locator('.nav .nb.plain').click();
+  await page.locator('.nav .nb.plain[aria-label="更多"]').click();
   await page.locator('.ms .lrow:has(b.bad)').click();
   await page.waitForSelector('.dlg[data-state="confirm-clear"]', { timeout: 10_000 }).catch(() => {});
   step.clear = { dialog: (await count(page, '.dlg[data-state="confirm-clear"]')) === 1, text: (await page.locator('.dlg[data-state="confirm-clear"]').innerText().catch(() => '')).replace(/\s+/g, ' ').trim(), focusIn: (await focusFacts(page, '.dlg[data-state="confirm-clear"]')).inSheet };
@@ -435,7 +435,7 @@ async function computerGrid(browser) {
   }
   await esc(page);
   step.clearEsc = { dialog: await count(page, '.dlg[data-state="confirm-clear"]'), screen: await screen(page), cells: (await count(page, '.gscroll .cell')) > 0 };
-  await page.locator('.nav .nb.plain').click();
+  await page.locator('.nav .nb.plain[aria-label="更多"]').click();
   await page.locator('.ms .lrow:has(b.bad)').click();
   await page.locator('.dlg[data-state="confirm-clear"] [data-act="clear-confirm"]').click().catch(() => {});
   await frames(page, 3);
@@ -621,7 +621,7 @@ async function webkitComputer(webkit) {
     step.env = await page.evaluate(() => ({ touch: navigator.maxTouchPoints, fine: matchMedia('(pointer: fine)').matches }));
     await pickAll(page, { count: 2 }, manifest.files2);
     step.cursor = await page.evaluate(() => getComputedStyle(document.querySelector('.gscroll .cell')).cursor);
-    step.menu = await escSheet(page, () => page.locator('.nav .nb.plain').click(), '.ms:has(.seg)');
+    step.menu = await escSheet(page, () => page.locator('.nav .nb.plain[aria-label="更多"]').click(), '.ms:has(.seg)');
     await page.locator('.nav .nb.bold').click();
     await page.locator('.gscroll .cell').first().click();
     await page.locator('.gscroll .cell').nth(1).click({ modifiers: ['Shift'] });
@@ -641,7 +641,7 @@ async function webkitComputer(webkit) {
     step.escBack = await screen(page);
     step.focus = await activeCell(page);
     await ensureGrid(page);
-    await page.locator('.nav .nb.plain').click();
+    await page.locator('.nav .nb.plain[aria-label="更多"]').click();
     await page.locator('.ms .lrow:has(b.bad)').click();
     await frames(page, 2);
     step.clearDialog = await count(page, '.dlg[data-state="confirm-clear"]');
@@ -671,7 +671,7 @@ async function webkitTouch(webkit) {
       await pickAll(page, { count: 2 }, manifest.files2);
       step.cursor = await page.evaluate(() => getComputedStyle(document.querySelector('.gscroll .cell')).cursor);
       step.ring = await page.evaluate(() => getComputedStyle(document.querySelector('.gscroll .cell'), '::before').boxShadow);
-      await page.locator('.nav .nb.plain').tap();
+      await page.locator('.nav .nb.plain[aria-label="更多"]').tap();
       await page.locator('.ms .lrow:has(b.bad)').tap();
       await frames(page, 3);
       step.clearDialog = await count(page, '.dlg[data-state="confirm-clear"]');

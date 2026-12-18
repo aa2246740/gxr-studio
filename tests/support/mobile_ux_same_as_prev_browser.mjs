@@ -344,9 +344,15 @@ async function runComputer(browser) {
     // Context menu tests on P1
     await switchViaFilmstrip(page, stem1);
     const stageRect = await page.locator('.editor .stage').boundingBox();
-    // Right-click near bottom-right corner of stage to test viewport clamping
+    const dockTop = await page.evaluate(() => {
+      const dock = document.querySelector('.editor .stage .stage-dock');
+      if (!dock) return null;
+      const r = dock.getBoundingClientRect();
+      return r.height > 0 ? r.top : null;
+    });
+    // Right-click near bottom-right corner of stage (above stage-dock) to test viewport clamping
     const cornerX = Math.round(stageRect.x + stageRect.width - 12);
-    const cornerY = Math.round(stageRect.y + stageRect.height - 12);
+    const cornerY = Math.round(Math.min(stageRect.y + stageRect.height, dockTop ?? stageRect.y + stageRect.height) - 12);
     await page.mouse.click(cornerX, cornerY, { button: 'right' });
     await page.waitForSelector('[data-stage-menu="1"]', { timeout: 5_000 });
     await frames(page, 2);

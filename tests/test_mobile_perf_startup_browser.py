@@ -73,10 +73,10 @@ def _run_driver(
     return data
 
 
-def _make_synthetic_photo_pair(dest: Path) -> list[str]:
+def _make_synthetic_photo_pair(dest: Path, stem: str = "R9990001") -> list[str]:
     dest.mkdir(parents=True, exist_ok=True)
-    dng = dest / "R9990001.DNG"
-    jpg = dest / "R9990001.JPG"
+    dng = dest / f"{stem}.DNG"
+    jpg = dest / f"{stem}.JPG"
     bayer = np.full((64, 96), 512, dtype=np.uint16)
     dng.write_bytes(write_dng(bayer))
     Image.new("RGB", (96, 64), (120, 140, 160)).save(jpg, format="JPEG", quality=85)
@@ -174,7 +174,10 @@ def test_pool_replaces_failed_worker_slot_after_onerror(tmp_path: Path) -> None:
 def test_first_thumb_does_not_prewarm_editor_during_import(tmp_path: Path) -> None:
     """第一张缩略图画出来之前不请求编辑器分包；画出来以后预取一次，进编辑器、开导出选项都不再请求分包。"""
     _prereq()
-    photos = _make_synthetic_photo_pair(tmp_path / "thumb_prewarm_photos")
+    # 导入两张以停在图库测首图后预热与手动点开编辑器（单张导入会直进编辑器）。
+    photos = _make_synthetic_photo_pair(tmp_path / "thumb_prewarm_photos", "R9990001") + _make_synthetic_photo_pair(
+        tmp_path / "thumb_prewarm_photos", "R9990002"
+    )
     report = _run_driver("import-before-prewarm", {"distDir": str(DIST), "photoFiles": photos}, tmp_path)
     assert report["pageErrors"] == [], f"pageErrors: {report['pageErrors']}"
     order = report["order"]
@@ -224,7 +227,7 @@ def test_build_has_exactly_two_lazy_chunks_that_depend_only_on_main() -> None:
     assert [f.name for f in assets.glob("*.css") if not f.name.startswith(("main-", "dev-"))] == []
 
 
-def _make_valid_raw_only_dng(dest: Path) -> str:
+def _make_valid_raw_only_dng(dest: Path, stem: str = "R9990001") -> str:
     """构造带 DNGVersion 标签且无内嵌预览的合法 DNG，用于验证「只有 RAW」路径。"""
     dest.mkdir(parents=True, exist_ok=True)
     data = bytearray(write_dng(np.full((64, 96), 512, dtype=np.uint16)))
@@ -234,7 +237,7 @@ def _make_valid_raw_only_dng(dest: Path) -> str:
     rows = [bytes(data[at : at + 12]) for at in range(start, start + count * 12, 12)]
     rows.append(struct.pack(">HHI4s", 50706, 1, 4, bytes([1, 4, 0, 0])))
     struct.pack_into(">I", data, 4, len(data))
-    dng = dest / "R9990001.DNG"
+    dng = dest / f"{stem}.DNG"
     dng.write_bytes(data + struct.pack(">H", len(rows)) + b"".join(sorted(rows)) + bytes(4))
     return str(dng)
 
@@ -245,8 +248,9 @@ def _lazy_photos(dest: Path) -> dict[str, str]:
     Image.new("RGB", (96, 64), (120, 140, 160)).save(jpeg, format="JPEG", quality=85)
     Image.new("RGB", (96, 64), (160, 120, 90)).save(jpeg2, format="JPEG", quality=85)
     bad.write_bytes(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00unexpected end")
-    raw = _make_valid_raw_only_dng(dest / "raw")
-    return {"jpeg": str(jpeg), "jpeg2": str(jpeg2), "bad": str(bad), "raw": raw}
+    raw = _make_valid_raw_only_dng(dest / "raw", "R9990001")
+    raw2 = _make_valid_raw_only_dng(dest / "raw", "R9990005")
+    return {"jpeg": str(jpeg), "jpeg2": str(jpeg2), "bad": str(bad), "raw": raw, "raw2": raw2}
 
 
 def _run_lazy(modes: list[str], tmp_path: Path, timeout: int = 300) -> dict[str, Any]:

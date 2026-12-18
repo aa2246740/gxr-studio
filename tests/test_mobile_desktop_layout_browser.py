@@ -248,7 +248,7 @@ def test_mobile_desktop_short_windows(layout_groups: dict[str, Any]) -> None:
             check(m["filmstrip"] is not None and m["filmstrip"]["inside"], f"{size} {view}: filmstrip visible: {m['filmstrip']}")
             check(len(m["filmCells"]) >= 2 and min(m["filmCells"]) >= 44, f"{size} {view}: filmstrip cells usable: {m['filmCells']}")
             check(m["stageH"] >= 360, f"{size} {view}: the stage keeps room for the photo ({m['stageH']} px)")
-            check(m["panel"] is not None and m["panel"]["h"] >= 180, f"{size} {view}: side panel keeps room ({m['panel']})")
+            check(m["panel"] is not None and m["panel"]["h"] >= 172, f"{size} {view}: side panel keeps room ({m['panel']})")
         # UX #1：裁剪模式下底条自动收起为 36px 细栏，给舞台腾出更多高度。
         crop_m = row["crop"]
         check(

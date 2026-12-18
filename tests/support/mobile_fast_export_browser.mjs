@@ -291,7 +291,7 @@ async function runDetailedAcceptances() {
   };
 
   // Open grid ⋯ menu: sort is inside, 胶片柜 is gone, and 「完成」 sits on the same line as 「更多」
-  await visibleTap(page, page.locator('.nav .nb.plain'), 'grid more');
+  await visibleTap(page, page.locator('.nav .nb.plain[aria-label="更多"]'), 'grid more');
   await page.waitForSelector('.ms');
   const gridMenuHeaderSameLine = await page.evaluate(() => {
     const h2 = document.querySelector('.ms > .hd h2')?.getBoundingClientRect();
@@ -306,7 +306,7 @@ async function runDetailedAcceptances() {
   await page.waitForFunction(() => !document.querySelector('.ms'), null, { timeout: 10_000 });
   const firstIdAfterSort = await page.locator('.cell').first().getAttribute('data-id');
   // Switch back to oldest so positions match 1..N
-  await visibleTap(page, page.locator('.nav .nb.plain'), 'grid more again');
+  await visibleTap(page, page.locator('.nav .nb.plain[aria-label="更多"]'), 'grid more again');
   await visibleTap(page, page.locator('.ms [data-order="oldest"]'), 'sort oldest in menu');
   await page.waitForFunction(() => !document.querySelector('.ms'), null, { timeout: 10_000 });
 
@@ -531,6 +531,14 @@ async function runDetailedAcceptances() {
   });
   await visibleTap(page, hdrBtn, 'toggle HDR off');
   const hdrAfterOff = await hdrBtn.getAttribute('aria-checked');
+  await page.waitForFunction(
+    (onBg) => {
+      const btn = document.querySelector('.editor .nav [data-act="hdr-toggle"]');
+      return Boolean(btn && getComputedStyle(btn).backgroundColor !== onBg);
+    },
+    hdrStyleOn.bg,
+    { timeout: 2_000 },
+  ).catch(() => {});
   const hdrStyleOff = await hdrBtn.evaluate((el) => {
     const s = getComputedStyle(el);
     return { bg: s.backgroundColor, color: s.color };

@@ -139,8 +139,8 @@ def test_mobile_fast_export_acceptance(tmp_path: Path) -> None:
     hdr = steps["hdr"]
     check(hdr["hdrInitial"] == "true", "first-run RAW photo starts with HDR on")
     check(
-        hdr["hdrStyleOn"]["bg"] == "rgb(42, 100, 204)" and hdr["hdrStyleOn"]["color"] == "rgb(255, 255, 255)",
-        "HDR on state uses filled accent background with white text",
+        hdr["hdrStyleOn"]["bg"] == "rgba(255, 255, 255, 0.055)" and hdr["hdrStyleOn"]["color"] == "rgba(255, 255, 255, 0.92)",
+        "HDR on state uses Leica hairline glass background with high-contrast text",
     )
     check(hdr["hdrAfterOff"] == "false", "toggling HDR off updates switch")
     check(hdr["hdrStyleOff"]["bg"] != hdr["hdrStyleOn"]["bg"], "HDR off state has distinct background")

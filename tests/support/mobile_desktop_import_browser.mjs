@@ -122,7 +122,8 @@ async function dropFlow(browser) {
   await watchDrags(page);
   const cdp = await ctx.newCDPSession(page);
   const navs = [];
-  page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) navs.push(1); });
+  await page.evaluate(() => { window.__gxrDropAlive = true; });
+  page.on('load', () => { navs.push(1); });
 
   // 开始页：悬停时铺满窗口的提示。
   await cdpDrag(cdp, manifest.startDrop, ['dragEnter', 'dragOver']);
@@ -201,7 +202,7 @@ async function dropFlow(browser) {
   await page.waitForTimeout(500);
   step.cellsAfterEditorDrop = await cellCount(page);
   step.navigations = navs.length;
-  step.sameApp = await page.evaluate(() => Boolean(document.querySelector('.app')) && location.protocol.startsWith('http'));
+  step.sameApp = await page.evaluate(() => Boolean(window.__gxrDropAlive && document.querySelector('.app')) && location.protocol.startsWith('http'));
   await ctx.close();
 }
 
@@ -217,7 +218,7 @@ async function unloadFlow(browser) {
   });
   const reloadAsk = async () => {
     const before = dialogs.length;
-    await page.mouse.click(W / 2, 20); // 有过用户操作，Chrome 才会弹 beforeunload
+    await page.mouse.click(2, H - 2); // 有过用户操作，Chrome 才会弹 beforeunload（避开顶栏按钮）
     await page.reload({ timeout: 4_000 }).catch(() => {});
     await page.waitForTimeout(300);
     return dialogs.slice(before);
@@ -230,7 +231,7 @@ async function unloadFlow(browser) {
   step.loaded = await reloadAsk();
   step.stayed = (await cellCount(page)) >= 2;
   await page.getByRole('button', { name: '更多', exact: true }).click();
-  await page.getByText('清空照片，重新选', { exact: true }).click();
+  await page.locator('.ms .lrow', { has: page.locator('b', { hasText: '清空照片，重新选' }) }).click();
   // 电脑（没有触摸点）上清空前先问一句（desktop-keys）：点「清空」；手机上没有这一步。
   await page.locator('.dlg[data-state="confirm-clear"] [data-act="clear-confirm"]').click({ timeout: 3_000 }).catch(() => {});
   await page.locator('.app[data-screen="start"] .start').waitFor();

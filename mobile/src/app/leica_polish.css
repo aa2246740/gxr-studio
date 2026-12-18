@@ -118,7 +118,7 @@
   mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 28px), transparent 100%);
 }
 .app[data-layout="phone-portrait"] .band .panel.recipe .strip,
-.app[data-layout="phone-portrait"] .band .panel.lut .strip,
+.app[data-layout="phone-portrait"] .band .panel.lut:not([data-lut-empty="1"]) .strip,
 .app[data-layout="phone-portrait"] .band .panel.frame .strip {
   padding-right: 22px;
   -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
@@ -315,9 +315,11 @@
   position: absolute;
   inset: -4px -2px;
 }
-.app .stage-dock .ai-pos-btn:not(:disabled):hover {
-  background: var(--surface-control);
-  color: var(--text-1);
+@media (hover: hover) and (pointer: fine) {
+  .app .stage-dock .ai-pos-btn:not(:disabled):hover {
+    background: var(--surface-control);
+    color: var(--text-1);
+  }
 }
 .app .stage-dock .ai-pos-btn:focus-visible {
   outline: 2px solid var(--accent-text);
@@ -427,9 +429,11 @@
   touch-action: manipulation;
   transition: background-color 140ms var(--ease-leica), color 140ms var(--ease-leica);
 }
-.app .dock-filter-pop .dfp-row:not(:disabled):hover {
-  background: var(--surface-control);
-  color: var(--text-1);
+@media (hover: hover) and (pointer: fine) {
+  .app .dock-filter-pop .dfp-row:not(:disabled):hover {
+    background: var(--surface-control);
+    color: var(--text-1);
+  }
 }
 .app .dock-filter-pop .dfp-row.on {
   background: var(--surface-selected);
@@ -522,8 +526,10 @@
   position: absolute;
   inset: -8px -4px;
 }
-.app .ftoast.has-action .ftoast-act:hover {
-  opacity: 0.86;
+@media (hover: hover) and (pointer: fine) {
+  .app .ftoast.has-action .ftoast-act:hover {
+    opacity: 0.86;
+  }
 }
 .app .ftoast.has-action .ftoast-act:focus-visible {
   outline: 2px solid var(--accent-text);
