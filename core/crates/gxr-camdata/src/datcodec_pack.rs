@@ -7,9 +7,9 @@ use gxr_raw::CoreError;
 use crate::bounds::{add_u64, fit_count, mul_u64, try_vec_with_capacity, try_zeroed_vec};
 use crate::crc32::{align4, crc, hex32, u16_be, u32_be, zero_crc};
 use crate::datcodec::{
-    CONFIG_BYTES, Dat, ENTRY_BYTES, EXT_BYTES, GXUI_MAGIC, HEADER, ILAUNCH3_SHA256, KINDS, MAX_RAM,
-    Module, NAMES, OFFSETS, POOL_LENGTHS, Profile, ROW_BYTES, USER_CAPACITY, USER_ENTRY_BYTES,
-    USER_OFFSET, UserEntry, dat_error, identity, profile, unsupported_error,
+    CONFIG_BYTES, Dat, ENTRY_BYTES, EXT_BYTES, GXUI_MAGIC, HEADER, ILAUNCH3_SHA256, KINDS, Module,
+    NAMES, OFFSETS, POOL_LENGTHS, Profile, ROW_BYTES, USER_CAPACITY, USER_ENTRY_BYTES, USER_OFFSET,
+    UserEntry, dat_error, identity, profile, unsupported_error,
 };
 use crate::engine_bindings::check_engine_binding;
 
@@ -360,7 +360,7 @@ pub fn pack(dat: &Dat) -> Result<Vec<u8>, CoreError> {
         cursor_u64 = add_u64(cursor_u64, plen, "容量超限")?;
     }
     let ram_u64 = add_u64(cursor_u64, u64::from(dat.bss), "容量超限")?;
-    if cursor_u64 > prof.max_file as u64 || ram_u64 > MAX_RAM as u64 {
+    if cursor_u64 > prof.max_file as u64 || ram_u64 > prof.max_ram as u64 {
         return Err(dat_error(format!("容量超限 {cursor_u64}/{ram_u64}")));
     }
     let cursor = fit_count(cursor_u64, "容量超限")?;

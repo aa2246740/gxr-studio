@@ -54,7 +54,7 @@ pub fn parse(raw: &[u8], library: Option<&[u8]>) -> Result<Dat, CoreError> {
         return Err(dat_error("头部不是可执行形态（本编解码器不处理占位件）"));
     }
     let bss = u32_be(raw, 116);
-    if u64::from(bss) > (MAX_RAM as u64) - raw_len_u64 {
+    if u64::from(bss) > (prof.max_ram as u64) - raw_len_u64 {
         return Err(dat_error("BSS 超限"));
     }
 

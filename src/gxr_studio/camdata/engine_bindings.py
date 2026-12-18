@@ -2,6 +2,20 @@
 
 from dataclasses import dataclass
 
+R6_BINDING = (
+    bytes.fromhex("18e530aa29a667824828e1b21d1f10b15c9b6eeee4f500d5607436583789457d"),
+    bytes.fromhex("9bad13d535a686a911f246acbac36f34"),
+)
+R7_BINDING = (
+    bytes.fromhex("b591727748728902b5a86e6288d9d08a2dbafeb587b90cb07474f2741450ec47"),
+    bytes.fromhex("f08f3b0d341733a613cf8d1a5e879cd2"),
+)
+R7_MAX_BYTES = 393216
+R6_LIB_23 = "b16465e77931be7f7bd570b3e6105556ac8a0e5f0c2f98c27f0467c56483bb34"
+R6_LIB_KUBIK = "1a4810446475633e55771df28d5080ed28769a8850ef68cbde41be75acbad1d2"
+R6_LIB_FORTE = "f4eb8e9e600badcf6cc084dd52f35dc4abb6d76534ec641fcadb52d4d3182207"
+R6_LIB_DR_R2 = "71c0f6435b75ba6969c0d39878fb4d77103755f583e3e0fc457b405fccc15059"
+
 
 @dataclass(frozen=True)
 class EngineDescription:
@@ -125,6 +139,16 @@ BOUND_ENGINES = {
             ((93684, 102593), (93704, 71676)),
             97884,
             "c98333b39a16802ba9f0d9e67547c6f4641664bd08173a1a3d8815ef8f1cd520",
+        ),
+    ),
+    280: (
+        EngineDescription(
+            "3a48c9ded849854dccb4ea16860b9af5ff157637d776198fd93ec217fe9985a1",
+            111984,
+            15760,
+            ((121192, 126675), (121196, 126671), (121200, 138637), (121220, 89784)),
+            127260,
+            "472754a728ce6502259877e50b9edf7478b244c7c595adc1544ce4cc0c4defd2",
         ),
     ),
 }

@@ -10,12 +10,13 @@ pub const UNIT_LABELS: [(&str, &str); 3] = [("28", "28mm"), ("50", "50mm"), ("MT
 pub const UNIT_BITS: [(&str, u8); 3] = [("50", 1), ("28", 2), ("MT", 4)];
 
 /// Library generation for each frozen catalog identity; g178/g181/g182/g185/g250 share 178.
-pub const CATALOG_GENERATIONS: [(&str, u32); 5] = [
+pub const CATALOG_GENERATIONS: [(&str, u32); 6] = [
     ("d25d2f0a68", 176),
     ("6a3a5a3c02", 178),
     ("6adf847602", 178),
     ("0ccc86c19b", 178),
     ("e401e454a6", 178),
+    ("6bc10fc11e", 178),
 ];
 
 /// Base slots 1..8 in the library RV list.
@@ -47,6 +48,13 @@ const G178_RECORDS: [&str; 19] = [
 
 const KUBIK_LOOKS: [&str; 3] = ["K-0815", "K-PACIFIC", "K-KINO"];
 const FORTE_LOOKS: [&str; 1] = ["Forte Chrm"];
+const DR_R2_LOOKS: [&str; 5] = [
+    "Forte DR1",
+    "F-CN DR1",
+    "2 GRNeg DR1",
+    "4 Std DR1",
+    "Forte DR2",
+];
 
 /// Shared descriptor table order for `d25d2f0a68` (g176): `pos = effect + 4`, 1-based `effect`, unit masks 1/2/4.
 pub const G176_DESCRIPTORS: [(&str, u8); 29] = [
@@ -132,6 +140,12 @@ fn descriptors_for(identity: &str) -> Option<Vec<(&'static str, u8)>> {
         "6a3a5a3c02" | "6adf847602" => Some(expand_triples(&[&G178_RECORDS])),
         "0ccc86c19b" => Some(expand_triples(&[&G178_RECORDS, &KUBIK_LOOKS])),
         "e401e454a6" => Some(expand_triples(&[&G178_RECORDS, &KUBIK_LOOKS, &FORTE_LOOKS])),
+        "6bc10fc11e" => Some(expand_triples(&[
+            &G178_RECORDS,
+            &KUBIK_LOOKS,
+            &FORTE_LOOKS,
+            &DR_R2_LOOKS,
+        ])),
         _ => None,
     }
 }
@@ -348,5 +362,44 @@ mod tests {
         assert_eq!(recipe_name(forte, "28", 73), None);
         assert_eq!(recipe_name(forte, "MT", 71), None);
         assert_eq!(recipe_name(forte, "50", 74), None);
+
+        // DR r2 (6bc10fc11e) extends FORTE with 5 DR looks at pos 74..88.
+        let dr = "6bc10fc11e";
+        assert_eq!(recipe_name(dr, "28", 72), Some("Forte Chrm"));
+        assert_eq!(
+            resolve_catalog_position(dr, "50", 74),
+            Some(CatalogTarget {
+                kind: "record",
+                slot: None,
+                effect: Some(70),
+                name: "Forte DR1",
+            })
+        );
+        assert_eq!(
+            resolve_catalog_position(dr, "28", 75),
+            Some(CatalogTarget {
+                kind: "record",
+                slot: None,
+                effect: Some(71),
+                name: "Forte DR1",
+            })
+        );
+        assert_eq!(recipe_name(dr, "MT", 76), Some("Forte DR1"));
+        assert_eq!(recipe_name(dr, "50", 77), Some("F-CN DR1"));
+        assert_eq!(recipe_name(dr, "28", 78), Some("F-CN DR1"));
+        assert_eq!(recipe_name(dr, "MT", 79), Some("F-CN DR1"));
+        assert_eq!(recipe_name(dr, "50", 80), Some("2 GRNeg DR1"));
+        assert_eq!(recipe_name(dr, "28", 81), Some("2 GRNeg DR1"));
+        assert_eq!(recipe_name(dr, "MT", 82), Some("2 GRNeg DR1"));
+        assert_eq!(recipe_name(dr, "50", 83), Some("4 Std DR1"));
+        assert_eq!(recipe_name(dr, "28", 84), Some("4 Std DR1"));
+        assert_eq!(recipe_name(dr, "MT", 85), Some("4 Std DR1"));
+        assert_eq!(recipe_name(dr, "50", 86), Some("Forte DR2"));
+        assert_eq!(recipe_name(dr, "28", 87), Some("Forte DR2"));
+        assert_eq!(recipe_name(dr, "MT", 88), Some("Forte DR2"));
+        assert_eq!(recipe_name(dr, "50", 75), None);
+        assert_eq!(recipe_name(dr, "28", 76), None);
+        assert_eq!(recipe_name(dr, "MT", 74), None);
+        assert_eq!(recipe_name(dr, "50", 89), None);
     }
 }

@@ -187,6 +187,20 @@ const G267_ENGINES: &[EngineDescription<'static>] = &[EngineDescription {
     xdata_sha256: Some("c98333b39a16802ba9f0d9e67547c6f4641664bd08173a1a3d8815ef8f1cd520"),
 }];
 
+const G280_ENGINES: &[EngineDescription<'static>] = &[EngineDescription {
+    engine_sha256: "3a48c9ded849854dccb4ea16860b9af5ff157637d776198fd93ec217fe9985a1",
+    entry: 111984,
+    bss_bytes: 15760,
+    relocations: &[
+        (121192, 126675),
+        (121196, 126671),
+        (121200, 138637),
+        (121220, 89784),
+    ],
+    linked_data_end: 127260,
+    xdata_sha256: Some("472754a728ce6502259877e50b9edf7478b244c7c595adc1544ce4cc0c4defd2"),
+}];
+
 const ALL_BOUND: &[&[EngineDescription<'static>]] = &[
     G156_ENGINES,
     G158_ENGINES,
@@ -205,6 +219,7 @@ const ALL_BOUND: &[&[EngineDescription<'static>]] = &[
     G262_ENGINES,
     G266_ENGINES,
     G267_ENGINES,
+    G280_ENGINES,
 ];
 
 fn bound_engines(generation: u32) -> Option<&'static [EngineDescription<'static>]> {
@@ -226,6 +241,7 @@ fn bound_engines(generation: u32) -> Option<&'static [EngineDescription<'static>
         262 => Some(G262_ENGINES),
         266 => Some(G266_ENGINES),
         267 => Some(G267_ENGINES),
+        280 => Some(G280_ENGINES),
         _ => None,
     }
 }

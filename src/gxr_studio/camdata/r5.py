@@ -160,7 +160,7 @@ def parse(raw: bytes, library: bytes | None) -> dc.Dat:
     ):
         raise dc.DatError("r5 执行外壳尺寸不合格")
     entry, bss = dc.u32(raw, 112), dc.u32(raw, 116)
-    if len(raw) + bss > dc.MAX_RAM or not 256 <= entry <= 256 + engine_size - 4 or entry % 4:
+    if len(raw) + bss > prof.max_ram or not 256 <= entry <= 256 + engine_size - 4 or entry % 4:
         raise dc.DatError("r5 BSS 或重定位不合格")
     relocations = _parse_relocations(raw, reloc_at, nreloc, engine_size, bss)
     xdata = raw[xdata_at : xdata_at + xdata_size] if prof.xdata else b""
@@ -183,8 +183,11 @@ def parse(raw: bytes, library: bytes | None) -> dc.Dat:
         xdata=xdata,
     )
     dc._check_engine_binding(dat, len(raw))
+    if prof.dat_binding is not None and (dat.resident_id, dat.abi_id) != prof.dat_binding:
+        raise dc.DatError(f"{generation} 引擎或链接布局未登记")
     cat = _catalogue(library, generation)
-    if cat[80:112] != dat.resident_id or cat[212:228] != dat.abi_id:
+    want_res, want_abi = prof.library_binding if prof.library_binding is not None else (dat.resident_id, dat.abi_id)
+    if cat[80:112] != want_res or cat[212:228] != want_abi:
         raise dc.DatError(f"GXRFX.BIN 与第 {generation} 代 GXRCE.DAT 不匹配或已损坏，请重新复制同一套两个文件。")
     cat_sections = _sections(cat)
     shared_at, shared_size = cat_sections[5]

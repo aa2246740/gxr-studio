@@ -13,6 +13,7 @@ import zlib
 from dataclasses import dataclass
 from typing import Any, cast
 
+from . import engine_bindings as _eb
 from .engine_bindings import BOUND_ENGINES, EngineDescription
 
 NAMES = ("jlaunch", "qlaunch", "l08firm")
@@ -75,6 +76,9 @@ class Profile:
     library_generation: int | None = None  # 有限登记的 r5/r6 库关系，不要求等于 DAT 代数
     library_sha256: tuple[str, ...] = ()  # 指定绑定库的摘要（为空时按 library_generation 查 r5.LIBRARY_SHA256）
     xdata: bool = False  # r6 区段 3（.xdata 只读常量），r5 及以前始终为空
+    max_ram: int = MAX_RAM  # r7 机身 RV_MAX_IMAGE=393216；r6 及以前保持 114688
+    dat_binding: tuple[bytes, bytes] | None = None  # r7 DAT 头预期 (resident_id, abi_id)
+    library_binding: tuple[bytes, bytes] | None = None  # r7 接受 r6 库 (resident_id, abi_id)
 
     @property
     def bank_generation(self) -> int:
@@ -90,15 +94,17 @@ class Profile:
         return KV3_BLOCK_SHA256 if self.looks else KV2_BLOCK_SHA256
 
 
-_R6_LIB_23 = "b16465e77931be7f7bd570b3e6105556ac8a0e5f0c2f98c27f0467c56483bb34"
-_R6_LIB_KUBIK = "1a4810446475633e55771df28d5080ed28769a8850ef68cbde41be75acbad1d2"
-_R6_LIB_FORTE = "f4eb8e9e600badcf6cc084dd52f35dc4abb6d76534ec641fcadb52d4d3182207"
-
-
 def _r6(generation: int, *libs: str) -> Profile:
     return Profile(
         generation, 98304, True, max_engine=98304, mount_knobs_from_50mm=True, library_generation=178, library_sha256=libs, xdata=True
     )
+
+
+def _r7(generation: int, *libs: str) -> Profile:
+    return Profile(
+        generation, _eb.R7_MAX_BYTES, True, max_engine=_eb.R7_MAX_BYTES, mount_knobs_from_50mm=True, library_generation=178,
+        library_sha256=libs, xdata=True, max_ram=_eb.R7_MAX_BYTES, dat_binding=_eb.R7_BINDING, library_binding=_eb.R6_BINDING,
+    )  # fmt: skip
 
 
 PROFILES = {
@@ -120,16 +126,17 @@ PROFILES = {
     181: Profile(181, 98304, True, max_engine=81920, mount_knobs_from_50mm=True, library_generation=178),
     182: Profile(182, 98304, True, max_engine=81920, mount_knobs_from_50mm=True, library_generation=178),
     185: Profile(185, 98304, True, max_engine=81920, mount_knobs_from_50mm=True, library_generation=178),
-    250: _r6(250, _R6_LIB_23, _R6_LIB_KUBIK),
-    253: _r6(253, _R6_LIB_KUBIK),
-    256: _r6(256, _R6_LIB_KUBIK),
-    257: _r6(257, _R6_LIB_KUBIK),
-    258: _r6(258, _R6_LIB_KUBIK),
-    259: _r6(259, _R6_LIB_KUBIK),
-    260: _r6(260, _R6_LIB_KUBIK),
-    262: _r6(262, _R6_LIB_KUBIK),
-    266: _r6(266, _R6_LIB_KUBIK),
-    267: _r6(267, _R6_LIB_KUBIK, _R6_LIB_FORTE),
+    250: _r6(250, _eb.R6_LIB_23, _eb.R6_LIB_KUBIK),
+    253: _r6(253, _eb.R6_LIB_KUBIK),
+    256: _r6(256, _eb.R6_LIB_KUBIK),
+    257: _r6(257, _eb.R6_LIB_KUBIK),
+    258: _r6(258, _eb.R6_LIB_KUBIK),
+    259: _r6(259, _eb.R6_LIB_KUBIK),
+    260: _r6(260, _eb.R6_LIB_KUBIK),
+    262: _r6(262, _eb.R6_LIB_KUBIK),
+    266: _r6(266, _eb.R6_LIB_KUBIK),
+    267: _r6(267, _eb.R6_LIB_KUBIK, _eb.R6_LIB_FORTE),
+    280: _r7(280, _eb.R6_LIB_KUBIK, _eb.R6_LIB_FORTE, _eb.R6_LIB_DR_R2),
 }
 
 
@@ -276,7 +283,7 @@ def parse(raw: bytes, library: bytes | None = None) -> Dat:  # noqa: C901  按�
     if raw[8:12] != struct.pack(">HH", 1, 256) or flags != 0:
         raise DatError("头部不是可执行形态（本编解码器不处理占位件）")
     bss = u32(raw, 116)
-    if bss > MAX_RAM - len(raw):
+    if bss > prof.max_ram - len(raw):
         raise DatError("BSS 超限")
     cursor = HEADER
     sections = []
@@ -735,7 +742,7 @@ def pack(dat: Dat) -> bytes:
     for p in parts:
         starts.append(cursor)
         cursor += len(p)
-    if cursor > prof.max_file or cursor + dat.bss > MAX_RAM:
+    if cursor > prof.max_file or cursor + dat.bss > prof.max_ram:
         raise DatError(f"容量超限 {cursor}/{cursor + dat.bss}")
     _check_engine_binding(dat, cursor)
     d = bytearray(192)
