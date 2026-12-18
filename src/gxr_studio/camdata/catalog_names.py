@@ -13,6 +13,7 @@ CATALOG_GENERATIONS = {
     "6adf847602": 178,
     "0ccc86c19b": 178,
     "e401e454a6": 178,
+    "6bc10fc11e": 178,
 }
 
 # 对照 r5.LIBRARY_SHA256 与 r6 profile 登记的库；前四项是两代保留的原生配方。
@@ -57,6 +58,8 @@ _KUBIK_LOOKS = ("K-0815", "K-PACIFIC", "K-KINO")
 _KUBIK = _G178 + _KUBIK_LOOKS
 _FORTE_LOOKS = ("Forte Chrm",)
 _FORTE = _KUBIK + _FORTE_LOOKS
+_DR_R2_LOOKS = ("Forte DR1", "F-CN DR1", "2 GRNeg DR1", "4 Std DR1", "Forte DR2")
+_DR_R2 = _FORTE + _DR_R2_LOOKS
 
 # 共享描述符区的全局顺序（pos = effect + 4，effect 为 1-based 下标；各风格按单元掩码 1/2/4 排列）。
 _G176_DESCRIPTORS: tuple[tuple[str, int], ...] = (
@@ -93,6 +96,7 @@ _G176_DESCRIPTORS: tuple[tuple[str, int], ...] = (
 _G178_DESCRIPTORS: tuple[tuple[str, int], ...] = tuple((name, mask) for name in _G178[4:] for mask in (1, 2, 4))
 _KUBIK_DESCRIPTORS: tuple[tuple[str, int], ...] = _G178_DESCRIPTORS + tuple((name, mask) for name in _KUBIK_LOOKS for mask in (1, 2, 4))
 _FORTE_DESCRIPTORS: tuple[tuple[str, int], ...] = _KUBIK_DESCRIPTORS + tuple((name, mask) for name in _FORTE_LOOKS for mask in (1, 2, 4))
+_DR_R2_DESCRIPTORS: tuple[tuple[str, int], ...] = _FORTE_DESCRIPTORS + tuple((name, mask) for name in _DR_R2_LOOKS for mask in (1, 2, 4))
 
 CATALOG_DESCRIPTORS: dict[str, tuple[tuple[str, int], ...]] = {
     "d25d2f0a68": _G176_DESCRIPTORS,
@@ -100,6 +104,7 @@ CATALOG_DESCRIPTORS: dict[str, tuple[tuple[str, int], ...]] = {
     "6adf847602": _G178_DESCRIPTORS,
     "0ccc86c19b": _KUBIK_DESCRIPTORS,
     "e401e454a6": _FORTE_DESCRIPTORS,
+    "6bc10fc11e": _DR_R2_DESCRIPTORS,
 }
 
 CATALOG_NAMES: dict[str, dict[str, tuple[str, ...]]] = {
@@ -112,6 +117,7 @@ CATALOG_NAMES: dict[str, dict[str, tuple[str, ...]]] = {
     "6adf847602": {code: _G178 for code in CAMERA_UNITS},
     "0ccc86c19b": {code: _KUBIK for code in CAMERA_UNITS},
     "e401e454a6": {code: _FORTE for code in CAMERA_UNITS},
+    "6bc10fc11e": {code: _DR_R2 for code in CAMERA_UNITS},
 }
 
 

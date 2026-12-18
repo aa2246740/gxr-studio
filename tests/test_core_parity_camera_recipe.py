@@ -35,6 +35,7 @@ IDENTITY_BUNDLE_ORDER: dict[str, tuple[str, ...]] = {
     "6adf847602": ("g250",),
     "0ccc86c19b": ("g250_kubik",),
     "e401e454a6": ("g267_forte",),
+    "6bc10fc11e": ("g280_dr_r2",),
 }
 
 

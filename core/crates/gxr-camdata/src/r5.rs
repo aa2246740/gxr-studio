@@ -9,8 +9,8 @@ use crate::bounds::{add_u64, fit_count, mul_u64, try_vec_with_capacity};
 use crate::crc32::{crc, u16_be, u32_be, zero_crc};
 use crate::datcodec::{
     CRC_FIELDS, Dat, ENTRY_BYTES, FullRecipe, HEADER, KINDS, KV3_BLOCK_BYTES, KV3_BLOCK_SHA256,
-    MAX_RAM, Module, NAMES, OFFSETS, PIN_CRC32, POOL_LENGTHS, ROW_BYTES, STOCK_ENTRY_CRC,
-    dat_error, peek_generation, profile, unsupported_error,
+    Module, NAMES, OFFSETS, PIN_CRC32, POOL_LENGTHS, ROW_BYTES, STOCK_ENTRY_CRC, dat_error,
+    peek_generation, profile, unsupported_error,
 };
 use crate::engine_bindings::check_engine_binding;
 
@@ -391,7 +391,7 @@ pub fn parse(raw: &[u8], library: Option<&[u8]>) -> Result<Dat, CoreError> {
     let bss = u32_be(raw, 116);
     let ram_u64 = add_u64(raw.len() as u64, u64::from(bss), "r5 BSS 或重定位不合格")?;
     let entry_u64 = u64::from(entry);
-    if ram_u64 > MAX_RAM as u64
+    if ram_u64 > prof.max_ram as u64
         || entry_u64 < 256
         || entry_u64 > 256 + (engine_size as u64) - 4
         || !entry.is_multiple_of(4)
@@ -442,9 +442,18 @@ pub fn parse(raw: &[u8], library: Option<&[u8]>) -> Result<Dat, CoreError> {
         raw.len(),
         &dat.xdata,
     )?;
+    if let Some((want_res, want_abi)) = prof.dat_binding
+        && (dat.resident_id != *want_res || dat.abi_id != *want_abi)
+    {
+        return Err(dat_error(format!("{generation} 引擎或链接布局未登记")));
+    }
 
     let cat = catalogue(library, generation)?;
-    if cat[80..112] != dat.resident_id || cat[212..228] != dat.abi_id {
+    let (want_cat_res, want_cat_abi): (&[u8], &[u8]) = match prof.library_binding {
+        Some((res, abi)) => (res, abi),
+        None => (&dat.resident_id, &dat.abi_id),
+    };
+    if &cat[80..112] != want_cat_res || &cat[212..228] != want_cat_abi {
         return Err(dat_error(format!(
             "GXRFX.BIN 与第 {generation} 代 GXRCE.DAT 不匹配或已损坏，请重新复制同一套两个文件。"
         )));
@@ -582,8 +591,8 @@ mod tests {
             assert_eq!(err.message, "r5 执行外壳尺寸不合格");
         }
 
-        // 非严格递增 patch（相等或递减）在 r5/r6 上均拒绝
-        for generation in [262u32, 266, 267] {
+        // 非严格递增 patch（相等或递减）在 r5/r6/r7 上均拒绝
+        for generation in [262u32, 266, 267, 280] {
             for relocs in [[(260, 256), (260, 256)], [(264, 256), (260, 256)]] {
                 let bad = synthetic_r5_shell(generation, 2, &relocs, 32);
                 let err = parse(&bad, None).expect_err("expected non-increasing patch rejection");
@@ -592,7 +601,7 @@ mod tests {
         }
 
         // 合法双条重定位通过结构解析后，仍受 BOUND_ENGINES 精确绑定拦截（包括 g262）
-        for generation in [262u32, 266, 267] {
+        for generation in [262u32, 266, 267, 280] {
             let two_ok = synthetic_r5_shell(generation, 2, &[(260, 256), (264, 256)], 32);
             let err = parse(&two_ok, None).expect_err("expected engine binding rejection");
             assert_eq!(err.message, format!("{generation} 引擎或链接布局未登记"));

@@ -221,6 +221,27 @@ def test_lookup_is_bound_to_identity_unit_and_camera_position():
     assert recipe_name("e401e454a6", "28", 73) is None
     assert recipe_name("e401e454a6", "MT", 71) is None
     assert recipe_name("e401e454a6", "50", 74) is None
+    # DR r2 日常库 6bc10fc11e：在 FORTE 后追加 5 条 DR 档（effect+4：74..88）
+    assert recipe_name("6bc10fc11e", "28", 72) == "Forte Chrm"
+    assert recipe_name("6bc10fc11e", "50", 74) == "Forte DR1"
+    assert recipe_name("6bc10fc11e", "28", 75) == "Forte DR1"
+    assert recipe_name("6bc10fc11e", "MT", 76) == "Forte DR1"
+    assert recipe_name("6bc10fc11e", "50", 77) == "F-CN DR1"
+    assert recipe_name("6bc10fc11e", "28", 78) == "F-CN DR1"
+    assert recipe_name("6bc10fc11e", "MT", 79) == "F-CN DR1"
+    assert recipe_name("6bc10fc11e", "50", 80) == "2 GRNeg DR1"
+    assert recipe_name("6bc10fc11e", "28", 81) == "2 GRNeg DR1"
+    assert recipe_name("6bc10fc11e", "MT", 82) == "2 GRNeg DR1"
+    assert recipe_name("6bc10fc11e", "50", 83) == "4 Std DR1"
+    assert recipe_name("6bc10fc11e", "28", 84) == "4 Std DR1"
+    assert recipe_name("6bc10fc11e", "MT", 85) == "4 Std DR1"
+    assert recipe_name("6bc10fc11e", "50", 86) == "Forte DR2"
+    assert recipe_name("6bc10fc11e", "28", 87) == "Forte DR2"
+    assert recipe_name("6bc10fc11e", "MT", 88) == "Forte DR2"
+    assert recipe_name("6bc10fc11e", "50", 75) is None
+    assert recipe_name("6bc10fc11e", "28", 76) is None
+    assert recipe_name("6bc10fc11e", "MT", 74) is None
+    assert recipe_name("6bc10fc11e", "50", 89) is None
     assert recipe_payload(None) is None
     assert recipe_payload(parse_recipe_tag(TAG))["name"] == "F-CC"  # root 规则 + 现场标签 R8052696-698：28 06 为 F-CC
     assert recipe_payload(parse_recipe_tag(UNKNOWN))["name"] is None
@@ -238,6 +259,7 @@ def test_lookup_is_bound_to_identity_unit_and_camera_position():
         (250, "6adf847602"),
         (250, "0ccc86c19b"),
         (267, "e401e454a6"),
+        (280, "6bc10fc11e"),
     ),
 )
 def test_all_registered_names_match_the_sealed_catalog(generation, identity):
@@ -249,6 +271,10 @@ def test_all_registered_names_match_the_sealed_catalog(generation, identity):
         from test_g267 import _need_g267_forte
 
         raw, library, _, _ = _need_g267_forte()
+    elif generation == 280:
+        from test_g280 import _need_g280_dr_r2
+
+        raw, library, _, _ = _need_g280_dr_r2()
     else:
         from g178_support import need_bundle
 

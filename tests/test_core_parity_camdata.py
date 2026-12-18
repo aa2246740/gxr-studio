@@ -124,6 +124,21 @@ def _discover_r5_bundles() -> list[tuple[str, Path, Path]]:
             _PARENT / "firmware/package_v310b_forte_lib_r6/local/test267-forte-REVIEW_PENDING",
             None,
         ),
+        (
+            "g280_kubik",
+            _PARENT / "firmware/package_creative_r7/local/test280-REVIEW_PENDING",
+            _PARENT / "firmware/package_v310b_kubik_lib_r6/local/test-REVIEW_PENDING",
+        ),
+        (
+            "g280_forte",
+            _PARENT / "firmware/package_creative_r7/local/test280-REVIEW_PENDING",
+            _PARENT / "firmware/package_v310b_forte_lib_r6/local/test267-forte-REVIEW_PENDING",
+        ),
+        (
+            "g280_dr_r2",
+            _PARENT / "firmware/package_creative_r7/local/test280-REVIEW_PENDING",
+            _PARENT / "firmware/package_dr_lib_r1/local/test-dr1r2-REVIEW_PENDING",
+        ),
     ]
     out: list[tuple[str, Path, Path]] = []
     for label, dat_folder, fx_folder in candidates:

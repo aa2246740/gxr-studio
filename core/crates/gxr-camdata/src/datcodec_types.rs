@@ -28,7 +28,23 @@ pub const ILAUNCH3_SHA256: &str =
 pub const ENTRY_BYTES: usize = 552;
 pub const HEADER: usize = 256;
 pub const MAX_RAM: usize = 114_688;
+pub const R7_MAX_RAM: usize = 393_216;
 pub const DESCRIPTOR_BYTES: usize = 20;
+
+pub const R6_RESIDENT_ID: [u8; 32] = [
+    0x18, 0xe5, 0x30, 0xaa, 0x29, 0xa6, 0x67, 0x82, 0x48, 0x28, 0xe1, 0xb2, 0x1d, 0x1f, 0x10, 0xb1,
+    0x5c, 0x9b, 0x6e, 0xee, 0xe4, 0xf5, 0x00, 0xd5, 0x60, 0x74, 0x36, 0x58, 0x37, 0x89, 0x45, 0x7d,
+];
+pub const R6_ABI_ID: [u8; 16] = [
+    0x9b, 0xad, 0x13, 0xd5, 0x35, 0xa6, 0x86, 0xa9, 0x11, 0xf2, 0x46, 0xac, 0xba, 0xc3, 0x6f, 0x34,
+];
+pub const R7_RESIDENT_ID: [u8; 32] = [
+    0xb5, 0x91, 0x72, 0x77, 0x48, 0x72, 0x89, 0x02, 0xb5, 0xa8, 0x6e, 0x62, 0x88, 0xd9, 0xd0, 0x8a,
+    0x2d, 0xba, 0xfe, 0xb5, 0x87, 0xb9, 0x0c, 0xb0, 0x74, 0x74, 0xf2, 0x74, 0x14, 0x50, 0xec, 0x47,
+];
+pub const R7_ABI_ID: [u8; 16] = [
+    0xf0, 0x8f, 0x3b, 0x0d, 0x34, 0x17, 0x33, 0xa6, 0x13, 0xcf, 0x8d, 0x1a, 0x5e, 0x87, 0x9c, 0xd2,
+];
 
 pub const GXUI_MAGIC: &[u8; 8] = b"GXUI124\0";
 pub const LEGACY_BYTES: usize = 1408;
@@ -46,7 +62,7 @@ pub const KV3_BLOCK_SHA256: &str =
     "e91c8e0aa7b8dfefc4b662438acd3ca0a927a97099dc534c24f1dda32352e64c";
 
 /// Port of gxr_studio/camdata/intake.py:28 MAX_DAT_BYTES.
-pub const MAX_DAT_BYTES: usize = 98_304;
+pub const MAX_DAT_BYTES: usize = 393_216;
 
 pub const SLOTS: [u8; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
 
@@ -71,6 +87,9 @@ pub struct Profile {
     pub library_generation: Option<u32>,
     pub library_sha256: &'static [&'static str],
     pub xdata: bool,
+    pub max_ram: usize,
+    pub dat_binding: Option<(&'static [u8; 32], &'static [u8; 16])>,
+    pub library_binding: Option<(&'static [u8; 32], &'static [u8; 16])>,
 }
 
 impl Profile {
@@ -86,6 +105,9 @@ impl Profile {
             library_generation: None,
             library_sha256: &[],
             xdata: false,
+            max_ram: MAX_RAM,
+            dat_binding: None,
+            library_binding: None,
         }
     }
 
@@ -277,6 +299,21 @@ pub const PROFILES: &[Profile] = &[
         ],
         xdata: true,
         ..Profile::simple(267, 98304, true)
+    },
+    Profile {
+        max_engine: 393216,
+        mount_knobs_from_50mm: true,
+        library_generation: Some(178),
+        library_sha256: &[
+            "1a4810446475633e55771df28d5080ed28769a8850ef68cbde41be75acbad1d2",
+            "f4eb8e9e600badcf6cc084dd52f35dc4abb6d76534ec641fcadb52d4d3182207",
+            "71c0f6435b75ba6969c0d39878fb4d77103755f583e3e0fc457b405fccc15059",
+        ],
+        xdata: true,
+        max_ram: R7_MAX_RAM,
+        dat_binding: Some((&R7_RESIDENT_ID, &R7_ABI_ID)),
+        library_binding: Some((&R6_RESIDENT_ID, &R6_ABI_ID)),
+        ..Profile::simple(280, 393216, true)
     },
 ];
 
