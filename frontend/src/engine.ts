@@ -1,5 +1,5 @@
 // WebGPU 预览引擎。源图、配方表、LUT 各上传一次；拖动只改 uniform 与 1 或 3 张 1021 点调子表。
-// 三遍：颜色（源图分辨率）→ 几何（1:1 成片纹理，读回和 Python 比的就是它）→ 显示（缩放到画布）。
+// 颜色（源图分辨率，含可选的空间处理）→ 几何（1:1 成片纹理，读回和 Python 比的就是它）→ 显示（缩放到画布）。
 import colorWgsl from './shaders/color.wgsl?raw';
 import commonWgsl from './shaders/common.wgsl?raw';
 import geoWgsl from './shaders/geo.wgsl?raw';
@@ -16,6 +16,7 @@ import {
   encodePairColor,
   loadPairRaw,
 } from './pair';
+import { hasSpatial, SpatialPipeline } from './spatial';
 import { type Adjust, type Curves, channelGains, displayTable, TABLE_SIZE } from './tones';
 import { canvasOf, lens, rotatedSize } from './warp';
 
@@ -220,6 +221,7 @@ export class Engine {
   private version = 0;
   private lost = false;
   private readonly hdr: HdrOutput;
+  private readonly spatial: SpatialPipeline;
   onFrame: ((f: FrameInfo) => void) | null = null;
   onLost: ((reason: string) => void) | null = null;
 
@@ -254,7 +256,8 @@ export class Engine {
     const binMod = mod(binWgsl);
     const histMod = mod(histWgsl);
     this.hdr = new HdrOutput(device);
-    this.modules = [colorMod, pairRes.module, geoMod, presentMod, binMod, histMod, this.hdr.module];
+    this.spatial = new SpatialPipeline(this.device);
+    this.modules = [colorMod, pairRes.module, geoMod, presentMod, binMod, histMod, this.hdr.module, this.spatial.module];
     this.colorPipe = device.createRenderPipeline({
       layout: 'auto',
       vertex: { module: colorMod, entryPoint: 'vs' },
@@ -614,7 +617,7 @@ export class Engine {
     const anyBase = Boolean(a.exposure_ev || a.wb?.warm || a.wb?.tint || table);
     u.set([table ? table.length / TABLE_SIZE : 0, mode, anyBase ? 1 : 0, look.lutStrength], 4);
     u.set([a.black_point ?? 0, a.saturation ?? 0, a.vibrance ?? 0, a.vignette ?? 0], 8);
-    u.set([src.w, src.h, 0, 0], 12);
+    u.set([src.w, src.h, a.whites ?? 0, hasSpatial(a) ? 1 : 0], 12);
     if (bake) {
       u.set([bake.meta.origin[0], bake.meta.origin[1], 1 / bake.meta.step, bake.meta.nx], 16);
       u.set([bake.meta.ny, 0, 0, 0], 20);
@@ -653,6 +656,15 @@ export class Engine {
   }
 
   private encodeColor(enc: GPUCommandEncoder, src: Source, look: Look = this.look, target: GPUTexture | null = this.colorTex): boolean {
+    if (!target) return false;
+    if (!hasSpatial(look.adjust)) return this.encodeColorPass(enc, src, look, target);
+    const input = this.spatial.colorTarget(target, src.w, src.h, look.adjust);
+    if (!this.encodeColorPass(enc, src, look, input)) return false;
+    this.spatial.encode(enc, target, src.w, src.h, look.adjust, input);
+    return true;
+  }
+
+  private encodeColorPass(enc: GPUCommandEncoder, src: Source, look: Look, target: GPUTexture): boolean {
     if (src.kind === 'pair-raw') {
       return encodePairColor(
         {
@@ -670,7 +682,7 @@ export class Engine {
         enc,
         src,
         look,
-        target!,
+        target,
       );
     }
     const { mode, lut } = this.lutState(src, look);
@@ -699,7 +711,7 @@ export class Engine {
       layout: this.colorPipe.getBindGroupLayout(1),
       entries: [{ binding: 0, resource: rawView }, { binding: 1, resource: jpgView }],
     });
-    const pass = enc.beginRenderPass({ colorAttachments: [{ view: target!.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
+    const pass = enc.beginRenderPass({ colorAttachments: [{ view: target.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
     pass.setPipeline(this.colorPipe);
     pass.setBindGroup(0, g0);
     pass.setBindGroup(1, g1);
@@ -1090,6 +1102,7 @@ export class Engine {
   dispose(): void {
     this.detach();
     this.hdr.destroy();
+    this.spatial.destroy();
     this.thumbColor?.destroy();
     this.thumbFinal?.destroy();
     this.colorTex?.destroy();
