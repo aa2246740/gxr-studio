@@ -1,12 +1,13 @@
-/* 电脑与 iPad 横屏（ipad-landscape）展开态 10 滑块「调整」面板（光 / 色 / 效果 + 底部操作条）。
-   只在 .panel.adjust[data-mode="expanded"] 生效；手机竖屏、手机横屏与 iPad 竖屏仍走紧凑 1 滑块 DOM。 */
+/* 电脑与 iPad 横屏：快捷拨轮、五组滑块、底部操作条。手机与 iPad 竖屏仍共用一根滑块。 */
 
 .app[data-layout="ipad-landscape"] .panel.adjust[data-mode="expanded"] {
+  --adjust-row-height: 44px;
   padding: 8px 14px 12px;
   gap: 8px;
 }
 .app .panel.adjust[data-mode="expanded"] .adj-exp {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 8px;
 }
@@ -32,8 +33,7 @@
   grid-template-columns: 68px minmax(0, 1fr) 40px;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
-  height: 44px;
+  height: var(--adjust-row-height);
 }
 .app .panel.adjust[data-mode="expanded"] .arow .lab {
   font: 500 13px/18px var(--font-ui);
@@ -42,11 +42,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.app .panel.adjust[data-mode="expanded"] .arow .slider {
-  height: 44px;
-}
+.app .panel.adjust[data-mode="expanded"] .arow .slider,
 .app .panel.adjust[data-mode="expanded"] .arow input[type="range"] {
-  height: 44px;
+  height: var(--adjust-row-height);
 }
 /* WebKit 与 Firefox 伪元素必须分块声明，避免不支持方丢弃整条规则。 */
 .app .panel.adjust[data-mode="expanded"] .arow input[type="range"]::-moz-range-track {
@@ -122,7 +120,7 @@
   color: var(--accent-text);
 }
 
-/* 无 WebGPU 停用态：10 根滑块和曲线入口统一样式。 */
+/* 无 WebGPU 停用态：滑块和曲线入口统一样式。 */
 .app .panel.adjust[data-mode="expanded"][data-disabled="1"] .arow .slider {
   height: 28px;
 }
@@ -149,9 +147,10 @@
   cursor: not-allowed;
 }
 
-/* 电脑精确指针：行高收紧到 30px，1407×882 下 10 根滑块几乎无需滚动即可看全。 */
+/* 电脑精确指针：单列保持 30px 行高，标签留足五个汉字的宽度。 */
 @media (hover: hover) and (pointer: fine) {
   .app[data-layout="ipad-landscape"] .panel.adjust[data-mode="expanded"] {
+    --adjust-row-height: 30px;
     padding: 8px 14px 10px;
     gap: 6px;
   }
@@ -159,10 +158,7 @@
     gap: 6px;
   }
   .app .panel.adjust[data-mode="expanded"] .arow {
-    min-height: 30px;
-    height: 30px;
-    grid-template-columns: 64px minmax(0, 1fr) 38px;
-    gap: 8px;
+    grid-template-columns: 68px minmax(0, 1fr) 38px;
   }
   .app .panel.adjust[data-mode="expanded"] .arow .lab {
     font-size: 12.5px;
@@ -171,10 +167,6 @@
   .app .panel.adjust[data-mode="expanded"] .arow .val {
     font-size: 12.5px;
     line-height: 16px;
-  }
-  .app .panel.adjust[data-mode="expanded"] .arow .slider,
-  .app .panel.adjust[data-mode="expanded"] .arow input[type="range"] {
-    height: 30px;
   }
   .app .panel.adjust[data-mode="expanded"] .arow input[type="range"]::-webkit-slider-thumb {
     width: 16px;
@@ -195,21 +187,85 @@
   }
 }
 
-/* 宽 >= 1440 的电脑窗口（右侧面板 512 / 456）：和配方参数一样分两列，10 根滑块 + 操作条在 1440×900 无需滚动全部可见。 */
+/* 宽屏电脑的右侧面板（512 / 456px）：每组两列，单独一项的末行用整条轨道。 */
 @media (hover: hover) and (pointer: fine) and (min-width: 1440px) {
+  .app[data-layout="ipad-landscape"] .panel.adjust[data-mode="expanded"] {
+    container: adjust / size;
+    --adjust-row-height: 32px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .adj-grp-hd {
+    margin: 0;
+  }
   .app .panel.adjust[data-mode="expanded"] .adj-grp-rows {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2px 14px;
+    column-gap: 14px;
   }
   .app .panel.adjust[data-mode="expanded"] .arow {
-    min-height: 32px;
-    height: 32px;
-    grid-template-columns: 62px minmax(0, 1fr) 36px;
+    grid-template-columns: 68px minmax(0, 1fr) 36px;
     gap: 6px;
   }
-  .app .panel.adjust[data-mode="expanded"] .arow .slider,
-  .app .panel.adjust[data-mode="expanded"] .arow input[type="range"] {
-    height: 32px;
+  .app .panel.adjust[data-mode="expanded"] .arow:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 直方图和底部胶片条会占用高度。按面板实际余高把组名移到行首，拨轮数值与选项并排。 */
+@container adjust (max-height: 542px) {
+  .app .panel.adjust[data-mode="expanded"] .dial-box {
+    display: grid;
+    grid-template-columns: 1fr 88px;
+    align-items: center;
+    gap: 2px 12px;
+    padding: 5px 9px;
+  }
+  .app .panel.adjust[data-mode="expanded"] .dial-wheel {
+    grid-column: 1 / -1;
+  }
+  .app .panel.adjust[data-mode="expanded"] .adj-grp {
+    --adjust-row-height: 30px;
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 8px;
+    align-items: baseline;
+  }
+  .app .panel.adjust[data-mode="expanded"] .adj-grp-hd {
+    text-align: center;
+  }
+}
+
+/* 竖屏 iPad：参数片最多排到滑块上方，还原与滑块并排，窄分屏只滚动参数列表。 */
+.app[data-layout="ipad-portrait"] .panel.adjust[data-mode="compact"]:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(44px, 1fr) auto;
+  padding: 8px 12px;
+  gap: 4px 10px;
+}
+.app[data-layout="ipad-portrait"] .panel.adjust[data-mode="compact"] .adjust-row {
+  grid-column: 1 / -1;
+  overflow-y: auto;
+}
+.app[data-layout="ipad-portrait"] .panel.adjust[data-mode="compact"] .adjust-row .chips {
+  gap: 3px 6px;
+}
+.app[data-layout="ipad-portrait"] .panel.adjust[data-mode="compact"] .adjust-row .chip {
+  padding: 0 clamp(6px, 3vw - 16px, 14px);
+}
+.app[data-layout="ipad-portrait"] .panel.adjust[data-mode="compact"] .adj-hint {
+  align-self: end;
+  padding-top: 0;
+}
+
+/* 手机横屏：滑块留在参数列表上方，选到末尾的降噪、暗角也能直接拖动。 */
+.app[data-layout="phone-landscape"] .panel.adjust[data-mode="compact"] .adjust-row {
+  overflow-y: auto;
+  min-height: 44px;
+  align-content: flex-start;
+}
+@media (max-height: 340px) {
+  .app[data-layout="phone-landscape"] .panel.adjust[data-mode="compact"] {
+    padding-block: 4px;
+    gap: 2px;
   }
 }

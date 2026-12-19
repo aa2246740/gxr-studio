@@ -1,6 +1,6 @@
 // 编辑器「调整」面板：
-// - 手机竖屏、手机横屏、iPad 竖屏：10 项参数片 + 单根大滑块（紧凑 DOM，无隐藏重复控件）；
-// - 电脑与 iPad 横屏（ipad-landscape）：按「光 / 色 / 效果」展开全部 10 根滑块 + 底部「曲线 › / 全部重置」操作条。
+// - 手机竖屏、手机横屏、iPad 竖屏：16 项参数片 + 单根大滑块（紧凑 DOM，无隐藏重复控件）；
+// - 电脑与 iPad 横屏（ipad-landscape）：快捷拨轮 + 五组滑块 + 底部「曲线 › / 还原」操作条。
 // 滑块复位提示改为本机首次落定调整时的一次性非阻塞 toast，不再常驻占用面板。
 
 import type { Adjust } from '../../../frontend/src/index';
@@ -42,17 +42,29 @@ export const SLIDERS: SliderSpec[] = [
   { key: 'contrast', label: '对比', min: -100, max: 100, step: 1 },
   { key: 'highlight', label: '高光', min: -100, max: 100, step: 1 },
   { key: 'shadow', label: '阴影', min: -100, max: 100, step: 1 },
+  { key: 'whites', label: '白色色阶', min: -100, max: 100, step: 1 },
   { key: 'black_point', label: '黑点', min: -100, max: 100, step: 1 },
   { key: 'warm', label: '色温', min: -100, max: 100, step: 1 },
   { key: 'tint', label: '色调', min: -100, max: 100, step: 1 },
   { key: 'saturation', label: '饱和度', min: -100, max: 100, step: 1 },
   { key: 'vibrance', label: '自然饱和度', min: -100, max: 100, step: 1 },
+  { key: 'texture', label: '纹理', min: -100, max: 100, step: 1 },
+  { key: 'clarity', label: '清晰度', min: -100, max: 100, step: 1 },
+  { key: 'dehaze', label: '去朦胧', min: -100, max: 100, step: 1 },
+  { key: 'denoise_luma', label: '明度降噪', min: 0, max: 100, step: 1 },
+  { key: 'denoise_chroma', label: '色彩降噪', min: 0, max: 100, step: 1 },
   { key: 'vignette', label: '暗角', min: -100, max: 100, step: 1 },
 ];
 
-export const SLIDER_GROUPS: ReadonlyArray<{ id: 'light' | 'color' | 'effect'; label: string; keys: ReadonlyArray<keyof Knobs> }> = [
-  { id: 'light', label: '光', keys: ['exposure_ev', 'contrast', 'highlight', 'shadow', 'black_point'] },
+export const SLIDER_GROUPS: ReadonlyArray<{
+  id: 'light' | 'color' | 'presence' | 'denoise' | 'effect';
+  label: string;
+  keys: ReadonlyArray<keyof Knobs>;
+}> = [
+  { id: 'light', label: '光', keys: ['exposure_ev', 'contrast', 'highlight', 'shadow', 'whites', 'black_point'] },
   { id: 'color', label: '色', keys: ['warm', 'tint', 'saturation', 'vibrance'] },
+  { id: 'presence', label: '质感', keys: ['texture', 'clarity', 'dehaze'] },
+  { id: 'denoise', label: '降噪', keys: ['denoise_luma', 'denoise_chroma'] },
   { id: 'effect', label: '效果', keys: ['vignette'] },
 ];
 
@@ -90,6 +102,7 @@ function markResetHintSeen(): void {
 }
 
 export function formatKnob(key: keyof Knobs, value: number): string {
+  if (key === 'denoise_luma' || key === 'denoise_chroma') return String(value);
   if (value === 0) return key === 'exposure_ev' ? '0.0' : '0';
   if (key === 'exposure_ev') return value > 0 ? `+${value.toFixed(1)}` : value.toFixed(1);
   return value > 0 ? `+${value}` : String(value);
@@ -102,9 +115,15 @@ export function toAdjust(knobs: Knobs): Adjust {
     contrast: knobs.contrast,
     highlight: knobs.highlight,
     shadow: knobs.shadow,
+    whites: knobs.whites,
     black_point: knobs.black_point,
     saturation: knobs.saturation,
     vibrance: knobs.vibrance,
+    texture: knobs.texture,
+    clarity: knobs.clarity,
+    dehaze: knobs.dehaze,
+    denoise_luma: knobs.denoise_luma,
+    denoise_chroma: knobs.denoise_chroma,
     vignette: knobs.vignette,
   };
 }
@@ -185,7 +204,7 @@ export class AdjustView {
     return this.panel;
   }
 
-  /** 在紧凑（手机 / iPad 竖屏）与 10 滑块展开（电脑 / iPad 横屏）之间切换，只保留一套 DOM，不留隐藏副本。 */
+  /** 在紧凑（手机 / iPad 竖屏）与展开（电脑 / iPad 横屏）之间切换，只保留一套 DOM，不留隐藏副本。 */
   setExpandedMode(expanded: boolean): void {
     if (this.expanded === expanded && this.panel.childElementCount > 0) return;
     this.commitUnsettledDrag();

@@ -25,11 +25,17 @@ const KNOB_KEYS = [
   'contrast',
   'highlight',
   'shadow',
+  'whites',
   'black_point',
   'warm',
   'tint',
   'saturation',
   'vibrance',
+  'texture',
+  'clarity',
+  'dehaze',
+  'denoise_luma',
+  'denoise_chroma',
   'vignette',
 ] as const;
 
@@ -180,7 +186,7 @@ export function buildDraftEntry(photo: DraftPhotoLike, now = Date.now()): EditDr
   }
   const knobs: Partial<Record<KnobKey, number>> = {};
   for (const k of KNOB_KEYS) {
-    const v = Number(photo.knobs[k]) || 0;
+    const v = Number(photo.knobs[k] ?? 0) || 0;
     if (Math.abs(v) > 1e-6) {
       knobs[k] = v;
       hasAny = true;
@@ -259,11 +265,17 @@ function sanitizeEntry(raw: unknown): EditDraftEntry | null {
     const src = o.knobs as Record<string, unknown>;
     const clean: Partial<Record<KnobKey, number>> = {};
     for (const k of KNOB_KEYS) {
-      const v = src[k];
-      if (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) > 1e-6) {
-        clean[k] = v;
-        hasAny = true;
+      const rawValue = src[k];
+      if (typeof rawValue !== 'number' || !Number.isFinite(rawValue)) continue;
+      let value = rawValue;
+      if (k === 'denoise_luma' || k === 'denoise_chroma') {
+        value = Math.max(0, Math.min(100, value));
+      } else if (k === 'whites' || k === 'texture' || k === 'clarity' || k === 'dehaze') {
+        value = Math.max(-100, Math.min(100, value));
       }
+      if (Math.abs(value) <= 1e-6) continue;
+      clean[k] = value;
+      hasAny = true;
     }
     if (Object.keys(clean).length) out.knobs = clean;
   }

@@ -5,11 +5,17 @@ const KNOB_KEYS = [
   'contrast',
   'highlight',
   'shadow',
+  'whites',
   'black_point',
   'warm',
   'tint',
   'saturation',
   'vibrance',
+  'texture',
+  'clarity',
+  'dehaze',
+  'denoise_luma',
+  'denoise_chroma',
   'vignette',
 ] as const;
 
@@ -23,7 +29,7 @@ export interface VisualThumbPhoto {
   recipeOff?: boolean;
   levels: ReadonlyMap<string, Readonly<Record<string, number>>>;
   lut: string | null;
-  knobs: Readonly<Record<KnobKey, number>>;
+  knobs: Readonly<Partial<Record<KnobKey, number>>>;
   curve?: { master?: CurvePts; r?: CurvePts; g?: CurvePts; b?: CurvePts } | null;
   geometry?: { straighten: number } | null;
   crop?: { preset: string; rect: readonly [number, number, number, number]; angle_deg: number } | null;
@@ -69,7 +75,7 @@ export function hasVisualEdits(photo: VisualThumbPhoto, lutToken?: string | null
   const activeLut = resolveActiveLut(photo, lutToken);
   if (photo.choice !== null || Boolean(photo.recipeOff) || activeLut !== null) return true;
   for (const k of KNOB_KEYS) {
-    if (Math.abs(Number(photo.knobs[k]) || 0) > 1e-6) return true;
+    if (Math.abs(Number(photo.knobs[k] ?? 0) || 0) > 1e-6) return true;
   }
   if (normalizedCurve(photo.curve) !== null) return true;
   if (Math.abs(photo.geometry?.straighten ?? 0) > 1e-4) return true;
@@ -89,7 +95,7 @@ export function visualEditSignature(photo: VisualThumbPhoto, bookGen: number, lu
         .sort()
         .map((k) => [k, Number(levels[k]) || 0])
     : null;
-  const knobs = KNOB_KEYS.map((k) => Number(photo.knobs[k]) || 0);
+  const knobs = KNOB_KEYS.map((k) => Number(photo.knobs[k] ?? 0) || 0);
   const crop = isCropModified(photo.crop) && photo.crop
     ? [
         photo.crop.preset,

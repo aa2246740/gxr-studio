@@ -18,9 +18,15 @@ export const ADJUST = {
   contrast: 0,
   highlight: 0,
   shadow: 0,
+  whites: 0,
   black_point: 0,
   saturation: 0,
   vibrance: 0,
+  texture: 0,
+  clarity: 0,
+  dehaze: 0,
+  denoise_luma: 0,
+  denoise_chroma: 0,
   vignette: 0,
 };
 

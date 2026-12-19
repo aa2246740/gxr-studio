@@ -44,11 +44,17 @@ export interface KnobValues {
   contrast: number;
   highlight: number;
   shadow: number;
+  whites: number;
   black_point: number;
   warm: number;
   tint: number;
   saturation: number;
   vibrance: number;
+  texture: number;
+  clarity: number;
+  dehaze: number;
+  denoise_luma: number;
+  denoise_chroma: number;
   vignette: number;
 }
 
@@ -162,18 +168,30 @@ function recipeJson(unit: Unit, card: Card, levels: Record<string, number>): Rec
   return { kind: card.kind, unit, slot: card.slot, levels: sorted(levels), ...(card.recipeId ? { id: card.recipeId } : {}) };
 }
 
+const OPTIONAL_ADJUST_KEYS = [
+  'black_point', 'whites', 'texture', 'clarity', 'dehaze', 'denoise_luma', 'denoise_chroma',
+  'saturation', 'vibrance', 'vignette',
+] as const;
+
 /** `Adjust.to_json`；全是 0 时返回 null（render/edits.write 不写恒等的调整）。 */
 export function adjustJson(k: KnobValues): Record<string, unknown> | null {
-  const keys: Array<keyof KnobValues> = ['exposure_ev', 'warm', 'tint', 'contrast', 'highlight', 'shadow', 'black_point', 'saturation', 'vibrance', 'vignette'];
-  if (keys.every((key) => k[key] === 0)) return null;
-  const out: Record<string, unknown> = {
-    exposure_ev: k.exposure_ev,
-    wb: { warm: k.warm, tint: k.tint },
-    contrast: k.contrast,
-    highlight: k.highlight,
-    shadow: k.shadow,
+  const read = (key: keyof KnobValues): number => {
+    const value = Number(k[key] ?? 0);
+    return Number.isFinite(value) ? value : 0;
   };
-  for (const key of ['black_point', 'saturation', 'vibrance', 'vignette'] as const) if (k[key]) out[key] = k[key];
+  const base = ['exposure_ev', 'warm', 'tint', 'contrast', 'highlight', 'shadow'] as const;
+  if (base.every((key) => read(key) === 0) && OPTIONAL_ADJUST_KEYS.every((key) => read(key) === 0)) return null;
+  const out: Record<string, unknown> = {
+    exposure_ev: read('exposure_ev'),
+    wb: { warm: read('warm'), tint: read('tint') },
+    contrast: read('contrast'),
+    highlight: read('highlight'),
+    shadow: read('shadow'),
+  };
+  for (const key of OPTIONAL_ADJUST_KEYS) {
+    const value = read(key);
+    if (value !== 0) out[key] = value;
+  }
   return out;
 }
 
