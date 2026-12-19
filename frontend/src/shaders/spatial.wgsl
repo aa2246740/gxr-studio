@@ -113,8 +113,10 @@ fn bilateral(at: vec2i, axis: vec2i) -> vec4f {
       weightC += wc;
     }
   }
-  let outY = select(center.x, sumY / weightY, ry > 0);
-  let outC = select(center.yz, sumC / weightC, rc > 0);
+  var outY = center.x;
+  if (ry > 0) { outY = sumY / weightY; }
+  var outC = center.yz;
+  if (rc > 0) { outC = sumC / weightC; }
   return vec4f(outY, outC, center.w);
 }
 
