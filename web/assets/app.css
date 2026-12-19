@@ -705,7 +705,11 @@ table.keys h4, .keys-group { margin: 14px 0 6px; font: var(--fw-semibold) var(--
 .lut-more summary, .lut-library-disclosure > summary, .lut-followup summary { color: var(--text-2); }
 .lut-followup { margin-top: 8px; }
 @media (min-width: 901px) and (max-height: 820px) {
-  .lut-scroll { padding-top: 12px; }
+  .lut-scroll { padding-top: 10px; }
+  .lut-card { margin: 10px 0; padding: 12px 14px; }
+  .lut-controls .field { margin-bottom: 8px; }
+  .lut-file { margin-bottom: 8px; }
+  .lut-result { gap: 6px; }
   .lut-preview .lut-img { height: 280px; }
 }
 @media (max-width: 900px) {

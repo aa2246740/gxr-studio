@@ -48,6 +48,10 @@
   .app[data-layout^="ipad"] .start > .hero { margin-top: auto; }
   .app[data-layout^="ipad"] .start .cta { margin-top: 12px; }
   .app[data-layout^="ipad"] .start > .help { margin-bottom: auto; }
+  @media (max-height: 660px) {
+    .app[data-layout^="ipad"] .start { padding: 12px 24px 16px; gap: 8px; }
+    .app[data-layout^="ipad"] .start .hero { height: 148px; }
+  }
 
   /* 配方条、胶片条和 iPad/电脑版式的侧边面板：电脑上露一根常驻的细滚动条，看得出后面还有（P2-6、P3-13）。
      Chromium 和 Safari 用 ::-webkit-scrollbar 画（常驻，不是悬浮的）；scrollbar-width 只要不是 auto，Chromium 就不认它，

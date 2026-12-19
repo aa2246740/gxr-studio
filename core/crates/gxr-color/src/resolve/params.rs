@@ -149,6 +149,12 @@ pub struct EditAdjust {
     pub highlight: i64,
     pub shadow: i64,
     pub black_point: i64,
+    pub whites: i64,
+    pub texture: i64,
+    pub clarity: i64,
+    pub dehaze: i64,
+    pub denoise_luma: i64,
+    pub denoise_chroma: i64,
     pub saturation: i64,
     pub vibrance: i64,
     pub vignette: i64,
@@ -175,21 +181,36 @@ impl EditAdjust {
     }
 
     pub fn to_json(&self) -> Json {
+        self.json(false)
+    }
+
+    fn to_sorted_json(self) -> Json {
+        self.json(true)
+    }
+
+    fn json(&self, sorted: bool) -> Json {
+        let mut wb = [
+            ("warm", Json::Int(self.warm)),
+            ("tint", Json::Int(self.tint)),
+        ];
+        if sorted {
+            wb.sort_unstable_by_key(|&(key, _)| key);
+        }
         let mut pairs = vec![
             ("exposure_ev", Json::Float(self.exposure_ev)),
-            (
-                "wb",
-                Json::object([
-                    ("warm", Json::Int(self.warm)),
-                    ("tint", Json::Int(self.tint)),
-                ]),
-            ),
+            ("wb", Json::object(wb)),
             ("contrast", Json::Int(self.contrast)),
             ("highlight", Json::Int(self.highlight)),
             ("shadow", Json::Int(self.shadow)),
         ];
         for (key, value) in [
             ("black_point", self.black_point),
+            ("whites", self.whites),
+            ("texture", self.texture),
+            ("clarity", self.clarity),
+            ("dehaze", self.dehaze),
+            ("denoise_luma", self.denoise_luma),
+            ("denoise_chroma", self.denoise_chroma),
             ("saturation", self.saturation),
             ("vibrance", self.vibrance),
             ("vignette", self.vignette),
@@ -198,34 +219,9 @@ impl EditAdjust {
                 pairs.push((key, Json::Int(value)));
             }
         }
-        Json::object(pairs)
-    }
-
-    fn to_sorted_json(self) -> Json {
-        let mut pairs: Vec<(&str, Json)> = Vec::new();
-        if self.black_point != 0 {
-            pairs.push(("black_point", Json::Int(self.black_point)));
+        if sorted {
+            pairs.sort_unstable_by_key(|&(key, _)| key);
         }
-        pairs.push(("contrast", Json::Int(self.contrast)));
-        pairs.push(("exposure_ev", Json::Float(self.exposure_ev)));
-        pairs.push(("highlight", Json::Int(self.highlight)));
-        if self.saturation != 0 {
-            pairs.push(("saturation", Json::Int(self.saturation)));
-        }
-        pairs.push(("shadow", Json::Int(self.shadow)));
-        if self.vibrance != 0 {
-            pairs.push(("vibrance", Json::Int(self.vibrance)));
-        }
-        if self.vignette != 0 {
-            pairs.push(("vignette", Json::Int(self.vignette)));
-        }
-        pairs.push((
-            "wb",
-            Json::object([
-                ("tint", Json::Int(self.tint)),
-                ("warm", Json::Int(self.warm)),
-            ]),
-        ));
         Json::object(pairs)
     }
 }
@@ -364,13 +360,19 @@ pub fn int_in(value: &PyJson, lo: i64, hi: i64, what: &str) -> Result<i64, EditE
     }
 }
 
-const ADJUST_KEYS: [&str; 9] = [
+const ADJUST_KEYS: [&str; 15] = [
     "exposure_ev",
     "wb",
     "contrast",
     "highlight",
     "shadow",
     "black_point",
+    "whites",
+    "texture",
+    "clarity",
+    "dehaze",
+    "denoise_luma",
+    "denoise_chroma",
     "saturation",
     "vibrance",
     "vignette",
@@ -448,53 +450,29 @@ pub fn parse_adjust(raw: Option<&PyJson>) -> Result<EditAdjust, EditError> {
     };
     let wb_get = |key: &str| wb_pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v);
     let zero = PyJson::Num(PyNum::Int(0));
-    let get_or_zero = |key: &str| raw.get(key).unwrap_or(&zero);
+    let signed = |value: Option<&PyJson>, label: &str| {
+        int_in(value.unwrap_or(&zero), -SLIDER_RANGE, SLIDER_RANGE, label)
+    };
+    let slider = |key: &str, label: &str| signed(raw.get(key), label);
+    let denoise =
+        |key: &str, label: &str| int_in(raw.get(key).unwrap_or(&zero), 0, SLIDER_RANGE, label);
     Ok(EditAdjust {
         exposure_ev: py_round4(ev),
-        warm: int_in(
-            wb_get("warm").unwrap_or(&zero),
-            -SLIDER_RANGE,
-            SLIDER_RANGE,
-            "色温偏移",
-        )?,
-        tint: int_in(
-            wb_get("tint").unwrap_or(&zero),
-            -SLIDER_RANGE,
-            SLIDER_RANGE,
-            "色调偏移",
-        )?,
-        contrast: int_in(
-            get_or_zero("contrast"),
-            -SLIDER_RANGE,
-            SLIDER_RANGE,
-            "对比度",
-        )?,
-        highlight: int_in(
-            get_or_zero("highlight"),
-            -SLIDER_RANGE,
-            SLIDER_RANGE,
-            "高光",
-        )?,
-        shadow: int_in(get_or_zero("shadow"), -SLIDER_RANGE, SLIDER_RANGE, "阴影")?,
-        black_point: int_in(
-            get_or_zero("black_point"),
-            -SLIDER_RANGE,
-            SLIDER_RANGE,
-            "黑点",
-        )?,
-        saturation: int_in(
-            get_or_zero("saturation"),
-            -SLIDER_RANGE,
-            SLIDER_RANGE,
-            "饱和度",
-        )?,
-        vibrance: int_in(
-            get_or_zero("vibrance"),
-            -SLIDER_RANGE,
-            SLIDER_RANGE,
-            "自然饱和度",
-        )?,
-        vignette: int_in(get_or_zero("vignette"), -SLIDER_RANGE, SLIDER_RANGE, "暗角")?,
+        warm: signed(wb_get("warm"), "色温偏移")?,
+        tint: signed(wb_get("tint"), "色调偏移")?,
+        contrast: slider("contrast", "对比度")?,
+        highlight: slider("highlight", "高光")?,
+        shadow: slider("shadow", "阴影")?,
+        black_point: slider("black_point", "黑点")?,
+        whites: slider("whites", "白色色阶")?,
+        texture: slider("texture", "纹理")?,
+        clarity: slider("clarity", "清晰度")?,
+        dehaze: slider("dehaze", "去朦胧")?,
+        denoise_luma: denoise("denoise_luma", "明度降噪")?,
+        denoise_chroma: denoise("denoise_chroma", "色彩降噪")?,
+        saturation: slider("saturation", "饱和度")?,
+        vibrance: slider("vibrance", "自然饱和度")?,
+        vignette: slider("vignette", "暗角")?,
     })
 }
 
@@ -739,4 +717,74 @@ pub fn parse_edit_state(raw: &PyJson) -> Result<EditState, super::error::Resolve
         curve,
         lut,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::resolve::parse_py_json;
+
+    fn state(input: &str) -> EditState {
+        parse_edit_state(&parse_py_json(input.as_bytes()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn canonical_adjust_sorts_all_fifteen_keys_and_wb() {
+        let edit = state(concat!(
+            r#"{"adjust":{"whites":-100,"wb":{"warm":-2,"tint":3},"denoise_luma":100.0,"#,
+            r#""texture":20,"shadow":4,"black_point":1,"vignette":7,"clarity":-8,"#,
+            r#""dehaze":100,"contrast":5,"exposure_ev":0.25,"highlight":-6,"#,
+            r#""denoise_chroma":9,"vibrance":10,"saturation":-11}}"#
+        ));
+        assert_eq!(
+            edit.canonical(),
+            concat!(
+                r#"{"adjust":{"black_point":1,"clarity":-8,"contrast":5,"dehaze":100,"#,
+                r#""denoise_chroma":9,"denoise_luma":100,"exposure_ev":0.25,"highlight":-6,"#,
+                r#""saturation":-11,"shadow":4,"texture":20,"vibrance":10,"vignette":7,"#,
+                r#""wb":{"tint":3,"warm":-2},"whites":-100},"curve":null,"recipe":null}"#
+            )
+        );
+        assert_eq!(state(&edit.canonical()), edit);
+    }
+
+    #[test]
+    fn zero_spatial_sliders_preserve_v1_bytes() {
+        let edit = state(concat!(
+            r#"{"adjust":{"black_point":-1,"saturation":2,"vibrance":-3,"vignette":4,"#,
+            r#""whites":0,"texture":0,"clarity":0,"dehaze":0,"denoise_luma":0,"denoise_chroma":0}}"#
+        ));
+        let display = concat!(
+            r#"{"exposure_ev":0.0,"wb":{"warm":0,"tint":0},"contrast":0,"highlight":0,"shadow":0,"#,
+            r#""black_point":-1,"saturation":2,"vibrance":-3,"vignette":4}"#
+        );
+        let canonical = concat!(
+            r#"{"adjust":{"black_point":-1,"contrast":0,"exposure_ev":0.0,"highlight":0,"#,
+            r#""saturation":2,"shadow":0,"vibrance":-3,"vignette":4,"wb":{"tint":0,"warm":0}},"#,
+            r#""curve":null,"recipe":null}"#
+        );
+        assert_eq!(edit.adjust.to_json().render(), display);
+        assert_eq!(edit.canonical(), canonical);
+        assert_eq!(edit.digest(), sha256_hex(canonical.as_bytes()));
+        assert_eq!(state(canonical), edit);
+    }
+
+    #[test]
+    fn rejects_out_of_range_and_noninteger_adjustments() {
+        for (key, label, low) in [
+            ("whites", "白色色阶", -100),
+            ("texture", "纹理", -100),
+            ("clarity", "清晰度", -100),
+            ("dehaze", "去朦胧", -100),
+            ("denoise_luma", "明度降噪", 0),
+            ("denoise_chroma", "色彩降噪", 0),
+        ] {
+            for value in [&(low - 1).to_string(), "101", "true", "0.5"] {
+                let raw = format!(r#"{{"{key}":{value}}}"#);
+                let err = parse_adjust(Some(&parse_py_json(raw.as_bytes()).unwrap())).unwrap_err();
+                assert_eq!(err.code, "bad_adjust");
+                assert!(err.detail.as_str().unwrap().contains(label));
+            }
+        }
+    }
 }

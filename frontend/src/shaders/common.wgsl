@@ -5,7 +5,7 @@ struct P {
   gains: vec4f,     // render/tones.py channel_gains：R、G、B 乘数（无调整时为 1）
   flags: vec4f,     // x 调子表数量（0、1 或 3）；y 模式（0 配方、1 配方+显示类 LUT、2 Log LUT、3 相机 JPG、4 相机 JPG+显示类 LUT）；z apply_base 生效；w LUT 强度
   extra: vec4f,     // finish/pixels.py apply_extra：黑点、饱和度、自然饱和度、暗角
-  dims: vec4f,      // 颜色层（未裁切、未拉直）宽、高
+  dims: vec4f,      // 颜色层（未裁切、未拉直）宽、高、白点、是否把末三步留给空间处理
   bake: vec4f,      // render/chain.py ChromaBake：origin cb、origin cr、1/step、nx
   bake2: vec4f,     // ny
   lutA: vec4f,      // 输入空间 id、输出空间 id、边长 n、输入 range（1 = legal）
@@ -165,7 +165,7 @@ fn applyBase(u: vec3f) -> vec3f {
   return o;
 }
 
-// finish/pixels.py apply_extra：黑点 → 饱和度 → 自然饱和度 → 暗角，每步落成 uint8
+// 黑点 → 白点 → 可选的空间处理 → 饱和度 → 自然饱和度 → 暗角，每步落成 uint8
 fn applyExtra(u0: vec3f, pix: vec2f, wh: vec2f) -> vec3f {
   var u = u0;
   let bp = p.extra.x;
@@ -175,6 +175,13 @@ fn applyExtra(u0: vec3f, pix: vec2f, wh: vec2f) -> vec3f {
     if (bp > 0.0) { y = clamp((y - k) / max(1e-4, 1.0 - k), vec3f(0.0), vec3f(1.0)); } else { y = y * (1.0 - k) + k; }
     u = floor(clamp(y * 255.0 + 0.5, vec3f(0.0), vec3f(255.0)));
   }
+  let wh_amt = p.dims.z;
+  if (wh_amt != 0.0) {
+    let y = u / 255.0;
+    let s = wh_amt / 100.0 * 0.35;
+    u = floor(clamp(clamp(y + s * y * y, vec3f(0.0), vec3f(1.0)) * 255.0 + 0.5, vec3f(0.0), vec3f(255.0)));
+  }
+  if (p.dims.w > 0.5) { return u; }
   if (p.extra.y != 0.0) {
     let gray = u.x * 0.2126 + u.y * 0.7152 + u.z * 0.0722;
     u = floor(clamp(gray + (u - gray) * (1.0 + p.extra.y / 100.0) + 0.5, vec3f(0.0), vec3f(255.0)));

@@ -1,4 +1,4 @@
-"""JPG 上的调整，以及 RAW 成片上多出来的四项。正值：曝光变亮，黑点压黑，饱和度和自然饱和度更艳，暗角提亮四角。"""
+"""JPG 上的基础调整，以及 RAW 和 JPG 共用的成片调整。"""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import numpy as np
 from ..render.params import Adjust, Curves
 from ..render.tones import apply_table as _apply_table
 from ..render.tones import channel_gains, display_table
+from .spatial import apply_dehaze, apply_denoise, apply_detail
 
 
 def _srgb_to_linear(rgb: np.ndarray) -> np.ndarray:
@@ -52,6 +53,15 @@ def _black(rgb: np.ndarray, amount: int) -> np.ndarray:
     return cast(np.ndarray, np.clip(y * 255.0 + 0.5, 0, 255).astype(np.uint8))
 
 
+def _whites(rgb: np.ndarray, amount: int) -> np.ndarray:
+    if amount == 0:
+        return rgb
+    s = np.float32(amount / 100.0 * 0.35)
+    y = rgb.astype(np.float32) / np.float32(255.0)
+    adj = np.clip(y + s * y * y, np.float32(0.0), np.float32(1.0))
+    return cast(np.ndarray, np.clip(adj * np.float32(255.0) + np.float32(0.5), 0.0, 255.0).astype(np.uint8))
+
+
 def _chroma(rgb: np.ndarray, amount: int, vibrance: bool) -> np.ndarray:
     if amount == 0:
         return rgb
@@ -83,8 +93,12 @@ def _vignette(rgb: np.ndarray, amount: int) -> np.ndarray:
 
 
 def apply_extra(rgb: np.ndarray, adjust: Adjust) -> np.ndarray:
-    """黑点、饱和度、自然饱和度、暗角。RAW 和 JPEG 成片都走这里。"""
+    """RAW 和 JPEG 共用。每一步都在上一步量化后的 8 位图上运算。"""
     out = _black(rgb, adjust.black_point)
+    out = _whites(out, adjust.whites)
+    out = apply_denoise(out, adjust.denoise_luma, adjust.denoise_chroma)
+    out = apply_dehaze(out, adjust.dehaze)
+    out = apply_detail(out, adjust.clarity, adjust.texture)
     out = _chroma(out, adjust.saturation, False)
     out = _chroma(out, adjust.vibrance, True)
     return _vignette(out, adjust.vignette)

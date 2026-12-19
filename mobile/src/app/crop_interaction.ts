@@ -87,6 +87,8 @@ export class CropInteraction {
   private gestureView: View | null = null;
   private anim: { from: View; t0: number } | null = null;
   private animRaf = 0;
+  private boostRaf = 0;
+  private refitPending = false;
   private drag: Drag | null = null;
   private readonly pointers = new Map<number, Pt>();
   private pvRect: { left: number; top: number } = { left: 0, top: 0 };
@@ -153,16 +155,22 @@ export class CropInteraction {
     if (size.w <= 0 || size.h <= 0 || canvas.w <= 0 || canvas.h <= 0) return null;
     const fit = fitView(rect, canvas, size, CROP_MARGIN, this.host.maxScale(canvas, size));
     let view = fit;
+    let refitEnded = false;
     if (this.gestureView) {
       view = this.gestureView;
     } else if (this.anim) {
       const t = (performance.now() - this.anim.t0) / REFIT_MS;
-      if (t >= 1) this.endRefit();
-      else view = lerpView(this.anim.from, fit, rect, canvas, t);
+      if (t >= 1) {
+        this.endRefit();
+        refitEnded = true;
+      } else view = lerpView(this.anim.from, fit, rect, canvas, t);
     }
     this.view = view;
     this.applyMedia(view, canvas, size);
-    if (!this.drag && !this.anim && !this.gestureView) this.applyBoost(view, canvas, size);
+    if (!this.drag && !this.anim && !this.gestureView && !this.refitPending) {
+      if (refitEnded) this.scheduleBoost(view, canvas, size);
+      else this.applyBoost(view, canvas, size);
+    }
     return { view, pv: size };
   }
 
@@ -189,6 +197,7 @@ export class CropInteraction {
   }
 
   clearMedia(): void {
+    this.cancelBoost();
     for (const media of this.host.media()) {
       if (!media) continue;
       media.style.removeProperty('transform');
@@ -199,18 +208,42 @@ export class CropInteraction {
     this.host.setBoost(1);
   }
 
+  private cancelBoost(): void {
+    if (this.boostRaf) cancelAnimationFrame(this.boostRaf);
+    this.boostRaf = 0;
+  }
+
   /** 停下来以后让显卡按放大后的倍数多画一些像素（CSS 放大不糊）；手势进行中不改，免得每帧重新分配画布。 */
   private applyBoost(view: View, canvas: CanvasDims, pv: Size): void {
+    this.cancelBoost();
     if (this.host.mode() === 'still') return;
     const s0 = containScale(canvas, pv);
     this.host.setBoost(s0 > 0 ? view.s / s0 : 1);
   }
 
+  /** 回弹刚结束的那一帧先让终态落屏，下一帧再提高显卡清晰度，避免同步重分配画布把回弹卡超时。 */
+  private scheduleBoost(view: View, canvas: CanvasDims, pv: Size): void {
+    this.cancelBoost();
+    if (this.host.mode() === 'still') return;
+    this.boostRaf = requestAnimationFrame(() => {
+      this.boostRaf = 0;
+      if (this.destroyed || this.drag || this.anim || this.gestureView || this.refitPending || !this.host.active()) return;
+      this.applyBoost(view, canvas, pv);
+    });
+  }
+
   /** 松手：从现在显示的视图平滑回到「框居中最大」。裁剪框本身不变。 */
   startRefit(from: View | null): void {
     this.endRefit();
+    this.cancelBoost();
     if (from && this.host.active()) {
-      this.host.render();
+      const prevPending = this.refitPending;
+      this.refitPending = true;
+      try {
+        this.host.render();
+      } finally {
+        this.refitPending = prevPending;
+      }
       const to = this.view as View | null;
       if (to && !sameView(from, to)) {
         this.anim = { from, t0: performance.now() };
@@ -287,6 +320,7 @@ export class CropInteraction {
     this.primary = -1;
     this.moved = false;
     this.gestureView = null;
+    this.cancelBoost();
     this.endRefit();
   }
 
@@ -308,6 +342,7 @@ export class CropInteraction {
 
   /** 一次交互开始：量好 .pv 的位置和大小；正在回弹的话从现在的样子接着来。 */
   private beginInteraction(): void {
+    this.cancelBoost();
     const pv = this.host.pvEl();
     if (!pv) return;
     const r = pv.getBoundingClientRect();
@@ -477,9 +512,14 @@ export class CropInteraction {
     this.gestureView = null;
     const rect = this.host.draft();
     const committed = rectFromArray(this.host.photo()?.crop?.rect);
-    if (ok && this.moved && rect && !sameRect(rect, committed)) this.host.commit(rectToArray(rect));
-    else this.host.setDraft(null);
-    this.moved = false;
+    this.refitPending = true;
+    try {
+      if (ok && this.moved && rect && !sameRect(rect, committed)) this.host.commit(rectToArray(rect));
+      else this.host.setDraft(null);
+      this.moved = false;
+    } finally {
+      this.refitPending = false;
+    }
     this.startRefit(from);
   }
 
@@ -582,8 +622,13 @@ export class CropInteraction {
     const from = this.view;
     this.gestureView = null;
     const rect = this.host.draft();
-    if (rect && !sameRect(rect, rectFromArray(this.host.photo()?.crop?.rect))) this.host.commit(rectToArray(rect));
-    else this.host.setDraft(null);
+    this.refitPending = true;
+    try {
+      if (rect && !sameRect(rect, rectFromArray(this.host.photo()?.crop?.rect))) this.host.commit(rectToArray(rect));
+      else this.host.setDraft(null);
+    } finally {
+      this.refitPending = false;
+    }
     this.startRefit(from);
   }
 }

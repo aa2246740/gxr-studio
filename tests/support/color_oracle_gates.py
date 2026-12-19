@@ -97,14 +97,20 @@ def _cell_gains(
     ab = np.array([[knobs.dec(v, 128) for v in entry[i : i + 4]] for i in range(115, 211, 4)], dtype=np.float64)
     d0, d1 = np.array(model.engine.ctx.d0, dtype=np.float64), np.array(model.engine.ctx.d1, dtype=np.float64)
     s_re, s_im = np.array(table.S.real, dtype=np.float64), np.array(table.S.imag, dtype=np.float64)
-    zr0, zi0 = _c_div(ab[:, 0] + d0, -(ab[:, 1] + d1), np.full(24, 32.0), np.zeros(24), use_seq_cplx=use_seq_cplx)
-    zr, zi = _c_div(zr0, zi0, s_re, s_im, use_seq_cplx=use_seq_cplx)
-    arg_r, arg_i = _c_mul(
-        np.zeros(24), np.full(24, float(table.k)), _elem_atan2(zi, zr, use_libm=use_libm), np.zeros(24), use_seq_cplx=use_seq_cplx
-    )
-    exp_r, exp_i = _c_exp(arg_r, arg_i, use_libm=use_libm, use_seq_cplx=use_seq_cplx)
-    eff_re, eff_im = _c_mul(_elem_hypot(zr, zi, use_libm=use_libm), np.zeros(24), exp_r, exp_i, use_seq_cplx=use_seq_cplx)
-    q_re, q_im = _c_mul(s_re, s_im, eff_re - 1.0, eff_im, use_seq_cplx=use_seq_cplx)
+    if not use_libm and not use_seq_cplx:
+        from gxr_studio.engine import sector_model as sm
+
+        q_c = table.S * (sm.effective(z, table.k) - 1.0)
+        q_re, q_im = q_c.real.copy(), q_c.imag.copy()
+    else:
+        zr0, zi0 = _c_div(ab[:, 0] + d0, -(ab[:, 1] + d1), np.full(24, 32.0), np.zeros(24), use_seq_cplx=use_seq_cplx)
+        zr, zi = _c_div(zr0, zi0, s_re, s_im, use_seq_cplx=use_seq_cplx)
+        arg_r, arg_i = _c_mul(
+            np.zeros(24), np.full(24, float(table.k)), _elem_atan2(zi, zr, use_libm=use_libm), np.zeros(24), use_seq_cplx=use_seq_cplx
+        )
+        exp_r, exp_i = _c_exp(arg_r, arg_i, use_libm=use_libm, use_seq_cplx=use_seq_cplx)
+        eff_re, eff_im = _c_mul(_elem_hypot(zr, zi, use_libm=use_libm), np.zeros(24), exp_r, exp_i, use_seq_cplx=use_seq_cplx)
+        q_re, q_im = _c_mul(s_re, s_im, eff_re - 1.0, eff_im, use_seq_cplx=use_seq_cplx)
     if use_seq_matmul:
         s_of_re = w_s[:, 0] * s_re[0]
         s_of_im = w_s[:, 0] * s_im[0]

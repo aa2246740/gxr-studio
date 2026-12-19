@@ -31,11 +31,17 @@ export interface Knobs {
   contrast: number;
   highlight: number;
   shadow: number;
+  whites: number;
   black_point: number;
   warm: number;
   tint: number;
   saturation: number;
   vibrance: number;
+  texture: number;
+  clarity: number;
+  dehaze: number;
+  denoise_luma: number;
+  denoise_chroma: number;
   vignette: number;
 }
 
@@ -45,11 +51,17 @@ export function zeroKnobs(): Knobs {
     contrast: 0,
     highlight: 0,
     shadow: 0,
+    whites: 0,
     black_point: 0,
     warm: 0,
     tint: 0,
     saturation: 0,
     vibrance: 0,
+    texture: 0,
+    clarity: 0,
+    dehaze: 0,
+    denoise_luma: 0,
+    denoise_chroma: 0,
     vignette: 0,
   };
 }

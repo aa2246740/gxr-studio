@@ -358,7 +358,7 @@ def test_mobile_desktop_adjust_slider_names(layout_groups: dict[str, Any]) -> No
     for kind in ("computer", "phone"):
         res = groups[kind]
         check(res["errors"] == [], f"{kind}: no page errors: {res['errors']}")
-        check(len(res["rows"]) == 10, f"{kind}: all ten adjust sliders checked ({len(res['rows'])})")
+        check(len(res["rows"]) == 16, f"{kind}: all sixteen adjust sliders checked ({len(res['rows'])})")
         for row in res["rows"]:
             key = row["key"]
             check(bool(row["label"]) and row["ariaLabel"] == row["label"], f"{kind} {key}: name equals the visible label: {row}")

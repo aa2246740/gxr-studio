@@ -474,8 +474,8 @@ async function auditLayout(page, session, spec, lAspect, shotDir) {
           clientW: panel?.clientWidth ?? 0,
         };
       });
-      check(exp.mode === 'expanded' && exp.count === 10, `${spec.label}: expected 10 expanded adjust sliders, got ${JSON.stringify(exp)}`);
-      check(exp.groups.join('/') === '光/色/效果', `${spec.label}: expected 光/色/效果 groups, got ${exp.groups.join('/')}`);
+      check(exp.mode === 'expanded' && exp.count === 16, `${spec.label}: expected 16 expanded adjust sliders, got ${JSON.stringify(exp)}`);
+      check(exp.groups.join('/') === '光/色/质感/降噪/效果', `${spec.label}: expected 光/色/质感/降噪/效果 groups, got ${exp.groups.join('/')}`);
       check(exp.scrollW <= exp.clientW + 2, `${spec.label}: expanded adjust overflows horizontally (${exp.scrollW} > ${exp.clientW})`);
     } else {
       const adjOverflow = await page.evaluate(() => {
@@ -485,7 +485,7 @@ async function auditLayout(page, session, spec, lAspect, shotDir) {
           : 0;
         return { count: visible, scrollW: chips?.scrollWidth ?? 0, clientW: chips?.clientWidth ?? 0 };
       });
-      check(adjOverflow.count === 11, `${spec.label}: expected 11 visible adjust chips (10 + 曲线), got ${adjOverflow.count}`);
+      check(adjOverflow.count === 17, `${spec.label}: expected 17 visible adjust chips (16 + 曲线), got ${adjOverflow.count}`);
       check(adjOverflow.scrollW <= adjOverflow.clientW + 2, `${spec.label}: adjust chips scroll horizontally (${adjOverflow.scrollW} > ${adjOverflow.clientW})`);
     }
     if (spec.label === '1366x1024') await snap(page, shotDir, 'ipad-13-landscape-adjust');

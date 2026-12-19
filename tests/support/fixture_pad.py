@@ -12,7 +12,7 @@ from PIL import Image
 from support.dng_writer import write_dng
 
 
-def _write_camera_jpeg(dest: Path, index: int, *, size: tuple[int, int] = (320, 240)) -> Path:
+def _write_camera_jpeg(dest: Path, index: int, *, size: tuple[int, int] = (320, 240), day_offset: int = 0) -> Path:
     w, h = size
     yy, xx = np.mgrid[0:h, 0:w]
     r = ((xx * 255) // max(1, w - 1) + index * 17) % 256
@@ -26,7 +26,8 @@ def _write_camera_jpeg(dest: Path, index: int, *, size: tuple[int, int] = (320, 
     exif[274] = 1
     sec = index % 60
     minute = (index // 60) % 60
-    exif[306] = f"2026:11:18 10:{minute:02d}:{sec:02d}"
+    day = max(1, 18 - day_offset)
+    exif[306] = f"2026:11:{day:02d} 10:{minute:02d}:{sec:02d}"
     im.save(dest, format="JPEG", quality=85, exif=exif.tobytes())
     return dest
 
@@ -41,10 +42,14 @@ def synth_jpegs(dest: Path, count: int, *, prefix: str = "R900") -> list[Path]:
     return out
 
 
-def synth_pairs(dest: Path, count: int, *, prefix: str = "R910") -> list[tuple[Path, Path]]:
+def synth_pairs(dest: Path, count: int, *, prefix: str = "R910", group_sizes: Sequence[int] | None = None) -> list[tuple[Path, Path]]:
     """Generate ``count`` lightweight valid DNG+JPG pairs for grid/keyboard UI tests."""
     dest.mkdir(parents=True, exist_ok=True)
     base_mosaic = np.full((24, 32), 1024, dtype=np.uint16)
+    day_for: list[int] = []
+    if group_sizes:
+        for d, size in enumerate(group_sizes):
+            day_for.extend([d] * size)
     out: list[tuple[Path, Path]] = []
     for idx in range(count):
         stem = f"{prefix}{idx + 1:04d}"
@@ -53,7 +58,8 @@ def synth_pairs(dest: Path, count: int, *, prefix: str = "R910") -> list[tuple[P
         mosaic = base_mosaic.copy()
         mosaic[0, 0] = (1024 + idx * 13) % 4095
         dng.write_bytes(write_dng(mosaic, bps=12, white=4095))
-        _write_camera_jpeg(jpg, idx)
+        day_offset = day_for[idx] if idx < len(day_for) else (day_for[-1] + 1 if day_for else 0)
+        _write_camera_jpeg(jpg, idx, day_offset=day_offset)
         out.append((dng, jpg))
     return out
 

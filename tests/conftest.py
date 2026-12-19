@@ -9,8 +9,12 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+import stat
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -42,6 +46,37 @@ def pytest_configure(config):
 
 def pytest_runtest_setup(item):
     samples.fail_if_marked(item)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    rep = outcome.get_result()
+    if rep.when in ("setup", "call") and rep.failed:
+        item._gxr_failed = True
+
+
+def _force_writable(func: Any, path: str, _exc: BaseException) -> None:
+    try:
+        os.chmod(path, stat.S_IRWXU)
+    except OSError:
+        return
+    try:
+        func(path)
+    except OSError:
+        pass
+
+
+def _prune_tmp_path(tmp_path: Path) -> None:
+    """通过的用例立即回收 tmp_path（避免上千个参数化用例在单分片内堆积几十 GB 撑爆云机磁盘）。"""
+    resolved = tmp_path.resolve()
+    for root in audit.protected_roots():
+        try:
+            if Path(root).resolve().is_relative_to(resolved):
+                audit.unprotect(root)
+        except OSError:
+            continue
+    shutil.rmtree(tmp_path, onexc=_force_writable)
 
 
 def pytest_collection_modifyitems(config, items):
@@ -76,10 +111,13 @@ def approved_frame_layouts():
 
 
 @pytest.fixture(autouse=True)
-def _isolated_env(tmp_path, monkeypatch):
+def _isolated_env(request, tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    for env_var, dirname in (("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")):
+        if not os.environ.get(env_var) and (REAL_HOME / dirname).is_dir():
+            monkeypatch.setenv(env_var, str(REAL_HOME / dirname))
     if sys.platform == "win32":
         for name, value in {
             "USERPROFILE": str(home),
@@ -102,8 +140,12 @@ def _isolated_env(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GXR_MOBILE_DEFAULT_CALIB", "off")
     audit.network_attempts(clear=True)
-    yield
-    assert audit.network_attempts(clear=True) == [], "测试期间出现了联网尝试"
+    try:
+        yield
+        assert audit.network_attempts(clear=True) == [], "测试期间出现了联网尝试"
+    finally:
+        if os.environ.get("GXR_KEEP_TEST_TMP") != "1" and not getattr(request.node, "_gxr_failed", False):
+            _prune_tmp_path(tmp_path)
 
 
 @pytest.fixture

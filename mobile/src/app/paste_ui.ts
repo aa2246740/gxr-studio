@@ -27,15 +27,22 @@ const KNOB_LABEL: Array<[keyof Knobs, string]> = [
   ['contrast', '对比度'],
   ['highlight', '高光'],
   ['shadow', '阴影'],
+  ['whites', '白色色阶'],
   ['black_point', '黑点'],
   ['warm', '色温'],
   ['tint', '色调'],
   ['saturation', '饱和度'],
   ['vibrance', '自然饱和度'],
+  ['texture', '纹理'],
+  ['clarity', '清晰度'],
+  ['dehaze', '去朦胧'],
+  ['denoise_luma', '明度降噪'],
+  ['denoise_chroma', '色彩降噪'],
   ['vignette', '暗角'],
 ];
 
 function knobText(key: keyof Knobs, value: number): string {
+  if (key === 'denoise_luma' || key === 'denoise_chroma') return String(value);
   if (key === 'exposure_ev') return value > 0 ? `+${value.toFixed(1)}` : value.toFixed(1);
   return value > 0 ? `+${value}` : String(value);
 }

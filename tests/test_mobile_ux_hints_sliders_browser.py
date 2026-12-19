@@ -28,8 +28,10 @@ DRIVER = REPO / "tests" / "support" / "mobile_ux_hints_sliders_browser.mjs"
 SCREEN_NOTE = "这块屏幕显示不了 HDR，导出的照片仍带 HDR。"
 BROWSER_NOTE = "这个浏览器显示不了 HDR 预览，导出的照片仍带 HDR。"
 EXPECTED_GROUPS = [
-    {"id": "light", "title": "光", "keys": ["exposure_ev", "contrast", "highlight", "shadow", "black_point"]},
+    {"id": "light", "title": "光", "keys": ["exposure_ev", "contrast", "highlight", "shadow", "whites", "black_point"]},
     {"id": "color", "title": "色", "keys": ["warm", "tint", "saturation", "vibrance"]},
+    {"id": "presence", "title": "质感", "keys": ["texture", "clarity", "dehaze"]},
+    {"id": "denoise", "title": "降噪", "keys": ["denoise_luma", "denoise_chroma"]},
     {"id": "effect", "title": "效果", "keys": ["vignette"]},
 ]
 
@@ -91,17 +93,17 @@ def test_mobile_ux_hints_and_expanded_sliders(tmp_path: Path) -> None:
     back_sdr = d["hdrBackToSdr"]
     assert back_sdr["previewBadge"] is False and back_sdr["dotVisible"] is True and back_sdr["cardOpen"] is False, back_sdr
 
-    # 2. 电脑端（1407×882）展开态 10 根滑块 + 一次性复位 toast + 双击归零 + 全部重置 + 曲线入口
+    # 2. 电脑端（1407×882）展开态 16 根滑块 + 一次性复位 toast + 双击归零 + 全部重置 + 曲线入口
     exp = d["expandedLayout"]
-    assert exp["mode"] == "expanded" and exp["rangeCount"] == 10 and exp["groups"] == EXPECTED_GROUPS, exp
+    assert exp["mode"] == "expanded" and exp["rangeCount"] == 16 and exp["groups"] == EXPECTED_GROUPS, exp
     assert exp["overflowX"] is False and exp["hasPermanentHint"] is False, exp
     assert exp["resetCount"] == 1 and exp["curvesCount"] == 1, exp
-    assert 300 <= exp["panelHeight"] <= 460, exp
+    assert 300 <= exp["panelHeight"] <= 760, exp
 
     assert d["firstToast"] == {"text": "双击滑块圆点可回到 0", "seen": "1"}, d["firstToast"]
     assert d["secondToast"] is None, d["secondToast"]
 
-    assert len(d["allTenDragged"]) == 10, d["allTenDragged"]
+    assert len(d["allTenDragged"]) == 16, d["allTenDragged"]
     for row in d["allTenDragged"]:
         assert row["changed"] is True and row["revDelta"] == 1, row
         want_vt = f"{row['text']} EV" if row["key"] == "exposure_ev" else row["text"]
@@ -117,7 +119,7 @@ def test_mobile_ux_hints_and_expanded_sliders(tmp_path: Path) -> None:
     assert ph_res["mode"] == "compact" and ph_res["rangeCount"] == 1 and ph_res["curvesCount"] == 1, ph_res
     assert ph_res["expEdited"] is True and ph_res["warmEdited"] is True, ph_res
     back = d["resizedBackDesktop"]
-    assert back == {"mode": "expanded", "rangeCount": 10, "exposure_ev": "1.2", "warm": "-24", "saturation": "33"}, back
+    assert back == {"mode": "expanded", "rangeCount": 16, "exposure_ev": "1.2", "warm": "-24", "saturation": "33"}, back
 
     # 4. 拖动未松手跨 ipad-landscape 切换版式补提 rev，且 AdjustHost.onCommit 钩子在各路径准确触发
     assert d["midDragResize"] == {"moved": True, "keptValue": True, "revDelta": 1}, d["midDragResize"]
@@ -134,15 +136,15 @@ def test_mobile_ux_hints_and_expanded_sliders(tmp_path: Path) -> None:
         "rev": 8,
     }, d["onCommitHook"]
 
-    # 5. iPad 横屏 (1180×820) 展开 10 滑块且保持触控行高 >= 44px
+    # 5. iPad 横屏 (1180×820) 展开 16 滑块且保持触控行高 >= 44px
     ipad_land = got["ipadLandscape"]
     assert ipad_land["errors"] == [], ipad_land["errors"]
     assert ipad_land["state"] == {
         "layout": "ipad-landscape",
         "mode": "expanded",
-        "rangeCount": 10,
+        "rangeCount": 16,
         "minRowHeight": 44,
-        "groups": ["光", "色", "效果"],
+        "groups": ["光", "色", "质感", "降噪", "效果"],
         "hasPermanentHint": False,
     }, ipad_land["state"]
 
@@ -159,15 +161,15 @@ def test_mobile_ux_hints_and_expanded_sliders(tmp_path: Path) -> None:
     assert ipad_port["rangeCount"] == 1 and ipad_port["curvesCount"] == 1 and ipad_port["accessibleReset"] == 1, ipad_port
     assert ipad_port["hasPermanentHint"] is False, ipad_port
 
-    # 7. 无 GPU 浏览器：浏览器版 HDR 文案 + 10 根滑块和曲线统一停用
+    # 7. 无 GPU 浏览器：浏览器版 HDR 文案 + 16 根滑块和曲线统一停用
     nogpu = got["noGpu"]
     assert nogpu["errors"] == [], nogpu["errors"]
     assert nogpu["hdr"]["stageNoteCount"] == 0 and nogpu["hdr"]["dotVisible"] is True, nogpu["hdr"]
     assert nogpu["hdr"]["cardOpen"] is True and nogpu["hdr"]["cardText"] == BROWSER_NOTE, nogpu["hdr"]
     assert nogpu["adjust"] == {
         "mode": "expanded",
-        "total": 10,
-        "disabledCount": 10,
+        "total": 16,
+        "disabledCount": 16,
         "reasons": ["无显卡预览，暂不能调整"],
         "curvesDisabled": True,
         "curvesReason": "无显卡预览，暂不能调整",

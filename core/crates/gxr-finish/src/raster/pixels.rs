@@ -1,12 +1,16 @@
 //! Port of `gxr_studio/finish/pixels.py` and the `Adjust` / `Curves` parsing in
 //! `gxr_studio/render/params.py`.
 
+use std::borrow::Cow;
+
 use gxr_color::{Adjust as ColorAdjust, Curves, apply_table, channel_gains, display_table};
 use gxr_raw::CoreError;
 
 use crate::geometry::bounds::{checked_mul_u64, checked_rgb_slice, fit_count, try_vec_u8};
 use crate::geometry::json::JsonValue;
 use crate::geometry::spec::round4;
+
+use super::spatial::{dehaze, denoise, detail, quantize};
 
 pub const EXPOSURE_RANGE: f64 = 5.0;
 pub const SLIDER_RANGE: i64 = 100;
@@ -24,6 +28,12 @@ pub struct FinishAdjust {
     pub highlight: i64,
     pub shadow: i64,
     pub black_point: i64,
+    pub whites: i64,
+    pub texture: i64,
+    pub clarity: i64,
+    pub dehaze: i64,
+    pub denoise_luma: i64,
+    pub denoise_chroma: i64,
     pub saturation: i64,
     pub vibrance: i64,
     pub vignette: i64,
@@ -54,7 +64,16 @@ impl FinishAdjust {
     }
 
     pub fn extra_is_identity(&self) -> bool {
-        self.black_point == 0 && self.saturation == 0 && self.vibrance == 0 && self.vignette == 0
+        self.black_point == 0
+            && self.whites == 0
+            && self.texture == 0
+            && self.clarity == 0
+            && self.dehaze == 0
+            && self.denoise_luma == 0
+            && self.denoise_chroma == 0
+            && self.saturation == 0
+            && self.vibrance == 0
+            && self.vignette == 0
     }
 }
 
@@ -111,6 +130,12 @@ pub fn parse_finish_adjust_value(val: &JsonValue) -> Result<FinishAdjust, CoreEr
                 | "highlight"
                 | "shadow"
                 | "black_point"
+                | "whites"
+                | "texture"
+                | "clarity"
+                | "dehaze"
+                | "denoise_luma"
+                | "denoise_chroma"
                 | "saturation"
                 | "vibrance"
                 | "vignette"
@@ -151,12 +176,24 @@ pub fn parse_finish_adjust_value(val: &JsonValue) -> Result<FinishAdjust, CoreEr
         ("highlight", &mut out.highlight),
         ("shadow", &mut out.shadow),
         ("black_point", &mut out.black_point),
+        ("whites", &mut out.whites),
+        ("texture", &mut out.texture),
+        ("clarity", &mut out.clarity),
+        ("dehaze", &mut out.dehaze),
         ("saturation", &mut out.saturation),
         ("vibrance", &mut out.vibrance),
         ("vignette", &mut out.vignette),
     ] {
         if let Some(v) = val.get(name) {
             *slot = int_in(v, -SLIDER_RANGE, SLIDER_RANGE)?;
+        }
+    }
+    for (name, slot) in [
+        ("denoise_luma", &mut out.denoise_luma),
+        ("denoise_chroma", &mut out.denoise_chroma),
+    ] {
+        if let Some(v) = val.get(name) {
+            *slot = int_in(v, 0, SLIDER_RANGE)?;
         }
     }
     Ok(out)
@@ -172,7 +209,9 @@ fn parse_curve_points(val: &JsonValue) -> Result<Option<Vec<(f64, f64)>>, CoreEr
     if !(2..=CURVE_MAX_POINTS).contains(&items.len()) {
         return Err(bad_curve());
     }
-    let mut out = Vec::with_capacity(items.len());
+    let mut out = Vec::new();
+    out.try_reserve_exact(items.len())
+        .map_err(|_| crate::geometry::bounds::too_big())?;
     for item in items {
         let Some(pair) = item.as_array() else {
             return Err(bad_curve());
@@ -348,6 +387,18 @@ pub fn black(rgb: &[u8], w: u64, h: u64, amount: i64) -> Result<Vec<u8>, CoreErr
     Ok(out)
 }
 
+/// Adjust the white point with a quadratic ramp in display RGB.
+pub fn whites(rgb: &[u8], w: u64, h: u64, amount: i64) -> Result<Vec<u8>, CoreError> {
+    let (_, _, _, rgb_len) = checked_rgb_slice(rgb, w, h)?;
+    let mut out = try_vec_u8(rgb_len, 0)?;
+    let s = (amount as f64 / 100.0 * 0.35) as f32;
+    for (dst, &src) in out.iter_mut().zip(rgb) {
+        let y = f32::from(src) / 255.0;
+        *dst = quantize(y + s * y * y);
+    }
+    Ok(out)
+}
+
 /// Port of `gxr_studio/finish/pixels.py:53 _chroma`.
 pub fn chroma(
     rgb: &[u8],
@@ -430,13 +481,174 @@ pub fn apply_extra(
     adjust: &FinishAdjust,
 ) -> Result<Vec<u8>, CoreError> {
     let (_, _, _, rgb_len) = checked_rgb_slice(rgb, w, h)?;
-    if adjust.extra_is_identity() {
-        let mut out = try_vec_u8(rgb_len, 0)?;
-        out.copy_from_slice(rgb);
-        return Ok(out);
+    let mut stage = Cow::Borrowed(rgb);
+    if adjust.black_point != 0 {
+        stage = Cow::Owned(black(&stage, w, h, adjust.black_point)?);
     }
-    let step1 = black(rgb, w, h, adjust.black_point)?;
-    let step2 = chroma(&step1, w, h, adjust.saturation, false)?;
-    let step3 = chroma(&step2, w, h, adjust.vibrance, true)?;
-    vignette(&step3, w, h, adjust.vignette)
+    if adjust.whites != 0 {
+        stage = Cow::Owned(whites(&stage, w, h, adjust.whites)?);
+    }
+    if adjust.denoise_luma != 0 || adjust.denoise_chroma != 0 {
+        stage = Cow::Owned(denoise(
+            &stage,
+            w,
+            h,
+            adjust.denoise_luma,
+            adjust.denoise_chroma,
+        )?);
+    }
+    if adjust.dehaze != 0 {
+        stage = Cow::Owned(dehaze(&stage, w, h, adjust.dehaze)?);
+    }
+    if adjust.clarity != 0 || adjust.texture != 0 {
+        stage = Cow::Owned(detail(&stage, w, h, adjust.clarity, adjust.texture)?);
+    }
+    if adjust.saturation != 0 {
+        stage = Cow::Owned(chroma(&stage, w, h, adjust.saturation, false)?);
+    }
+    if adjust.vibrance != 0 {
+        stage = Cow::Owned(chroma(&stage, w, h, adjust.vibrance, true)?);
+    }
+    if adjust.vignette != 0 {
+        return vignette(&stage, w, h, adjust.vignette);
+    }
+    // Cow::into_owned would allocate infallibly for the all-zero case.
+    match stage {
+        Cow::Owned(out) => Ok(out),
+        Cow::Borrowed(src) => {
+            let mut out = try_vec_u8(rgb_len, 0)?;
+            out.copy_from_slice(src);
+            Ok(out)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometry::json::parse_json;
+
+    fn parse(input: &str) -> Result<FinishAdjust, CoreError> {
+        parse_finish_adjust_value(&parse_json(input, "json", "invalid").unwrap())
+    }
+
+    const RGB: [u8; 18] = [
+        36, 70, 52, 93, 84, 120, 175, 193, 210, 90, 108, 52, 132, 110, 117, 196, 177, 190,
+    ];
+
+    #[test]
+    fn each_extra_is_optional_and_range_checked() {
+        let zero = parse("{}").unwrap();
+        assert!(zero.extra_is_identity());
+        assert_eq!(apply_extra(&RGB, 3, 2, &zero).unwrap(), RGB);
+        for key in [
+            "black_point",
+            "whites",
+            "texture",
+            "clarity",
+            "dehaze",
+            "denoise_luma",
+            "denoise_chroma",
+            "saturation",
+            "vibrance",
+            "vignette",
+        ] {
+            let parse_value = |value: &str| parse(&format!(r#"{{"{key}":{value}}}"#));
+            assert_eq!(parse_value("0").unwrap(), zero);
+            let high = parse_value("100.0").unwrap();
+            assert!(high.base_is_identity(None));
+            assert!(!high.extra_is_identity());
+            assert_ne!(apply_extra(&RGB, 3, 2, &high).unwrap(), RGB, "{key}");
+            if key.starts_with("denoise_") {
+                assert_eq!(parse_value("-1"), Err(bad_adjust()));
+            } else {
+                assert!(parse_value("-100").is_ok());
+            }
+            for bad in ["-101", "101", "0.01", "true", "null", r#""1""#] {
+                assert_eq!(parse_value(bad), Err(bad_adjust()), "{key} = {bad}");
+            }
+        }
+        assert_eq!(parse(r#"{"denoise":5}"#), Err(bad_adjust()));
+    }
+
+    #[test]
+    fn applies_stages_in_order_and_preserves_legacy_pipeline() {
+        let adjust = parse(concat!(
+            r#"{"exposure_ev":1,"wb":{"warm":7},"contrast":2,"highlight":3,"shadow":4,"#,
+            r#""black_point":10,"whites":-25,"texture":72,"clarity":-47,"dehaze":45,"#,
+            r#""denoise_luma":60,"denoise_chroma":35,"saturation":7,"vibrance":29,"vignette":-18}"#
+        ))
+        .unwrap();
+        let finish = |rgb: &[u8]| {
+            let saturated = chroma(rgb, 3, 2, 7, false).unwrap();
+            let vibrant = chroma(&saturated, 3, 2, 29, true).unwrap();
+            vignette(&vibrant, 3, 2, -18).unwrap()
+        };
+        let first = black(&RGB, 3, 2, 10).unwrap();
+        let old =
+            parse(r#"{"black_point":10,"saturation":7,"vibrance":29,"vignette":-18}"#).unwrap();
+        assert_eq!(apply_extra(&RGB, 3, 2, &old).unwrap(), finish(&first));
+        let second = whites(&first, 3, 2, -25).unwrap();
+        let third = denoise(&second, 3, 2, 60, 35).unwrap();
+        let fourth = dehaze(&third, 3, 2, 45).unwrap();
+        let fifth = detail(&fourth, 3, 2, -47, 72).unwrap();
+        assert_eq!(apply_extra(&RGB, 3, 2, &adjust).unwrap(), finish(&fifth));
+    }
+
+    #[test]
+    fn canonical_edits_reach_raw_and_display_finish_paths() {
+        use gxr_color::resolve::{parse_edit_state, parse_py_json};
+
+        let input = br#"{"adjust":{"contrast":25,"whites":17,"texture":-65,
+            "clarity":75,"dehaze":-30,"denoise_luma":22,"denoise_chroma":80}}"#;
+        let edit = parse_edit_state(&parse_py_json(input).unwrap()).unwrap();
+        let expected = FinishAdjust {
+            contrast: 25,
+            whites: 17,
+            texture: -65,
+            clarity: 75,
+            dehaze: -30,
+            denoise_luma: 22,
+            denoise_chroma: 80,
+            ..FinishAdjust::default()
+        };
+        let base = apply_base(&RGB, 3, 2, &expected, None).unwrap();
+        assert_ne!(base, RGB);
+        for (opts, source) in [(r#"{"from_raw":true}"#, RGB.as_slice()), ("{}", &base)] {
+            let finished = crate::finish_array_u64(&RGB, 3, 2, &edit.canonical(), opts).unwrap();
+            assert_eq!(finished.rgb, apply_extra(source, 3, 2, &expected).unwrap());
+        }
+    }
+
+    #[test]
+    fn whites_ramp_clips_highlights_and_preserves_black() {
+        let ramp = [0, 64, 128, 192, 240, 255];
+        assert_eq!(
+            whites(&ramp, 2, 1, 100).unwrap(),
+            [0, 70, 150, 243, 255, 255]
+        );
+        assert_eq!(
+            whites(&ramp, 2, 1, -100).unwrap(),
+            [0, 58, 106, 141, 161, 166]
+        );
+    }
+
+    #[test]
+    fn standalone_stages_validate_even_when_disabled() {
+        assert_eq!(whites(&RGB, 3, 2, 0).unwrap(), RGB);
+        assert_eq!(denoise(&RGB, 3, 2, 0, 0).unwrap(), RGB);
+        assert_eq!(dehaze(&RGB, 3, 2, 0).unwrap(), RGB);
+        assert_eq!(detail(&RGB, 3, 2, 0, 0).unwrap(), RGB);
+        for (w, h) in [(0, 1), (1, 0), (3, 3), (u64::MAX, 2), (65536, 65536)] {
+            for result in [
+                whites(&RGB, w, h, 0),
+                denoise(&RGB, w, h, 0, 0),
+                dehaze(&RGB, w, h, 0),
+                detail(&RGB, w, h, 0, 0),
+                apply_extra(&RGB, w, h, &FinishAdjust::default()),
+            ] {
+                assert_eq!(result.unwrap_err().kind, "bad_geometry");
+            }
+        }
+    }
 }

@@ -561,7 +561,8 @@ def test_real_samples_four_pairs(volumes, real_card, lib):
     c = one_card(volumes)
     p = run_import(lib, c, ImportOptions(**OPTS))
     real = [s for s in real_card.shots if s.real]
-    assert len(real) == (2 if samples.is_curated() else 4)
+    avail = min(4, len(list(samples.a12_50_samples().glob("*.DNG"))))
+    assert len(real) == avail and len(real) >= (2 if samples.is_curated() else 4)
     shots = {s["name"]: s for s in lib.list_shots(limit=1000)}
     for s in real:
         sh = shots[s.stem]

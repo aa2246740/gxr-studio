@@ -213,24 +213,29 @@ def _kernel_weights_grid(
     w = np.empty((len(h), 24), dtype=np.float64)
     le30 = sig <= 30.0
     if np.any(le30):
-        h_s = h[le30][:, None]
-        sig_s = np.maximum(sig[le30], 1e-4)[:, None]
-        folded = ((h_s - nodes[0]) % 360.0) + nodes[0]
-        acc = np.zeros((len(h_s), 24), dtype=np.float64)
-        ba = (nodes - a_n)[None, :]
-        cb_d = (c_n - nodes)[None, :]
-        inv_sum = 1.0 / ba + 1.0 / cb_d
-        for shift in (-360.0, 0.0, 360.0):
-            x = folded + shift
-            if kernel == "linear":
-                r0 = _ramp_vec(x - a_n[None, :], sig_s, use_libm=use_libm)
-                r1 = _ramp_vec(x - nodes[None, :], sig_s, use_libm=use_libm)
-                r2 = _ramp_vec(x - c_n[None, :], sig_s, use_libm=use_libm)
-                term = (r0 / ba - r1 * inv_sum) + r2 / cb_d
-            else:
-                term = _ndtr_vec((x - nodes[None, :]) / sig_s, use_libm=use_libm) - _ndtr_vec((x - c_n[None, :]) / sig_s, use_libm=use_libm)
-            acc = acc + term
-        w[le30] = np.maximum(acc, 0.0)
+        if not use_libm and not use_seq_matmul:
+            from gxr_studio.engine import sector_model as sm
+
+            w[le30] = sm.weights(h[le30], nodes, kernel, np.maximum(sig[le30], 1e-4))
+        else:
+            h_s = h[le30][:, None]
+            sig_s = np.maximum(sig[le30], 1e-4)[:, None]
+            folded = ((h_s - nodes[0]) % 360.0) + nodes[0]
+            acc = np.zeros((len(h_s), 24), dtype=np.float64)
+            ba = (nodes - a_n)[None, :]
+            cb_d = (c_n - nodes)[None, :]
+            inv_sum = 1.0 / ba + 1.0 / cb_d
+            for shift in (-360.0, 0.0, 360.0):
+                x = folded + shift
+                if kernel == "linear":
+                    r0 = _ramp_vec(x - a_n[None, :], sig_s, use_libm=use_libm)
+                    r1 = _ramp_vec(x - nodes[None, :], sig_s, use_libm=use_libm)
+                    r2 = _ramp_vec(x - c_n[None, :], sig_s, use_libm=use_libm)
+                    term = (r0 / ba - r1 * inv_sum) + r2 / cb_d
+                else:
+                    term = _ndtr_vec((x - nodes[None, :]) / sig_s, use_libm=use_libm) - _ndtr_vec((x - c_n[None, :]) / sig_s, use_libm=use_libm)
+                acc = acc + term
+            w[le30] = np.maximum(acc, 0.0)
     gt30 = ~le30
     if np.any(gt30):
         h_f = h[gt30][:, None]
@@ -327,7 +332,9 @@ def build_grid_cache(
             s_of_re = s_of_re + w[:, s_i] * s_re[s_i]
             s_of_im = s_of_im + w[:, s_i] * s_im[s_i]
     else:
-        s_of = w @ table.S
+        s_of = np.empty(len(w), dtype=np.complex128)
+        for off in range(0, len(w), 4096):
+            s_of[off : off + 4096] = w[off : off + 4096] @ table.S
         s_of_re, s_of_im = s_of.real.copy(), s_of.imag.copy()
 
     return OracleGridCache(
@@ -372,14 +379,22 @@ def _entry_gain_grid(
     ab = np.array([[knobs.dec(z, 128) for z in entry[i : i + 4]] for i in range(115, 211, 4)], dtype=np.float64)
     if np.any(ab[:, 0] != ab[:, 3]) or np.any(ab[:, 1] != -ab[:, 2]):
         raise ValueError("frozen symmetric sector model cannot predict asymmetric rows")
-    zr0, zi0 = _c_div(ab[:, 0] + cache.d0, -(ab[:, 1] + cache.d1), np.full(24, 32.0), np.zeros(24), use_seq_cplx=use_seq_cplx)
-    zr, zi = _c_div(zr0, zi0, cache.s_re, cache.s_im, use_seq_cplx=use_seq_cplx)
-    mag_z = _elem_hypot(zr, zi, use_libm=use_libm)
-    ang_z = _elem_atan2(zi, zr, use_libm=use_libm)
-    arg_re, arg_im = _c_mul(np.zeros(24), np.full(24, cache.k_coup), ang_z, np.zeros(24), use_seq_cplx=use_seq_cplx)
-    exp_re, exp_im = _c_exp(arg_re, arg_im, use_libm=use_libm, use_seq_cplx=use_seq_cplx)
-    eff_re, eff_im = _c_mul(mag_z, np.zeros(24), exp_re, exp_im, use_seq_cplx=use_seq_cplx)
-    q_re, q_im = _c_mul(cache.s_re, cache.s_im, eff_re - 1.0, eff_im, use_seq_cplx=use_seq_cplx)
+    if not use_libm and not use_seq_cplx:
+        from gxr_studio.engine import sector_model as sm
+
+        s_c = cache.s_re + 1j * cache.s_im
+        z_c = ((ab[:, 0] + cache.d0) - 1j * (ab[:, 1] + cache.d1)) / (32.0 * s_c)
+        q_c = s_c * (sm.effective(z_c, cache.k_coup) - 1.0)
+        q_re, q_im = q_c.real.copy(), q_c.imag.copy()
+    else:
+        zr0, zi0 = _c_div(ab[:, 0] + cache.d0, -(ab[:, 1] + cache.d1), np.full(24, 32.0), np.zeros(24), use_seq_cplx=use_seq_cplx)
+        zr, zi = _c_div(zr0, zi0, cache.s_re, cache.s_im, use_seq_cplx=use_seq_cplx)
+        mag_z = _elem_hypot(zr, zi, use_libm=use_libm)
+        ang_z = _elem_atan2(zi, zr, use_libm=use_libm)
+        arg_re, arg_im = _c_mul(np.zeros(24), np.full(24, cache.k_coup), ang_z, np.zeros(24), use_seq_cplx=use_seq_cplx)
+        exp_re, exp_im = _c_exp(arg_re, arg_im, use_libm=use_libm, use_seq_cplx=use_seq_cplx)
+        eff_re, eff_im = _c_mul(mag_z, np.zeros(24), exp_re, exp_im, use_seq_cplx=use_seq_cplx)
+        q_re, q_im = _c_mul(cache.s_re, cache.s_im, eff_re - 1.0, eff_im, use_seq_cplx=use_seq_cplx)
 
     w = cache.w
     gain_ps = cache.gain_ps
@@ -392,7 +407,10 @@ def _entry_gain_grid(
             d_re = d_re + wgs * q_re[s_i]
             d_im = d_im + wgs * q_im[s_i]
     else:
-        d_c = (w * gain_ps) @ (q_re + 1j * q_im)
+        q_vec = q_re + 1j * q_im
+        d_c = np.empty(len(w), dtype=np.complex128)
+        for off in range(0, len(w), 4096):
+            d_c[off : off + 4096] = (w[off : off + 4096] * gain_ps) @ q_vec
         d_re, d_im = d_c.real.copy(), d_c.imag.copy()
 
     ratio_re, ratio_im = _c_div(d_re, d_im, cache.s_of_re, cache.s_of_im, use_seq_cplx=use_seq_cplx)

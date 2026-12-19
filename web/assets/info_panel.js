@@ -18,14 +18,21 @@ function section(title, ...body) {
 }
 
 const ADJ_NAMES = {
-  exposure_ev: '曝光', contrast: '对比度', highlight: '高光', shadow: '阴影', black_point: '黑点',
-  warm: '色温', tint: '色调', saturation: '饱和度', vibrance: '自然饱和度', vignette: '暗角',
+  exposure_ev: '曝光', contrast: '对比度', highlight: '高光', shadow: '阴影', whites: '白色色阶', black_point: '黑点',
+  warm: '色温', tint: '色调', saturation: '饱和度', vibrance: '自然饱和度',
+  texture: '纹理', clarity: '清晰度', dehaze: '去朦胧',
+  denoise_luma: '明度降噪', denoise_chroma: '色彩降噪', vignette: '暗角',
 };
 
 export function adjustSummary(adj) {
   const parts = Object.entries(adj || {})
     .filter(([, v]) => Number(v) !== 0)
-    .map(([k, v]) => `${ADJ_NAMES[k] || k} ${k === 'exposure_ev' ? fmtSigned(Number(v).toFixed(1)) : fmtSigned(Number(v))}`);
+    .map(([k, v]) => {
+      const value = k === 'denoise_luma' || k === 'denoise_chroma'
+        ? String(Number(v))
+        : fmtSigned(k === 'exposure_ev' ? Number(v).toFixed(1) : Number(v));
+      return `${ADJ_NAMES[k] || k} ${value}`;
+    });
   return parts.length ? parts.join(' · ') : null;
 }
 

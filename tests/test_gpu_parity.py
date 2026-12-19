@@ -124,6 +124,13 @@ def _gradient_jpg() -> bytes:
     return buf.getvalue()
 
 
+def _tiny_jpg() -> bytes:
+    """1×1 极小尺寸合成 JPG，用来测多遍空间管线的退化尺寸边界。"""
+    buf = io.BytesIO()
+    Image.fromarray(np.array([[[120, 150, 180]]], dtype=np.uint8), "RGB").save(buf, "JPEG", quality=100, subsampling=0)
+    return buf.getvalue()
+
+
 def _stats(gpu: np.ndarray, ref: np.ndarray) -> dict[str, float]:
     assert gpu.shape == ref.shape, (gpu.shape, ref.shape)
     a, b = gpu.reshape(-1, 3), ref.reshape(-1, 3)
@@ -181,7 +188,7 @@ def parity(tmp_path_factory):
         lut_meta[k] = meta
     colour = SceneColour(np.array([0.55, 1.0, 0.62]), np.array([[0.6, 0.3, 0.1], [0.25, 0.7, 0.05], [0.02, 0.1, 0.9]]))
     scene = affine_of(colour)
-    jpgs = {6: _jpg(6), 1: _jpg(1), 0: _gradient_jpg()}
+    jpgs = {6: _jpg(6), 1: _jpg(1), 0: _gradient_jpg(), 9: _tiny_jpg()}
     files = {f"/{k}.dng": v for k, v in dngs.items()} | {"/bake.bin": bake_data} | lut_files | {f"/o{k}.jpg": v for k, v in jpgs.items()}
     codes, layouts = {}, {}
     for k, data in dngs.items():
@@ -282,6 +289,43 @@ def parity(tmp_path_factory):
         geometry={"straighten": -3.5, "rotate90": 3, "flip": True},
         crop={"preset": "free", "rect": [0.0, 0.0, 1.0, 1.0]},
     )
+    # v2.0 六项新调整：逐项单开、单开亮度/色度降噪、双开降噪、正负极值、代理图组合与 1×1 退化尺寸
+    add("v2_whites_pos", src="a", look_adjust={"whites": 60})
+    add("v2_whites_neg", src="jpg1", look_adjust={"whites": -100})
+    add("v2_texture_pos", src="a", look_adjust={"texture": 70})
+    add("v2_texture_neg", src="jpg1", look_adjust={"texture": -100})
+    add("v2_clarity_pos", src="b", look_adjust={"clarity": 80})
+    add("v2_clarity_neg", src="jpg6", look_adjust={"clarity": -100})
+    add("v2_dehaze_pos", src="jpg1", look_adjust={"dehaze": 85})
+    add("v2_dehaze_neg", src="c", look_adjust={"dehaze": -100})
+    add("v2_denoise_luma_only", src="a", look_adjust={"denoise_luma": 80})
+    add("v2_denoise_chroma_only", src="jpg6", look_adjust={"denoise_chroma": 80})
+    add("v2_denoise_both", src="b", look_adjust={"denoise_luma": 65, "denoise_chroma": 75})
+    add(
+        "v2_all_spatial_and_tail",
+        src="jpg1",
+        look_adjust={
+            "whites": 45,
+            "denoise_luma": 40,
+            "denoise_chroma": 50,
+            "dehaze": 55,
+            "texture": 50,
+            "clarity": 45,
+            "saturation": 20,
+            "vibrance": 15,
+            "vignette": -25,
+        },
+    )
+    add(
+        "v2_extreme_plus100",
+        src="a",
+        look_adjust={"whites": 100, "denoise_luma": 100, "denoise_chroma": 100, "dehaze": 100, "texture": 100, "clarity": 100},
+    )
+    add(
+        "v2_tiny_1x1",
+        src="jpg9",
+        look_adjust={"whites": 50, "denoise_luma": 60, "denoise_chroma": 40, "dehaze": 50, "texture": 50, "clarity": 50, "saturation": 20},
+    )
     out, summary = run_engine(tmp, files, cases)
     return out, refs, summary, masks, display
 
@@ -310,6 +354,20 @@ CASES = [
     "counter_raw_lut_adjust",
     "counter_jpg_lut_highlight",
     "raw_display_lut_geometry",
+    "v2_whites_pos",
+    "v2_whites_neg",
+    "v2_texture_pos",
+    "v2_texture_neg",
+    "v2_clarity_pos",
+    "v2_clarity_neg",
+    "v2_dehaze_pos",
+    "v2_dehaze_neg",
+    "v2_denoise_luma_only",
+    "v2_denoise_chroma_only",
+    "v2_denoise_both",
+    "v2_all_spatial_and_tail",
+    "v2_extreme_plus100",
+    "v2_tiny_1x1",
 ]
 FROZEN: dict[str, dict[tuple[int, int], int]] = {}  # 合成用例没有需要冻结的 >2 码值像素
 

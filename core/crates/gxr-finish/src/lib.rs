@@ -22,8 +22,8 @@ pub use ink_text::stamp::{apply_stamp, inktext_stamp_u64, stamp_hdr_mask};
 pub use ink_text::text::{inktext_batch_masks, inktext_draw_u64};
 pub use raster::{
     FinishAdjust, FinishOptions, FinishUnframed, FrameCanvas, LogoKeyResult, apply_base,
-    apply_extra, background, draw_frame_canvas, draw_frame_canvas_u64, finish_array_u64,
-    finish_unframed, fit_logo_json, has_white_background, key_white, linear_to_srgb,
-    prepare_logo_key, srgb_to_linear, stats_of, trim_ink,
+    apply_extra, background, dehaze, denoise, detail, draw_frame_canvas, draw_frame_canvas_u64,
+    finish_array_u64, finish_unframed, fit_logo_json, has_white_background, key_white,
+    linear_to_srgb, prepare_logo_key, srgb_to_linear, stats_of, trim_ink, whites,
 };
 pub use resample::{Filter, Mode, resample_f32, resample_f32_u64, resample_u8, resample_u8_u64};
