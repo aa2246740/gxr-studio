@@ -30,7 +30,7 @@ from ..library import edits, thumbs
 from ..library import sidecar as sc
 from ..render import edits as render_edits
 from ..render.camera_recipe import recipe_tag_payload
-from ..render.params import EditError, EditState
+from ..render.params import FINISH_ADJUSTMENTS, EditError, EditState
 from ..render.service import NoRaw, RenderUnavailable
 from .errors import ApiError
 
@@ -251,7 +251,7 @@ def _export_source(c: Any, shot: dict[Any, Any], req: ExportRequest) -> tuple[st
 
 
 def _needs_finish_export(edit: EditState) -> bool:
-    """边框、时间戳、透视、畸变、旋转、翻转和四项新调整走成片，不再走旧的裁剪导出。"""
+    """边框、时间戳、透视、畸变、旋转、翻转和成片调整都需要完整的成片流程。"""
     geom = edit.geometry
     if geom is not None and (geom.expands() or geom.rotate90 or geom.flip):
         return True
@@ -259,7 +259,7 @@ def _needs_finish_export(edit: EditState) -> bool:
         return True
     if edit.stamp is not None and edit.stamp.enabled:
         return True
-    return any(getattr(edit.adjust, name) for name in ("black_point", "saturation", "vibrance", "vignette"))
+    return any(getattr(edit.adjust, name) for name in FINISH_ADJUSTMENTS)
 
 
 def _export_one(c: Any, shot: dict[Any, Any], req: ExportRequest) -> dict[Any, Any]:

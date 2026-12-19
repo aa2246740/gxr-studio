@@ -21,6 +21,18 @@ KNOB_NAMES = ("amount", "contrast", "highlight", "shadow", "fade", "saturation",
 
 EXPOSURE_RANGE = 5.0  # ±EV
 SLIDER_RANGE = 100  # 色温/色调/画面对比/高光/阴影：-100..+100
+FINISH_ADJUSTMENTS = (
+    "black_point",
+    "whites",
+    "texture",
+    "clarity",
+    "dehaze",
+    "denoise_luma",
+    "denoise_chroma",
+    "saturation",
+    "vibrance",
+    "vignette",
+)
 CURVE_MAX_POINTS = 16
 CURVE_CHANNELS = ("master", "r", "g", "b")
 CurvePoints = tuple[tuple[float, float], ...]
@@ -68,6 +80,12 @@ class Adjust:
     saturation: int = 0
     vibrance: int = 0
     vignette: int = 0
+    whites: int = 0
+    texture: int = 0
+    clarity: int = 0
+    dehaze: int = 0
+    denoise_luma: int = 0
+    denoise_chroma: int = 0
 
     @property
     def is_identity(self) -> bool:
@@ -85,7 +103,7 @@ class Adjust:
             "highlight": self.highlight,
             "shadow": self.shadow,
         }
-        for key in ("black_point", "saturation", "vibrance", "vignette"):
+        for key in FINISH_ADJUSTMENTS:
             value = getattr(self, key)
             if value:
                 out[key] = value
@@ -130,8 +148,11 @@ class EditState:
         return hashlib.sha256(self.canonical().encode()).hexdigest()
 
 
-def _int_in(value: Any, lo: int, hi: int, what: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value != int(value):
+def _int_in(value: Any, lo: int, hi: int, what: str, *, strict: bool = False) -> int:
+    # 旧 sidecar 允许用 1.0 表示整数档位，新字段只接受整数。
+    if not strict and isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int):
         raise EditError("bad_adjust", INVALID_REQUEST, f"无法保存调整。请输入整数。{what}")
     number = int(value)
     if not lo <= number <= hi:
@@ -144,7 +165,7 @@ def parse_adjust(raw: Any) -> Adjust:
         return Adjust()
     if not isinstance(raw, dict):
         raise EditError("bad_adjust", "请求无效。请刷新页面后重试。", "adjust 要是一个对象")
-    unknown = set(raw) - {"exposure_ev", "wb", "contrast", "highlight", "shadow", "black_point", "saturation", "vibrance", "vignette"}
+    unknown = set(raw) - {"exposure_ev", "wb", "contrast", "highlight", "shadow", *FINISH_ADJUSTMENTS}
     if unknown:
         raise EditError("bad_adjust", INVALID_REQUEST, "有无法识别的调整项。")
     ev = raw.get("exposure_ev", 0.0)
@@ -161,6 +182,12 @@ def parse_adjust(raw: Any) -> Adjust:
         highlight=_int_in(raw.get("highlight", 0), -SLIDER_RANGE, SLIDER_RANGE, "高光"),
         shadow=_int_in(raw.get("shadow", 0), -SLIDER_RANGE, SLIDER_RANGE, "阴影"),
         black_point=_int_in(raw.get("black_point", 0), -SLIDER_RANGE, SLIDER_RANGE, "黑点"),
+        whites=_int_in(raw.get("whites", 0), -SLIDER_RANGE, SLIDER_RANGE, "白色色阶", strict=True),
+        texture=_int_in(raw.get("texture", 0), -SLIDER_RANGE, SLIDER_RANGE, "纹理", strict=True),
+        clarity=_int_in(raw.get("clarity", 0), -SLIDER_RANGE, SLIDER_RANGE, "清晰度", strict=True),
+        dehaze=_int_in(raw.get("dehaze", 0), -SLIDER_RANGE, SLIDER_RANGE, "去朦胧", strict=True),
+        denoise_luma=_int_in(raw.get("denoise_luma", 0), 0, SLIDER_RANGE, "明度降噪", strict=True),
+        denoise_chroma=_int_in(raw.get("denoise_chroma", 0), 0, SLIDER_RANGE, "色彩降噪", strict=True),
         saturation=_int_in(raw.get("saturation", 0), -SLIDER_RANGE, SLIDER_RANGE, "饱和度"),
         vibrance=_int_in(raw.get("vibrance", 0), -SLIDER_RANGE, SLIDER_RANGE, "自然饱和度"),
         vignette=_int_in(raw.get("vignette", 0), -SLIDER_RANGE, SLIDER_RANGE, "暗角"),
