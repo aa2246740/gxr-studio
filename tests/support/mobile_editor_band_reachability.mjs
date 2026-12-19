@@ -72,15 +72,19 @@ export async function runReachability(page, session, ctx) {
     await clickVisible(page, '.editor .band .panel.lut [data-mode="recipe"]', 'switch back to recipe mode');
   }
 
-  // 3. 调整：10 个参数 + 全部重置 + 浮窗直方图 + 曲线 ›
+  // 3. 调整：16 个参数 + 全部重置 + 浮窗直方图 + 曲线 ›
   if (await clickVisible(page, '.editor .toolbar [data-tool="adjust"]', 'reach adjust')) {
-    const paramNames = ['曝光', '对比', '高光', '阴影', '黑点', '色温', '色调', '饱和度', '自然饱和度', '暗角'];
+    const paramNames = [
+      '曝光', '对比', '高光', '阴影', '白色色阶', '黑点',
+      '色温', '色调', '饱和度', '自然饱和度',
+      '纹理', '清晰度', '去朦胧', '明度降噪', '色彩降噪', '暗角',
+    ];
     const reachedParams = [];
     for (const name of paramNames) {
       const chip = page.locator('.editor .band .panel.adjust .chips .chip', { hasText: new RegExp(`^${name}$`) });
       if (await clickVisible(page, chip, `adjust param ${name}`)) reachedParams.push(name);
     }
-    check(reachedParams.length === 10, `reached ${reachedParams.length}/10 adjust params`);
+    check(reachedParams.length === 16, `reached ${reachedParams.length}/16 adjust params`);
     const slider = page.locator('.editor .band .panel.adjust input[type="range"]').first();
     if (await slider.isVisible().catch(() => false)) {
       await slider.fill('1');

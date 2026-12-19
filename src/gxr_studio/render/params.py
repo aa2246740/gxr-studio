@@ -148,11 +148,8 @@ class EditState:
         return hashlib.sha256(self.canonical().encode()).hexdigest()
 
 
-def _int_in(value: Any, lo: int, hi: int, what: str, *, strict: bool = False) -> int:
-    # 旧 sidecar 允许用 1.0 表示整数档位，新字段只接受整数。
-    if not strict and isinstance(value, float) and value.is_integer():
-        value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int):
+def _int_in(value: Any, lo: int, hi: int, what: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value != int(value):
         raise EditError("bad_adjust", INVALID_REQUEST, f"无法保存调整。请输入整数。{what}")
     number = int(value)
     if not lo <= number <= hi:
@@ -182,12 +179,12 @@ def parse_adjust(raw: Any) -> Adjust:
         highlight=_int_in(raw.get("highlight", 0), -SLIDER_RANGE, SLIDER_RANGE, "高光"),
         shadow=_int_in(raw.get("shadow", 0), -SLIDER_RANGE, SLIDER_RANGE, "阴影"),
         black_point=_int_in(raw.get("black_point", 0), -SLIDER_RANGE, SLIDER_RANGE, "黑点"),
-        whites=_int_in(raw.get("whites", 0), -SLIDER_RANGE, SLIDER_RANGE, "白色色阶", strict=True),
-        texture=_int_in(raw.get("texture", 0), -SLIDER_RANGE, SLIDER_RANGE, "纹理", strict=True),
-        clarity=_int_in(raw.get("clarity", 0), -SLIDER_RANGE, SLIDER_RANGE, "清晰度", strict=True),
-        dehaze=_int_in(raw.get("dehaze", 0), -SLIDER_RANGE, SLIDER_RANGE, "去朦胧", strict=True),
-        denoise_luma=_int_in(raw.get("denoise_luma", 0), 0, SLIDER_RANGE, "明度降噪", strict=True),
-        denoise_chroma=_int_in(raw.get("denoise_chroma", 0), 0, SLIDER_RANGE, "色彩降噪", strict=True),
+        whites=_int_in(raw.get("whites", 0), -SLIDER_RANGE, SLIDER_RANGE, "白色色阶"),
+        texture=_int_in(raw.get("texture", 0), -SLIDER_RANGE, SLIDER_RANGE, "纹理"),
+        clarity=_int_in(raw.get("clarity", 0), -SLIDER_RANGE, SLIDER_RANGE, "清晰度"),
+        dehaze=_int_in(raw.get("dehaze", 0), -SLIDER_RANGE, SLIDER_RANGE, "去朦胧"),
+        denoise_luma=_int_in(raw.get("denoise_luma", 0), 0, SLIDER_RANGE, "明度降噪"),
+        denoise_chroma=_int_in(raw.get("denoise_chroma", 0), 0, SLIDER_RANGE, "色彩降噪"),
         saturation=_int_in(raw.get("saturation", 0), -SLIDER_RANGE, SLIDER_RANGE, "饱和度"),
         vibrance=_int_in(raw.get("vibrance", 0), -SLIDER_RANGE, SLIDER_RANGE, "自然饱和度"),
         vignette=_int_in(raw.get("vignette", 0), -SLIDER_RANGE, SLIDER_RANGE, "暗角"),

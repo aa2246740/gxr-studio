@@ -190,7 +190,6 @@
 /* 宽屏电脑的右侧面板（512 / 456px）：每组两列，单独一项的末行用整条轨道。 */
 @media (hover: hover) and (pointer: fine) and (min-width: 1440px) {
   .app[data-layout="ipad-landscape"] .panel.adjust[data-mode="expanded"] {
-    container: adjust / size;
     --adjust-row-height: 32px;
   }
   .app .panel.adjust[data-mode="expanded"] .adj-grp-hd {
@@ -210,8 +209,9 @@
   }
 }
 
-/* 直方图和底部胶片条会占用高度。按面板实际余高把组名移到行首，拨轮数值与选项并排。 */
-@container adjust (max-height: 542px) {
+/* 较矮宽屏（含 1512×982 / 1440×900）下直方图与胶片条会占用高度：收紧拨轮并把组名移到行首，
+   不用 container-type: size，以免破坏 .band-body 在更矮窗口下的自然纵向滚动。 */
+@media (hover: hover) and (pointer: fine) and (min-width: 1440px) and (max-height: 1050px) {
   .app .panel.adjust[data-mode="expanded"] .dial-box {
     display: grid;
     grid-template-columns: 1fr 88px;
@@ -225,7 +225,7 @@
   .app .panel.adjust[data-mode="expanded"] .adj-grp {
     --adjust-row-height: 30px;
     display: grid;
-    grid-template-columns: 26px minmax(0, 1fr);
+    grid-template-columns: 28px minmax(0, 1fr);
     gap: 8px;
     align-items: baseline;
   }

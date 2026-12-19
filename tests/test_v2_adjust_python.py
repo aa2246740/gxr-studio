@@ -33,11 +33,12 @@ def test_slider_range_and_errors(key):
         assert adjust.is_identity == (value == 0)
         assert (key in adjust.to_json()) == (value != 0)
         assert parse_adjust(adjust.to_json()) == adjust
-    for invalid in (low - 1, 101, True, False, 1.0, 0.25, float("nan"), float("inf"), "1", None):
+    for invalid in (low - 1, 101, True, False, 0.25, float("nan"), float("inf"), "1", None):
         with pytest.raises(EditError) as exc:
             parse_adjust({key: invalid})
         assert exc.value.code == "bad_adjust"
         assert label in exc.value.detail
+    assert getattr(parse_adjust({key: 1.0}), key) == 1
 
 
 @pytest.mark.parametrize("key", [*SLIDERS, "black_point", "saturation", "vibrance", "vignette"])

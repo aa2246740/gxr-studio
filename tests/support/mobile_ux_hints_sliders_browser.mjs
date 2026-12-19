@@ -216,15 +216,21 @@ async function runDesktopFlow(browser) {
     const secondRow = await dragSlider('contrast', 25);
     res.secondToast = await page.evaluate(() => document.querySelector('.ftoast')?.textContent?.trim() ?? null);
 
-    // 其余 8 根滑块全部实时可调。
+    // 其余 14 根滑块全部实时可调。
     const otherTargets = [
       ['highlight', -20],
       ['shadow', 30],
+      ['whites', -25],
       ['black_point', -15],
       ['warm', 18],
       ['tint', -12],
       ['saturation', 22],
       ['vibrance', 16],
+      ['texture', 24],
+      ['clarity', -18],
+      ['dehaze', 28],
+      ['denoise_luma', 35],
+      ['denoise_chroma', 40],
       ['vignette', -35],
     ];
     const allRows = [firstRow, secondRow];

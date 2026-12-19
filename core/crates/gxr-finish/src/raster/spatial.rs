@@ -395,20 +395,20 @@ fn airlight(rgb: &[u8], grid: Grid) -> [f32; 3] {
     if max < 1e-4 {
         return [0.95; 3];
     }
-    let mut sum = [0.0; 3];
-    let mut total = 0.0;
+    let mut sum = [0.0_f64; 3];
+    let mut total = 0.0_f64;
     for i in 0..1024 {
         let pixel = sample(i);
         let u = darkest(pixel) / max;
         let u2 = u * u;
         let u4 = u2 * u2;
-        let weight = u4 * u4;
+        let weight = f64::from(u4 * u4);
         total += weight;
         for c in 0..3 {
-            sum[c] += pixel[c] * weight;
+            sum[c] += f64::from(pixel[c]) * weight;
         }
     }
-    sum.map(|v| (v / total).clamp(0.55, 0.98))
+    sum.map(|v| ((v / total) as f32).clamp(0.55, 0.98))
 }
 
 /// Remove haze using a guided dark-channel proxy, or add a luminance-dependent veil.

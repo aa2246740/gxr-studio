@@ -199,9 +199,9 @@ def _airlight(rgb: FloatArray) -> FloatArray:
     u = minimum / np.float32(peak)
     u2 = u * u
     u4 = u2 * u2
-    weights = u4 * u4
-    avg = (weights[..., None] * samples).sum(axis=(0, 1)) / weights.sum()
-    return np.asarray(np.clip(avg, 0.55, 0.98), dtype=np.float32)
+    weights = (u4 * u4).astype(np.float64)
+    avg = (weights[..., None] * samples.astype(np.float64)).sum(axis=(0, 1)) / weights.sum()
+    return np.asarray(np.clip(avg.astype(np.float32), 0.55, 0.98), dtype=np.float32)
 
 
 def _guided_coefficients(guide: FloatArray, signal: FloatArray, radius: int) -> tuple[FloatArray, FloatArray]:
