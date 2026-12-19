@@ -29,7 +29,11 @@ import {
   applyPairReadonly, clearTitlebar, paintLabels, paintTabMods, renderFilmstrip, renderTitlebar,
   renderViewbar, syncViewbar, viewerPhotoList,
 } from './viewer_chrome.js';
-const zeroAdj = () => ({ exposure_ev: 0, contrast: 0, highlight: 0, shadow: 0, black_point: 0, warm: 0, tint: 0, saturation: 0, vibrance: 0, vignette: 0 });
+const zeroAdj = () => ({
+  exposure_ev: 0, contrast: 0, highlight: 0, shadow: 0, whites: 0, black_point: 0,
+  warm: 0, tint: 0, saturation: 0, vibrance: 0, texture: 0, clarity: 0, dehaze: 0,
+  denoise_luma: 0, denoise_chroma: 0, vignette: 0,
+});
 
 // [id, 名称, 快捷键, 图标]。「导出」不再是标签，改成对话框（⌘E）；第六个是「信息」（I）
 export const TABS = [

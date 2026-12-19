@@ -83,9 +83,15 @@ function applyEdit(ed, edit) {
     contrast: a.contrast ?? 0,
     highlight: a.highlight ?? 0,
     shadow: a.shadow ?? 0,
+    whites: a.whites ?? 0,
     black_point: a.black_point ?? 0,
     saturation: a.saturation ?? 0,
     vibrance: a.vibrance ?? 0,
+    texture: a.texture ?? 0,
+    clarity: a.clarity ?? 0,
+    dehaze: a.dehaze ?? 0,
+    denoise_luma: a.denoise_luma ?? 0,
+    denoise_chroma: a.denoise_chroma ?? 0,
     vignette: a.vignette ?? 0,
   };
   ed.curve = normalizeCurves(edit.curve);
@@ -220,11 +226,22 @@ export function setCrop(view, c) {
 export function adjustBody(ed) {
   const a = ed.adj;
   const body = { exposure_ev: a.exposure_ev, wb: { warm: a.warm, tint: a.tint }, contrast: a.contrast, highlight: a.highlight, shadow: a.shadow };
-  if (ed.v2) Object.assign(body, { black_point: a.black_point, saturation: a.saturation, vibrance: a.vibrance, vignette: a.vignette });
+  if (ed.v2) Object.assign(body, {
+    whites: a.whites ?? 0,
+    black_point: a.black_point ?? 0,
+    saturation: a.saturation ?? 0,
+    vibrance: a.vibrance ?? 0,
+    texture: a.texture ?? 0,
+    clarity: a.clarity ?? 0,
+    dehaze: a.dehaze ?? 0,
+    denoise_luma: a.denoise_luma ?? 0,
+    denoise_chroma: a.denoise_chroma ?? 0,
+    vignette: a.vignette ?? 0,
+  });
   return body;
 }
 
-// 旧版的「能不能调」：只有 v2 才认黑点、饱和度、自然饱和度、暗角
+// 旧版只支持从裁剪记录读取拉直角度
 export function geometryOf(view) {
   if (view.ed.v2) return view.ed.geometry;
   return { ...DEFAULT_GEOMETRY, straighten: view.crop ? view.crop.angle_deg || 0 : 0 };
