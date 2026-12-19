@@ -99,13 +99,13 @@ fn bilateral(at: vec2i, axis: vec2i) -> vec4f {
   for (var d = -radius; d <= radius; d++) {
     let v = denoiseSample(at + axis * d, vertical);
     let dd = f32(d * d);
-    if (abs(d) <= ry) {
+    if (ry > 0 && abs(d) <= ry) {
       let dy = v.x - center.x;
       let wy = fastGauss(dd * p.args.y + dy * dy * p.args.z);
       sumY += wy * v.x;
       weightY += wy;
     }
-    if (abs(d) <= rc) {
+    if (rc > 0 && abs(d) <= rc) {
       let dy = v.w - center.w;
       let dc = v.yz - center.yz;
       let wc = fastGauss(dd * p.chroma.y + dy * dy * p.chroma.z + dot(dc, dc) * p.chroma.w);
@@ -113,7 +113,9 @@ fn bilateral(at: vec2i, axis: vec2i) -> vec4f {
       weightC += wc;
     }
   }
-  return vec4f(sumY / weightY, sumC / weightC, center.w);
+  let outY = select(center.x, sumY / weightY, ry > 0);
+  let outC = select(center.yz, sumC / weightC, rc > 0);
+  return vec4f(outY, outC, center.w);
 }
 
 @fragment fn denoiseH(@builtin(position) pos: vec4f) -> Split {
@@ -146,18 +148,25 @@ fn gridSample(i: i32) -> vec3f {
     return;
   }
   var sum = vec3f(0.0);
-  // 权重的大小相差多个数量级，奇偶分开累加以减少小权重被舍掉的误差。
-  var weights = vec2f(0.0);
+  var sumC = vec3f(0.0);
+  var weight = 0.0;
+  var weightC = 0.0;
   for (var i = 0; i < 1024; i++) {
     let rgb = gridSample(i);
     let u = minRgb(rgb) / peak;
     let u2 = u * u;
     let u4 = u2 * u2;
-    let weight = u4 * u4;
-    sum += rgb * weight;
-    weights[i % 2] += weight;
+    let w = u4 * u4;
+    let sy = rgb * w - sumC;
+    let st = sum + sy;
+    sumC = (st - sum) - sy;
+    sum = st;
+    let wy = w - weightC;
+    let wt = weight + wy;
+    weightC = (wt - weight) - wy;
+    weight = wt;
   }
-  airlightOut = vec4f(clamp(sum / (weights.x + weights.y), vec3f(0.55), vec3f(0.98)), 0.0);
+  airlightOut = vec4f(clamp(sum / weight, vec3f(0.55), vec3f(0.98)), 0.0);
 }
 
 @fragment fn hazeProxy(@builtin(position) pos: vec4f) -> @location(0) vec4f {
@@ -251,11 +260,17 @@ fn hazeMean(at: vec2i, axis: vec2i) -> vec4f {
   let at = vec2i(pos.xy);
   let radius = i32(p.args.x);
   var sum = vec2f(0.0);
+  var comp = vec2f(0.0);
   for (var d = -radius; d <= radius; d++) {
     let y = luma(pixel(src, at + vec2i(d, 0)).rgb);
-    sum += vec2f(y, y * y);
+    let v = vec2f(y, y * y) - comp;
+    let t = sum + v;
+    comp = (t - sum) - v;
+    sum = t;
   }
-  return storePair(sum / f32(2 * radius + 1));
+  let n = f32(2 * radius + 1);
+  let mean = sum / n;
+  return storePair(mean + (fma(-mean, vec2f(n), sum) - comp) / n);
 }
 
 @fragment fn detailCoefficientsV(@builtin(position) pos: vec4f) -> @location(0) vec4f {
