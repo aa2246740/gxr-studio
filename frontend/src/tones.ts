@@ -7,7 +7,13 @@ export interface Adjust {
   contrast?: number;
   highlight?: number;
   shadow?: number;
+  whites?: number;
   black_point?: number;
+  texture?: number;
+  clarity?: number;
+  dehaze?: number;
+  denoise_luma?: number;
+  denoise_chroma?: number;
   saturation?: number;
   vibrance?: number;
   vignette?: number;
