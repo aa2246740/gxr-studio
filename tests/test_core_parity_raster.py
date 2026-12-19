@@ -307,7 +307,8 @@ def test_apply_base_bad_adjust_and_bad_curve_errors(tmp_path: Path) -> None:
     bad_cases: list[tuple[str, dict[str, Any], str]] = [
         ("ev_oob", {"adjust": {"exposure_ev": 5.1}}, "bad_adjust"),
         ("contrast_oob", {"adjust": {"contrast": 101}}, "bad_adjust"),
-        ("unknown_adj", {"adjust": {"clarity": 10}}, "bad_adjust"),
+        ("unknown_adj", {"adjust": {"unknown_knob": 10}}, "bad_adjust"),
+        ("denoise_neg", {"adjust": {"denoise_luma": -1}}, "bad_adjust"),
         ("curve_too_short", {"curve": {"master": [[0, 0]]}}, "bad_curve"),
         ("curve_non_mono", {"curve": {"master": [[0, 0], [128, 100], [128, 200]]}}, "bad_curve"),
         ("curve_oob", {"curve": {"r": [[0, 0], [256, 255]]}}, "bad_curve"),

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -80,6 +81,9 @@ def _isolated_env(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    for env_var, dirname in (("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")):
+        if not os.environ.get(env_var) and (REAL_HOME / dirname).is_dir():
+            monkeypatch.setenv(env_var, str(REAL_HOME / dirname))
     if sys.platform == "win32":
         for name, value in {
             "USERPROFILE": str(home),
