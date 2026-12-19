@@ -9,6 +9,7 @@ pub mod canvas;
 pub mod compose;
 pub mod logo;
 pub mod pixels;
+pub mod spatial;
 
 pub use canvas::{FrameCanvas, background, draw_frame_canvas, draw_frame_canvas_u64};
 pub use compose::{FinishOptions, FinishUnframed, finish_array_u64, finish_unframed};
@@ -18,5 +19,6 @@ pub use logo::{
 };
 pub use pixels::{
     FinishAdjust, apply_base, apply_extra, black, chroma, linear_to_srgb, parse_curves_value,
-    parse_finish_adjust_value, srgb_to_linear, vignette,
+    parse_finish_adjust_value, srgb_to_linear, vignette, whites,
 };
+pub use spatial::{dehaze, denoise, detail};
