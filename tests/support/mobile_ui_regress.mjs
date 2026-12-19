@@ -352,9 +352,14 @@ const CASES = {
     const { page, context, errors } = await makePage({ gpu: true });
     try {
       const name = 'R8051144.DNG';
+      const bystander = 'R8051199.DNG';
       const oldBytes = readFileSync(manifest.dngs[0]);
       const newBytes = readFileSync(manifest.dngs[manifest.dngs.length - 1]);
-      await pick(page, [{ name, mimeType: 'application/octet-stream', buffer: oldBytes }]);
+      // 多带一张旁观照片停在图库，避免单张自动进编辑器在快机器上抢在 __gpuHold 之前完成上传并缓存。
+      await pick(page, [
+        { name, mimeType: 'application/octet-stream', buffer: oldBytes },
+        { name: bystander, mimeType: 'application/octet-stream', buffer: newBytes },
+      ]);
       await page.evaluate(() => {
         const engine = window.__gxrEngine;
         window.__uploads = [];
@@ -369,12 +374,15 @@ const CASES = {
         window.__gpuHold = true;
       });
       const label = () => page.waitForFunction(() => document.querySelector('.editor .lbl')?.textContent.includes('中性转换'), null, { timeout: 120_000 });
-      await page.locator('.cell').first().click();
+      await page.locator('.cell[data-id="r8051144"]').click();
       await page.waitForFunction(() => window.__uploads.length === 1 && window.__gpuHeld.length === 1, null, { timeout: 120_000 });
       await page.getByRole('button', { name: '照片', exact: true }).click();
       await page.waitForSelector('[data-screen="grid"]');
-      await pick(page, [{ name, mimeType: 'application/octet-stream', buffer: newBytes }]);
-      await page.locator('.cell').first().click();
+      await pick(page, [
+        { name, mimeType: 'application/octet-stream', buffer: newBytes },
+        { name: bystander, mimeType: 'application/octet-stream', buffer: newBytes },
+      ]);
+      await page.locator('.cell[data-id="r8051144"]').click();
       // 给新版本足够时间：旧代码里它会先装好、先出第一帧。
       await page.waitForTimeout(4000);
       const beforeRelease = await page.evaluate(() => ({ uploads: window.__uploads.map((row) => row.done), label: document.querySelector('.editor .lbl')?.textContent ?? '' }));
@@ -384,7 +392,7 @@ const CASES = {
       await page.waitForTimeout(500);
       await page.getByRole('button', { name: '照片', exact: true }).click();
       await page.waitForSelector('[data-screen="grid"]');
-      await page.locator('.cell').first().click();
+      await page.locator('.cell[data-id="r8051144"]').click();
       await label();
       const after = await page.evaluate(() => {
         const engine = window.__gxrEngine;
