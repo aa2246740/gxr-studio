@@ -109,8 +109,10 @@ def build(tmp: Path) -> Path | None:
     (src / "Cargo.toml").write_text(CARGO_TOML.format(core=REPO / "core"))
     (src / "src" / "cmd_hdr_copy.rs").write_text((CLI_SRC / "cmd_hdr.rs").read_text(encoding="utf-8") + HOOK, encoding="utf-8")
     (src / "src" / "main.rs").write_text(MAIN_RS.replace("{cli}", str(CLI_SRC)), encoding="utf-8")
-    cargo_home = os.environ.get("CARGO_HOME") or str(Path(pwd.getpwuid(os.getuid()).pw_dir) / ".cargo")
-    env = {**os.environ, "CARGO_TARGET_DIR": str(tmp / "target"), "CARGO_HOME": cargo_home}
+    real_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    cargo_home = os.environ.get("CARGO_HOME") or str(real_home / ".cargo")
+    rustup_home = os.environ.get("RUSTUP_HOME") or str(real_home / ".rustup")
+    env = {**os.environ, "CARGO_TARGET_DIR": str(tmp / "target"), "CARGO_HOME": cargo_home, "RUSTUP_HOME": rustup_home}
     proc = subprocess.run(
         [cargo, "build", "--release", "--offline", "--quiet", "--manifest-path", str(src / "Cargo.toml")],
         env=env,

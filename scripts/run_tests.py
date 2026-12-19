@@ -635,6 +635,14 @@ def _stopped() -> int | None:
     return 128 + _shutdown
 
 
+def _prune_stage_tmp(work: Path, prefix: str) -> None:
+    """阶段结束后清掉大体积的 pytest basetemp/TMPDIR，只留 junit.xml、.coverage 和日志，防满盘。"""
+    if os.environ.get("GXR_KEEP_TEST_TMP") == "1":
+        return
+    for sub in ("base", "tmp"):
+        shutil.rmtree(work / prefix / sub, ignore_errors=True)
+
+
 def _launch_ids(
     prefix: str,
     work: Path,
@@ -646,7 +654,9 @@ def _launch_ids(
     extra: tuple[str, ...] = (),
 ) -> int:
     job = _start_stage(prefix, work, node_ids, env, junit_parts, coverage_files, lock, extra)
-    return _wait_all([job])[0]
+    code = _wait_all([job])[0]
+    _prune_stage_tmp(work, prefix)
+    return code
 
 
 def _exclusive(work: Path, ids: list[str], env: dict[str, str], junit: list[Path], cov: list[Path], lock: list[str]) -> int:
@@ -673,6 +683,8 @@ def _browser(work: Path, ids: list[str], alone: list[str], cpus: int, env: dict[
     lane_env = _single_thread_blas(env) if len(plans) > 1 else env
     print(f"浏览器阶段：{len(plans)} 道并行，不拿锁，{len(ids) - len(solo)} 个用例；之后单独阶段 {len(solo)} 个。", flush=True)
     codes = _wait_all([_start_stage(f"browser-lane-{n}", work, plan, lane_env, junit, cov, extra=halt) for n, plan in enumerate(plans)], stop)
+    for n in range(len(plans)):
+        _prune_stage_tmp(work, f"browser-lane-{n}")
     if solo and _stopped() is None and not halted(stop, codes, "浏览器单独阶段"):
         print(f"浏览器单独阶段：串行，{len(solo)} 个用例。", flush=True)
         codes.append(_launch_ids("browser-alone", work, solo, env, junit, cov, extra=halt))
@@ -720,6 +732,8 @@ def _run(parsed: Addopts) -> int:
             for index, ids in enumerate(shard_plans)
         ]
         codes.extend(_wait_all(jobs, stop))
+        for index in range(len(shard_plans)):
+            _prune_stage_tmp(work, f"shard-{index}")
     else:
         print("没有普通测试。", flush=True)
     stage_s["compute"] = time.monotonic() - t_compute

@@ -64,7 +64,8 @@ def _run(tmp_path: Path) -> dict[str, Any]:
     _raw185, _lib185, dat185, fx185 = _need_g185_or_g250(185)
     a, b = _card250_pair(1), _card250_pair(3)
     if samples.is_curated():
-        pairs = [a, b, *synth_pairs(tmp_path / "grid53", 51)]
+        # 分成 4 个拍摄日（首组 20 张满足 9 列两满行方向键测试，其余 3 组撑出日/组标题以便 1440×900 网格产生 >100px 滚动）
+        pairs = [a, b, *synth_pairs(tmp_path / "grid53", 51, group_sizes=(20, 10, 10, 11))]
     else:
         pairs = [pair for folder in FOLDERS for pair in _pairs(samples.captures() / folder)]
         if len(pairs) < 53:

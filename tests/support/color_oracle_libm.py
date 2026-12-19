@@ -295,6 +295,10 @@ def _erfc_vec(a: np.ndarray, *, use_libm: bool) -> np.ndarray:
 
 
 def _ndtr_vec(a: np.ndarray, *, use_libm: bool) -> np.ndarray:
+    if not use_libm:
+        from scipy.special import ndtr as scipy_ndtr
+
+        return np.asarray(scipy_ndtr(a), dtype=np.float64)
     x = a * _SQRTH
     z = np.abs(x)
     out = np.empty(a.shape, dtype=np.float64)

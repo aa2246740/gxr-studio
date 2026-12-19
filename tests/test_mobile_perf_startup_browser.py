@@ -107,7 +107,8 @@ def test_start_screen_interactive_before_editor_chunk_and_engine_create(tmp_path
     index_html = (DIST / "index.html").read_text(encoding="utf-8")
     assert "data-gxr-build" not in index_html, "SW-only data-gxr-build attribute must not be stamped into index.html"
 
-    photos = _make_synthetic_photo_pair(tmp_path / "photos")
+    # 导入两张以停在图库测开始页与手动点开编辑器（单张导入会直进编辑器，在快机器上会与点击 .cell 竞态）。
+    photos = _make_synthetic_photo_pair(tmp_path / "photos", "R9990001") + _make_synthetic_photo_pair(tmp_path / "photos", "R9990002")
     report = _run_driver(
         "start-before-editor",
         {"distDir": str(DIST), "photoFiles": photos},

@@ -271,7 +271,7 @@ def test_each_lane_has_its_own_tmpdir_and_basetemp(tmp_path: Path, scratch: Path
     for name, slot in (("w1-start", "browser-lane-0"), ("w2-start", "browser-lane-1"), ("solo", "browser-alone")):
         row = starts[name]
         assert row["slot"] == slot and row["tmpdir"] == str(work / slot / "tmp"), row
-        assert Path(row["tmp"]).is_relative_to(work / slot / "base"), row
+        assert Path(row["tmp"]).resolve().is_relative_to((work / slot / "base").resolve()), row
         assert (work / slot / "junit.xml").is_file() and (work / slot / ".coverage").exists(), slot
 
 

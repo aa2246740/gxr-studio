@@ -158,8 +158,10 @@ def build(tmp: Path) -> Path | None:
     (src / "src").mkdir(parents=True)
     (src / "Cargo.toml").write_text(CARGO_TOML.format(crate=REPO / "core" / "crates" / "gxr-hdr"))
     (src / "src" / "main.rs").write_text(MAIN_RS)
-    cargo_home = os.environ.get("CARGO_HOME") or str(Path(pwd.getpwuid(os.getuid()).pw_dir) / ".cargo")
-    env = {**os.environ, "CARGO_TARGET_DIR": str(tmp / "target"), "CARGO_HOME": cargo_home}
+    real_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    cargo_home = os.environ.get("CARGO_HOME") or str(real_home / ".cargo")
+    rustup_home = os.environ.get("RUSTUP_HOME") or str(real_home / ".rustup")
+    env = {**os.environ, "CARGO_TARGET_DIR": str(tmp / "target"), "CARGO_HOME": cargo_home, "RUSTUP_HOME": rustup_home}
     proc = subprocess.run(
         [cargo, "build", "--release", "--offline", "--quiet", "--manifest-path", str(src / "Cargo.toml")],
         env=env,

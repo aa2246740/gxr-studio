@@ -45,10 +45,17 @@ def _prereq() -> None:
     _need(RUNTIME.is_file(), "pinned Playwright runtime is missing")
 
 
+def _r5_pair_paths() -> tuple[Path, Path]:
+    for folder in (samples.sample_parent() / "research/build_g178_r1/local/model", OWNER):
+        dat, lib = folder / "GXRCE.DAT", folder / "GXRFX.BIN"
+        if dat.is_file() and lib.is_file():
+            return dat, lib
+    samples.missing("g178 r5 DAT+BIN pair is not on this machine")
+    raise AssertionError("unreachable")
+
+
 def _owner_pair() -> tuple[bytes, bytes]:
-    dat, lib = OWNER / "GXRCE.DAT", OWNER / "GXRFX.BIN"
-    if not dat.is_file() or not lib.is_file():
-        samples.missing("owner r5 pair is not on this machine")
+    dat, lib = _r5_pair_paths()
     raw, library = dat.read_bytes(), lib.read_bytes()
     if hashlib.sha256(raw).hexdigest() != DAT_SHA256[178]:
         pytest.fail("owner GXRCE.DAT is not the registered g178 file")
@@ -77,6 +84,7 @@ def test_mobile_r5_dat_sheet_listing_and_resolve(tmp_path: Path) -> None:
         samples.missing("need one DNG+JPG pair")
     _prereq()
     raw, library = _owner_pair()
+    dat_path, lib_path = _r5_pair_paths()
     dng, jpg = pair[0]
     home = tmp_path / "home"
     store.import_from_dat(raw, home, library=library)
@@ -85,9 +93,9 @@ def test_mobile_r5_dat_sheet_listing_and_resolve(tmp_path: Path) -> None:
     manifest = {
         "dng": str(dng),
         "jpg": str(jpg),
-        "dat": str(OWNER / "GXRCE.DAT"),
-        "bin": str(OWNER / "GXRFX.BIN"),
-        "files": [str(dng), str(jpg), str(OWNER / "GXRCE.DAT"), str(OWNER / "GXRFX.BIN")],
+        "dat": str(dat_path),
+        "bin": str(lib_path),
+        "files": [str(dng), str(jpg), str(dat_path), str(lib_path)],
         "out": str(report_path),
     }
     path = tmp_path / "r5-manifest.json"
@@ -276,6 +284,7 @@ def test_mobile_r5_export_matches_desktop(tmp_path: Path, pinned_icc: bytes) -> 
     _prereq()
     check(len(pinned_icc) == 588, "ICC pin is 588 bytes")
     raw, library = _owner_pair()
+    dat_path, lib_path = _r5_pair_paths()
     dng, jpg = pair[0]
     desk = _R5Desk(tmp_path, raw, library)
     try:
@@ -286,7 +295,7 @@ def test_mobile_r5_export_matches_desktop(tmp_path: Path, pinned_icc: bytes) -> 
             "stem": dng.stem,
             "count": 1,
             "pack": str(desk.zip),
-            "files": [str(dng), str(jpg), str(OWNER / "GXRCE.DAT"), str(OWNER / "GXRFX.BIN")],
+            "files": [str(dng), str(jpg), str(dat_path), str(lib_path)],
             "binding": desk.binding(),
             "outDir": str(out_dir),
             "out": str(report_path),
@@ -353,14 +362,15 @@ def test_mobile_r5_bad_bin_through_real_read_path(tmp_path: Path) -> None:
         samples.missing("need one DNG+JPG pair")
     _prereq()
     _owner_pair()
+    dat_path, lib_path = _r5_pair_paths()
     dng, jpg = pair[0]
     report_path = tmp_path / "r5-real-bad-bin.json"
     manifest = {
         "real": True,
         "dng": str(dng),
         "jpg": str(jpg),
-        "dat": str(OWNER / "GXRCE.DAT"),
-        "bin": str(OWNER / "GXRFX.BIN"),
+        "dat": str(dat_path),
+        "bin": str(lib_path),
         "out": str(report_path),
     }
     path = tmp_path / "r5-real-bad-bin-manifest.json"
