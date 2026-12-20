@@ -4,13 +4,22 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "要部署网页版的 Git 标签或分支（留空则使用当前分支）"
+        required: false
+        default: ""
 
 # 发布页只放源码：用户下载源码后双击「GXR Studio.command」启动。
 # wheel 不带网页（web/ 不在包目录里），装上也打不开界面，所以不构建、不上传；
 # 源码包由 GitHub 按标签自动生成，内容就是仓库里已跟踪的文件，`make check` 的 private_bytes --tracked 已经扫过。
 # 说明是手写的 docs/releases/<标签>.md，和代码一起审过再打标签。
+# 网页版（https://gxr.pmwu.top）在发版时自动编出 mobile/dist 并通过 Cloudflare Direct Upload API 推送纯静态资产
+# （零 Worker 脚本、零绑定、保持 Workers Free 免费层），推送后执行 verify_live --strict 核验。
 jobs:
   release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -27,3 +36,106 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           body_path: docs/releases/${{ github.ref_name }}.md
+
+  deploy-web:
+    name: Build & deploy static web to Cloudflare Workers
+    needs: [release]
+    if: always() && (github.event_name == 'workflow_dispatch' || needs.release.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    concurrency:
+      group: deploy-web-production
+      cancel-in-progress: false
+    steps:
+      - name: Check Cloudflare secrets
+        id: cf-secrets
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID repository secret."
+              exit 1
+            fi
+            echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not configured; skipping automatic web deploy."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cf-secrets.outputs.configured == 'true'
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: astral-sh/setup-uv@v5
+        if: steps.cf-secrets.outputs.configured == 'true'
+        with:
+          enable-cache: true
+          python-version: "3.14"
+
+      - uses: pnpm/action-setup@v4
+        if: steps.cf-secrets.outputs.configured == 'true'
+        with:
+          version: 10.33.2
+
+      - uses: actions/setup-node@v4
+        if: steps.cf-secrets.outputs.configured == 'true'
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@v1
+        if: steps.cf-secrets.outputs.configured == 'true'
+        with:
+          toolchain: "1.93.1"
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.cf-secrets.outputs.configured == 'true'
+        with:
+          workspaces: core
+
+      - uses: actions/cache@v4
+        if: steps.cf-secrets.outputs.configured == 'true'
+        id: wasm-bindgen-cache
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-0.2.130
+
+      - name: Install wasm-bindgen 0.2.130
+        if: steps.cf-secrets.outputs.configured == 'true' && steps.wasm-bindgen-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked wasm-bindgen-cli --version 0.2.130
+
+      - name: Install dependencies & build mobile/dist
+        if: steps.cf-secrets.outputs.configured == 'true'
+        run: |
+          uv sync --frozen
+          pnpm -C mobile install --frozen-lockfile
+          make mobile-check
+
+      - name: Deploy static assets to Cloudflare Workers
+        if: steps.cf-secrets.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          uv run --frozen python scripts/deploy_cf_static.py --dist mobile/dist --worker gxr-studio
+
+      - name: Verify live site strictly
+        if: steps.cf-secrets.outputs.configured == 'true'
+        run: |
+          VER=$(uv run --frozen python -c 'import json; print(json.load(open("mobile/dist/version.json"))["version"])')
+          BUILD=$(uv run --frozen python -c 'import json; print(json.load(open("mobile/dist/version.json"))["build"])')
+          for attempt in 1 2 3 4 5 6; do
+            if uv run --frozen python scripts/verify_live.py --strict --expect-version "$VER" --expect-build "$BUILD"; then
+              exit 0
+            fi
+            echo "Live propagation wait ($attempt/6)..."
+            sleep 10
+          done
+          uv run --frozen python scripts/verify_live.py --strict --expect-version "$VER" --expect-build "$BUILD"
