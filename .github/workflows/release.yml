@@ -42,7 +42,9 @@ jobs:
     needs: [release]
     if: always() && (github.event_name == 'workflow_dispatch' || needs.release.result == 'success')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    permissions:
+      contents: read
     concurrency:
       group: deploy-web-production
       cancel-in-progress: false
@@ -107,11 +109,7 @@ jobs:
 
       - name: Install wasm-bindgen 0.2.130
         if: steps.cf-secrets.outputs.configured == 'true' && steps.wasm-bindgen-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p "$HOME/.cargo/bin"
-          curl -fsSL https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-gnu.tar.gz \
-            | tar -xz --strip-components=1 -C "$HOME/.cargo/bin" wasm-bindgen-0.2.130-x86_64-unknown-linux-gnu/wasm-bindgen \
-            || cargo install --locked wasm-bindgen-cli --version 0.2.130
+        run: cargo install --locked wasm-bindgen-cli --version 0.2.130
 
       - name: Install dependencies & build mobile/dist
         if: steps.cf-secrets.outputs.configured == 'true'

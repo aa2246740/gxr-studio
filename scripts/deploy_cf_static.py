@@ -17,6 +17,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import secrets
 import sys
 import urllib.error
@@ -30,6 +31,8 @@ API_BASE = "https://api.cloudflare.com/client/v4"
 USER_AGENT = "gxr-studio-static-deploy/1.0"
 COMPATIBILITY_DATE = "2025-10-01"
 DEFAULT_WORKER = "gxr-studio"
+ACCOUNT_ID_RE = re.compile(r"^[0-9a-fA-F]{32}$")
+WORKER_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 EXCLUDED_PATHS = frozenset({"/dev.html"})
 REQUIRED_PATHS = frozenset({"/index.html", "/favicon.ico", "/version.json", "/calib/gxr-default-calib.zip"})
 
@@ -94,17 +97,22 @@ def content_type_for(path: Path) -> str:
 
 
 def asset_hash_for(data: bytes, path: Path) -> str:
+    """与 Cloudflare Direct Upload 示例及本站点线上 ETag 一致：sha256(base64(bytes) + ext)[:32]。"""
     ext = path.suffix.lstrip(".").lower().encode("utf-8")
-    return hashlib.sha256(data + ext).hexdigest()[:32]
+    return hashlib.sha256(base64.b64encode(data) + ext).hexdigest()[:32]
 
 
 def collect_assets(dist: Path) -> tuple[list[AssetEntry], list[str]]:
-    """扫描 dist 目录生成静态资产清单；排除 dev.html 与隐藏文件，并校验必需入口存在。"""
+    """扫描 dist 目录生成静态资产清单；排除 dev.html 与隐藏文件，拒绝符号链接，并校验必需入口存在。"""
     if not dist.is_dir():
         raise ValueError(f"dist directory missing: {dist}")
     entries: list[AssetEntry] = []
     excluded: list[str] = []
-    for file_path in sorted(p for p in dist.rglob("*") if p.is_file()):
+    for file_path in sorted(dist.rglob("*")):
+        if file_path.is_symlink():
+            raise ValueError(f"refusing symlink in dist: {file_path.relative_to(dist)}")
+        if not file_path.is_file():
+            continue
         rel = file_path.relative_to(dist)
         web_path = "/" + rel.as_posix()
         if any(part.startswith(".") for part in rel.parts) or web_path in EXCLUDED_PATHS:
@@ -174,12 +182,18 @@ def encode_multipart(parts: list[tuple[str, str | None, str, bytes]]) -> tuple[b
     return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        raise urllib.error.HTTPError(req.full_url, code, f"refusing redirect ({code})", headers, fp)
+
+
 def default_transport(method: str, url: str, headers: dict[str, str], body: bytes, timeout: float) -> ApiResponse:
     if not url.startswith(API_BASE + "/"):
         raise ValueError(f"refusing non-Cloudflare API URL: {url}")
     req = urllib.request.Request(url, data=body, method=method, headers={"User-Agent": USER_AGENT, **headers})
+    opener = urllib.request.build_opener(_NoRedirectHandler())
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        with opener.open(req, timeout=timeout) as resp:  # noqa: S310
             raw = resp.read().decode("utf-8", errors="replace")
             return ApiResponse(resp.status, json.loads(raw) if raw.strip() else {})
     except urllib.error.HTTPError as err:
@@ -199,6 +213,13 @@ def _require_ok(step: str, resp: ApiResponse) -> dict[str, Any]:
     return result if isinstance(result, dict) else {}
 
 
+def _validate_target(account_id: str, worker_name: str) -> None:
+    if not ACCOUNT_ID_RE.match(account_id):
+        raise ValueError("invalid CLOUDFLARE_ACCOUNT_ID format (expected 32 hex chars)")
+    if not WORKER_NAME_RE.match(worker_name):
+        raise ValueError(f"invalid Cloudflare worker name: {worker_name!r}")
+
+
 def deploy_static(
     dist: Path,
     *,
@@ -209,6 +230,7 @@ def deploy_static(
     transport: Transport = default_transport,
 ) -> dict[str, Any]:
     """执行三步纯静态部署并返回摘要（不含任何密钥或 JWT）。"""
+    _validate_target(account_id, worker_name)
     entries, excluded = collect_assets(dist)
     probe = read_version_probe(dist)
     manifest = build_manifest(entries)
@@ -266,6 +288,7 @@ def deploy_static(
         transport("PUT", script_url, {**auth_api, "Content-Type": deploy_ctype}, deploy_payload, timeout),
     )
 
+    has_modules = bool(deploy_res.get("has_modules", False))
     return {
         "worker": worker_name,
         "version": probe["version"],
@@ -275,7 +298,7 @@ def deploy_static(
         "buckets_uploaded": len(buckets),
         "files_uploaded": uploaded_files,
         "deployment_id": deploy_res.get("id") or deploy_res.get("etag") or "",
-        "has_modules": False,
+        "has_modules": has_modules,
     }
 
 
