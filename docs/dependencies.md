@@ -32,7 +32,19 @@ Windows 的 NumPy 固定为 2.5.4，其他平台保持 2.4.3。Windows 的 2.4.3
 
 传递依赖（`pnpm licenses list`）：rolldown、@rolldown/*、@oxc-project/types、postcss、nanoid、picomatch、tinyglobby、fdir、fsevents 为 MIT；picocolors 为 ISC；source-map-js 为 BSD-3-Clause；detect-libc 为 Apache-2.0；lightningcss 为 MPL-2.0（Vite 自带的 CSS 工具，只在构建机上运行，不进入产物，不改它的源码，所以 MPL 的文件级义务不涉及本仓库）。以上许可都允许在 PolyForm Noncommercial 1.0.0 的项目里使用。
 
-一致性测试（`tests/test_gpu_parity.py`）用固定版本 Playwright Chromium（`GXR_CHROME`，或 `GXR_PLAYWRIGHT_RUNTIME` 运行时里的那份）的 SwiftShader 软件适配器，不新增 Python 依赖。macOS 上不再退回本机装的 Google Chrome：它每次启动都把应用复制到内置盘的系统临时目录，被强杀时副本留下。
+一致性测试（`tests/test_gpu_parity.py`）默认用固定版本 Playwright Chromium（`GXR_CHROME`，或 `GXR_PLAYWRIGHT_RUNTIME` 运行时里的那份）的 SwiftShader 软件适配器，不新增 Python 依赖。macOS 上不再退回本机装的 Google Chrome：它每次启动都把应用复制到内置盘的系统临时目录，被强杀时副本留下。
+
+### 可选 Dawn 真机测试后端（`tools/dawn/`）
+
+macOS 本机可选通过 `GXR_GPU_BACKEND=dawn` 走零浏览器 Node + Dawn 真机 WebGPU 对拍快车道（`tests/support/dawn_runner.mjs`），Linux / CI 默认仍为 Chrome SwiftShader。该依赖解压约 71 MB（含原生 Dawn 二进制），**不放进 `frontend/package.json`**，不进入任何构建产物，`make setup` 与 `make web` 也不安装；需要时单独运行 `make dawn-setup`（或通过 `GXR_DAWN_MODULE` 指定已安装的 `webgpu/index.js`）。
+
+版本钉死在 `tools/dawn/package.json` 与 `tools/dawn/pnpm-lock.yaml`，`tools/dawn/.npmrc` 同样要求发布满 7 天：
+
+| 包 | 版本 | 发布日期 | 许可 | 用途 |
+| --- | --- | --- | --- | --- |
+| `webgpu` | 0.4.0 | 2026-03-27 | MIT | 可选的 Node Dawn WebGPU 实现，仅在 `GXR_GPU_BACKEND=dawn` 下供测试进程加载 |
+
+传递依赖：`debug`（MIT）、`ms`（MIT）、`@webgpu/types`（BSD-3-Clause），均与 PolyForm Noncommercial 1.0.0 兼容。
 
 ## Rust 核心（`core/`）
 
