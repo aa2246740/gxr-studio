@@ -270,3 +270,25 @@ def test_histogram_detach_checks_canvas_ownership(tmp_path):
         "afterStale": {"c1Attached": False, "c2Attached": True, "c1Unconf": 1, "c2Unconf": 0},
         "afterOwner": {"c2Attached": False, "c2Unconf": 1},
     }
+
+
+def test_parade_scope_is_lazily_allocated(tmp_path):
+    """默认直方图模式不分配 512 KB 分量波形缓冲，切到 scope 并销毁时也能安全释放。"""
+    out = run_node(
+        tmp_path,
+        FAKE_GPU + "import { Engine } from './engine.js';\n"
+        "const e = await Engine.create();\n"
+        "const bigLive = () => made.filter((r) => r.kind === 'buffer' && !r.destroyed && r.desc.size >= 524288).length;\n"
+        "const atCreate = bigLive();\n"
+        "const ctx = { configure() {}, unconfigure() {} };\n"
+        "const cv = { clientWidth: 256, clientHeight: 176, width: 0, height: 0, getContext(k) { return k === 'webgpu' ? ctx : null; } };\n"
+        "e.attachHistogram(cv);\n"
+        "e.setHistogramOptions({ active: true, draw: true, mode: 'histogram' });\n"
+        "const inHistMode = bigLive();\n"
+        "e.setHistogramOptions({ active: true, draw: true, mode: 'scope' });\n"
+        "const beforeRenderScope = bigLive();\n"
+        "e.dispose();\n"
+        "const afterDispose = bigLive();\n"
+        "console.log(JSON.stringify({ atCreate, inHistMode, beforeRenderScope, afterDispose }));\n",
+    )
+    assert out == {"atCreate": 0, "inHistMode": 0, "beforeRenderScope": 0, "afterDispose": 0}

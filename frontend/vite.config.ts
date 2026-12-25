@@ -13,6 +13,8 @@ const COMPACT_WGSL = new Map<string, string>([
   ['spatial.wgsl', fileURLToPath(new URL('src/shaders/spatial.wgsl', import.meta.url))],
   ['hist_reduce.wgsl', fileURLToPath(new URL('src/shaders/hist_reduce.wgsl', import.meta.url))],
   ['hist_draw.wgsl', fileURLToPath(new URL('src/shaders/hist_draw.wgsl', import.meta.url))],
+  ['parade.wgsl', fileURLToPath(new URL('src/shaders/parade.wgsl', import.meta.url))],
+  ['parade_draw.wgsl', fileURLToPath(new URL('src/shaders/parade_draw.wgsl', import.meta.url))],
 ]);
 
 function pairShaderPlugin(): Plugin {

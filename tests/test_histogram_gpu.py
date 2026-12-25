@@ -52,6 +52,9 @@ OVERLAYS = {
 }
 
 
+PARADE_CASES = ("ramp", "blocks", "big_stride2", "noise_region", "blocks_corner")
+
+
 @pytest.fixture(scope="module")
 def gpu(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("histgpu")
@@ -61,6 +64,8 @@ def gpu(tmp_path_factory):
         case: dict[str, object] = {"id": cid, "image": f"/{image}.png", "region": list(region) if region else None, "maxSamples": max_samples}
         if max_samples is None:
             case["drawScope"] = [256, 88]
+        if cid in PARADE_CASES:
+            case["drawParade"] = [256, 176]
         cases.append(case)
     for cid, (image, overlay) in OVERLAYS.items():
         h, w = IMAGES[image].shape[:2]
@@ -145,3 +150,41 @@ def test_gpu_zero_readback_meta_and_draw_match_numpy(gpu, cid):
         assert int(drawn[:, 0, 2].max()) > int(drawn[:, 0, 0].max()), (cid, "shadow edge indicator missing")
     if meta["highlightWarn"]:
         assert int(drawn[:, -1, 0].max()) > int(drawn[:, -1, 2].max()), (cid, "highlight edge indicator missing")
+
+
+@pytest.mark.parametrize("cid", PARADE_CASES)
+def test_gpu_parade_waveform_draw(gpu, cid):
+    """RGB 分量图与 Rec.709 亮度波形：三色通道分栏正确、波形非空，裁剪区域也能铺满全宽。"""
+    out, _summary = gpu
+    img = out[f"{cid}.parade"]
+    assert img.shape == (176, 256, 3), cid
+    # padX=4, padY=4, gap=6, halfH=81 -> 上半 y=[4,85), 下半 y=[91,172); 三栏 x=[4,84), [88,168), [172,252)
+    r_panel = img[4:85, 5:83, :]
+    g_panel = img[4:85, 89:167, :]
+    b_panel = img[4:85, 173:251, :]
+    bot = img[91:172, 5:251, :]
+    # 阈值 70 高于面板底色 (16) 与 0%/100% 刻度线 (~49)，仅选中真实荧光迹线像素
+    for ch, panel, name in ((0, r_panel, "R"), (1, g_panel, "G"), (2, b_panel, "B")):
+        lit = panel[panel.max(axis=2) > 70].astype(np.float32)
+        assert len(lit) >= 50, (cid, name, len(lit))
+        others = [i for i in range(3) if i != ch]
+        assert lit[:, ch].mean() > lit[:, others[0]].mean() + 15.0 and lit[:, ch].mean() > lit[:, others[1]].mean() + 15.0, (cid, name)
+    # 亮度波形下半区应有明显荧光迹线，且左右两半均铺开（验证裁剪区域含 nx<256 时的横向归一化）
+    bot_lit = bot.max(axis=2) > 70
+    mid = bot_lit.shape[1] // 2
+    assert int(bot_lit[:, :mid].sum()) >= 80 and int(bot_lit[:, mid:].sum()) >= 80, (cid, int(bot_lit.sum()))
+    if cid == "ramp":
+        # ramp 的 R 从左 0 升到右 255（左半质心 y 更大），G 从左 255 降到右 0（右半质心 y 更大）
+        def mean_y(mask: np.ndarray) -> float:
+            ys, _ = np.nonzero(mask)
+            return float(ys.mean())
+
+        r_lit = r_panel.max(axis=2) > 70
+        g_lit = g_panel.max(axis=2) > 70
+        # 阈值 140 仅取亮度波形主荧光迹线，避开 0.22 权重的对称 RGB 淡底色
+        bot_luma = bot.mean(axis=2) > 140
+        rm = r_lit.shape[1] // 2
+        gm = g_lit.shape[1] // 2
+        assert mean_y(r_lit[:, :rm]) > mean_y(r_lit[:, rm:]) + 25.0, "ramp 红栏应从左下升到右上"
+        assert mean_y(g_lit[:, gm:]) > mean_y(g_lit[:, :gm]) + 25.0, "ramp 绿栏应从左上降到右下"
+        assert mean_y(bot_luma[:, mid:]) > mean_y(bot_luma[:, :mid]) + 15.0, "ramp Rec.709 亮度波形应整体由左上向右下倾斜"

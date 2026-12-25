@@ -130,7 +130,7 @@ try {
   step('open with token');
   await call('Page.navigate', { url: `${origin}/?token=${token}` });
   await sleep(1500);
-  await evalIn(`localStorage.removeItem('gxr-studio.histogram-collapsed'); localStorage.setItem('gxr-studio.gpu-preview', '${mode === 'gpu' ? 'on' : 'off'}'); true`);
+  await evalIn(`localStorage.removeItem('gxr-studio.histogram-collapsed'); localStorage.removeItem('gxr-studio.histogram-mode'); localStorage.setItem('gxr-studio.gpu-preview', '${mode === 'gpu' ? 'on' : 'off'}'); true`);
   step('open photo');
   await call('Page.navigate', { url: `${origin}/?open=1#/photo/${photoId}` });
 
@@ -534,6 +534,65 @@ try {
       return { hashBack: location.hash === ${JSON.stringify(beforeHash)}, directGpu: !!s2.directGpu, attached: !!e && !!cv && e.isHistogramAttached(cv), updates: s2.updates, source: s2.source, samples: s ? s.samples : 0 };
     })()`, 60000);
     out.gpuLifecycle = { duringPeek, afterPeek, switched, returned };
+
+    // 13) 可选 RGB 分量图与亮度波形切换：切到分量波形、高度展开、刷新持久化、切回直方图
+    step('gpu scope mode toggle and persistence');
+    const beforeScope = await evalIn(`(async () => { ${helpers}
+      const s = await hs();
+      const plotH = Math.round(document.querySelector('.hist-plot').getBoundingClientRect().height);
+      return { modeVisible: visible(document.querySelector('.hist-modes')), scopeMode: s.scopeMode, plotH };
+    })()`, 20000);
+    const inScope = await evalIn(`(async () => { ${helpers}
+      document.querySelector('#tab-adjust').click();
+      await wait(150);
+      const s0 = await hs();
+      document.querySelector('.hist-mode[data-mode="scope"]').click();
+      await waitUpdate(s0.updates, 15000);
+      await wait(250);
+      const input = slider('曝光');
+      const s1 = await hs();
+      grab(input); drag(input, 0.5); drop(input);
+      const s2 = await waitUpdate(s1.updates, 15000) || await hs();
+      const e = (await import('/assets/gpu_stage.js')).gpuEngineForTests();
+      const cv = document.querySelector('.hist-plot');
+      return {
+        scopeMode: s2.scopeMode,
+        stored: localStorage.getItem('gxr-studio.histogram-mode'),
+        pressed: document.querySelector('.hist-mode[data-mode="scope"]').getAttribute('aria-pressed'),
+        plotH: Math.round(cv.getBoundingClientRect().height),
+        attached: !!e && e.isHistogramAttached(cv),
+        updatesDelta: s2.updates - s1.updates,
+      };
+    })()`, 30000);
+    await call('Page.reload', {});
+    await sleep(1500);
+    const afterReloadScope = await evalIn(`(async () => { ${helpers}
+      await until(() => !!document.querySelector('.gpu'), 30000);
+      const s = await until(async () => { const st = await hs(); return st && st.updates >= 1 && st.source === 'gpu' ? st : null; }, 30000);
+      await wait(200);
+      const cv = document.querySelector('.hist-plot');
+      return {
+        scopeMode: s ? s.scopeMode : null,
+        stored: localStorage.getItem('gxr-studio.histogram-mode'),
+        datasetMode: document.querySelector('.hist').dataset.scopeMode,
+        plotH: Math.round(cv.getBoundingClientRect().height),
+      };
+    })()`, 60000);
+    const backHist = await evalIn(`(async () => { ${helpers}
+      const s0 = await hs();
+      document.querySelector('.hist-mode[data-mode="histogram"]').click();
+      await waitUpdate(s0.updates, 15000);
+      await wait(200);
+      const s = await hs();
+      const cv = document.querySelector('.hist-plot');
+      return { scopeMode: s.scopeMode, stored: localStorage.getItem('gxr-studio.histogram-mode'), plotH: Math.round(cv.getBoundingClientRect().height) };
+    })()`, 20000);
+    out.scopeToggle = { beforeScope, inScope, afterReloadScope, backHist };
+  } else {
+    out.scopeToggle = await evalIn(`(async () => { ${helpers}
+      const s = await hs();
+      return { modeVisible: visible(document.querySelector('.hist-modes')), scopeMode: s.scopeMode };
+    })()`, 10000);
   }
 
   step('done');

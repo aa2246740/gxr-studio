@@ -179,6 +179,8 @@ def _check(out: dict, mode: str, speed: SpeedBudgets) -> None:
         assert ov, f"带边框时服务器路径也要标出位置：{fr}"
         assert all(abs(a - b) <= 1 for a, b in zip(ov["overlay"], ov["photo"], strict=True)), ov  # 和照片一样大、一样的位置
         assert ov["overlay"][2] < ov["stage"][2] - 20 and ov["overlay"][3] < ov["stage"][3] - 20, ov  # 没有盖到边框上
+        st = out.get("scopeToggle")
+        assert st == {"modeVisible": False, "scopeMode": "histogram"}, st
     else:
         assert fr["gpu"] is True and fr["overlay"] is None, fr
         lc = out.get("gpuLifecycle")
@@ -194,6 +196,15 @@ def _check(out: dict, mode: str, speed: SpeedBudgets) -> None:
         assert lc["switched"]["source"] == "gpu" and lc["switched"]["updates"] >= 1 and lc["switched"]["samples"] > 1000, lc
         assert lc["returned"]["hashBack"] is True and lc["returned"]["directGpu"] is True and lc["returned"]["attached"] is True, lc
         assert lc["returned"]["source"] == "gpu" and lc["returned"]["updates"] >= 1 and lc["returned"]["samples"] > 1000, lc
+        st = out.get("scopeToggle")
+        assert st, f"显卡路径缺少示波器切换结果：{out}"
+        assert st["beforeScope"]["modeVisible"] is True and st["beforeScope"]["scopeMode"] == "histogram", st
+        assert st["beforeScope"]["plotH"] <= 100, st
+        assert st["inScope"]["scopeMode"] == "scope" and st["inScope"]["stored"] == "scope" and st["inScope"]["pressed"] == "true", st
+        assert st["inScope"]["plotH"] >= 120 and st["inScope"]["attached"] is True and st["inScope"]["updatesDelta"] >= 1, st
+        assert st["afterReloadScope"]["scopeMode"] == "scope" and st["afterReloadScope"]["stored"] == "scope", st
+        assert st["afterReloadScope"]["datasetMode"] == "scope" and st["afterReloadScope"]["plotH"] >= 120, st
+        assert st["backHist"]["scopeMode"] == "histogram" and st["backHist"]["stored"] == "histogram" and st["backHist"]["plotH"] <= 100, st
     # 页面里没有报错
     bad = [m for m in out["console"] if "Error" in m or "Uncaught" in m]
     assert not bad, out["console"]
