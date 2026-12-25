@@ -140,6 +140,35 @@ fn gridSample(i: i32) -> vec3f {
   return pixel(src, vec2i(at)).rgb;
 }
 
+// 按 2^20 拆成高低两段 u32 定点数累加（1024 项和 ≤ 2^30 不溢出），免疫 Metal 等驱动的 fast-math 折叠 Kahan 补偿。
+const FP_SCALE: f32 = 1048576.0;
+fn addU40(hi: ptr<function, u32>, lo: ptr<function, u32>, v: f32) {
+  let scaled = clamp(v, 0.0, 1.0) * FP_SCALE;
+  let qHi = u32(floor(scaled));
+  let qLo = u32(floor((scaled - f32(qHi)) * FP_SCALE + 0.5));
+  *hi += qHi;
+  *lo += qLo;
+}
+fn addU40Vec3(hi: ptr<function, vec3u>, lo: ptr<function, vec3u>, v: vec3f) {
+  let scaled = clamp(v, vec3f(0.0), vec3f(1.0)) * FP_SCALE;
+  let qHi = vec3u(floor(scaled));
+  let qLo = vec3u(floor((scaled - vec3f(qHi)) * FP_SCALE + 0.5));
+  *hi += qHi;
+  *lo += qLo;
+}
+fn u40ShiftToF32(hi: u32, lo: u32, shift: u32) -> f32 {
+  let carry = lo >> 20u;
+  let loRem = lo & 0xfffffu;
+  let totalHi = hi + carry;
+  if (shift == 0u) {
+    return f32(totalHi) + f32(loRem) / FP_SCALE;
+  }
+  let top = totalHi >> shift;
+  let mask = (1u << shift) - 1u;
+  let rem = ((totalHi & mask) << (20u - shift)) | (loRem >> shift);
+  return f32(top) + f32(rem) / FP_SCALE;
+}
+
 @compute @workgroup_size(1) fn estimateAirlight() {
   var peak = 0.0;
   for (var i = 0; i < 1024; i++) {
@@ -149,25 +178,28 @@ fn gridSample(i: i32) -> vec3f {
     airlightOut = vec4f(0.95, 0.95, 0.95, 0.0);
     return;
   }
-  var sum = vec3f(0.0);
-  var sumC = vec3f(0.0);
-  var weight = 0.0;
-  var weightC = 0.0;
+  var sumHi = vec3u(0u);
+  var sumLo = vec3u(0u);
+  var weightHi = 0u;
+  var weightLo = 0u;
   for (var i = 0; i < 1024; i++) {
     let rgb = gridSample(i);
     let u = minRgb(rgb) / peak;
     let u2 = u * u;
     let u4 = u2 * u2;
     let w = u4 * u4;
-    let sy = rgb * w - sumC;
-    let st = sum + sy;
-    sumC = (st - sum) - sy;
-    sum = st;
-    let wy = w - weightC;
-    let wt = weight + wy;
-    weightC = (wt - weight) - wy;
-    weight = wt;
+    addU40Vec3(&sumHi, &sumLo, rgb * w);
+    addU40(&weightHi, &weightLo, w);
   }
+  let wTotalHi = weightHi + (weightLo >> 20u);
+  let bits = 32u - countLeadingZeros(max(1u, wTotalHi));
+  let shift = select(0u, bits - 24u, bits > 24u);
+  let weight = u40ShiftToF32(weightHi, weightLo, shift);
+  let sum = vec3f(
+    u40ShiftToF32(sumHi.x, sumLo.x, shift),
+    u40ShiftToF32(sumHi.y, sumLo.y, shift),
+    u40ShiftToF32(sumHi.z, sumLo.z, shift),
+  );
   airlightOut = vec4f(clamp(sum / weight, vec3f(0.55), vec3f(0.98)), 0.0);
 }
 
@@ -258,21 +290,29 @@ fn hazeMean(at: vec2i, axis: vec2i) -> vec4f {
 }
 
 // 纹理按原尺寸算，水平遍直接从颜色层取亮度的一阶和二阶矩。
+// 用 u32 分段定点累加 + 整数带余除法（n ≤ 17，和 ≤ 17×2^20 不溢出），免疫 Metal fast-math 折叠 Kahan 补偿。
+fn u40Mean(hi: u32, lo: u32, n: u32) -> f32 {
+  let totalHi = hi + (lo >> 20u);
+  let loRem = lo & 0xfffffu;
+  let q = totalHi / n;
+  let r = totalHi % n;
+  return (f32(q) + (f32(r) + f32(loRem) / FP_SCALE) / f32(n)) / FP_SCALE;
+}
+
 @fragment fn textureH(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let at = vec2i(pos.xy);
   let radius = i32(p.args.x);
-  var sum = vec2f(0.0);
-  var comp = vec2f(0.0);
+  var hiY = 0u;
+  var loY = 0u;
+  var hiY2 = 0u;
+  var loY2 = 0u;
   for (var d = -radius; d <= radius; d++) {
     let y = luma(pixel(src, at + vec2i(d, 0)).rgb);
-    let v = vec2f(y, y * y) - comp;
-    let t = sum + v;
-    comp = (t - sum) - v;
-    sum = t;
+    addU40(&hiY, &loY, y);
+    addU40(&hiY2, &loY2, y * y);
   }
-  let n = f32(2 * radius + 1);
-  let mean = sum / n;
-  return storePair(mean + (fma(-mean, vec2f(n), sum) - comp) / n);
+  let n = u32(2 * radius + 1);
+  return storePair(vec2f(u40Mean(hiY, loY, n), u40Mean(hiY2, loY2, n)));
 }
 
 @fragment fn detailCoefficientsV(@builtin(position) pos: vec4f) -> @location(0) vec4f {
