@@ -1,4 +1,4 @@
-.PHONY: setup dev check check-static check-full lint type security test test-serial dast profile openapi notes web \
+.PHONY: setup dev check check-static check-full lint type security test test-serial dast profile openapi notes web dawn-setup \
 	core core-test core-wasm mobile-dev mobile-build mobile-check \
 	smoke safari-smoke verify-live linux-check
 
@@ -76,6 +76,10 @@ notes:
 web:
 	pnpm -C frontend install --frozen-lockfile
 	pnpm -C frontend run build
+
+# 可选的 Node + Dawn 真机 WebGPU 对拍后端依赖（仅本机设 GXR_GPU_BACKEND=dawn 时需要，不进产物也不进默认 setup）。
+dawn-setup:
+	pnpm -C tools/dawn install --frozen-lockfile
 
 # 原生对拍工具。Python 测试没编过它就跳过；make check 会先编，并设 GXR_REQUIRE_CORE=1。
 core:

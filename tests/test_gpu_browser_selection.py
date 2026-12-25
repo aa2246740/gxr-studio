@@ -120,3 +120,56 @@ def test_the_pinned_runtime_is_asked_with_the_real_home(tmp_path, monkeypatch):
         assert gpu_support.find_chrome() == str(real_home / "pinned-chromium")
     finally:
         gpu_support._pinned_executable.cache_clear()
+
+
+def test_gpu_backend_defaults_to_chrome_and_rejects_unknown(monkeypatch):
+    monkeypatch.delenv("GXR_GPU_BACKEND", raising=False)
+    assert gpu_support.gpu_backend() == "chrome"
+    monkeypatch.setenv("GXR_GPU_BACKEND", "DAWN")
+    assert gpu_support.gpu_backend() == "dawn"
+    monkeypatch.setenv("GXR_GPU_BACKEND", "bogus")
+    with pytest.raises(pytest.fail.Exception, match="GXR_GPU_BACKEND"):
+        gpu_support.gpu_backend()
+
+
+def test_dawn_module_resolution_and_missing_guards(tmp_path, monkeypatch):
+    fake_mod = tmp_path / "webgpu" / "index.js"
+    fake_mod.parent.mkdir(parents=True)
+    fake_mod.write_text("export {};\n", encoding="utf-8")
+    monkeypatch.setattr(gpu_support, "DAWN_DEFAULT_MODULE", tmp_path / "absent" / "index.js")
+    monkeypatch.setattr(gpu_support.shutil, "which", lambda _name: "/synthetic/node")
+    # 1. GXR_DAWN_MODULE 支持传文件或目录
+    monkeypatch.setenv("GXR_DAWN_MODULE", str(fake_mod))
+    assert gpu_support.require_dawn() == ("/synthetic/node", fake_mod)
+    monkeypatch.setenv("GXR_DAWN_MODULE", str(fake_mod.parent))
+    assert gpu_support.require_dawn() == ("/synthetic/node", fake_mod)
+    # 2. 显式 GXR_DAWN_MODULE 指向无效路径时立即失败，不静默回退
+    monkeypatch.setenv("GXR_DAWN_MODULE", str(tmp_path / "missing"))
+    with pytest.raises(pytest.fail.Exception, match="GXR_DAWN_MODULE"):
+        gpu_support.require_dawn()
+    # 3. 未设 GXR_DAWN_MODULE 且未装 tools/dawn 时：平时 skip，GXR_REQUIRE_GPU_TEST=1 时 fail
+    monkeypatch.delenv("GXR_DAWN_MODULE", raising=False)
+    monkeypatch.delenv("GXR_REQUIRE_GPU_TEST", raising=False)
+    with pytest.raises(pytest.skip.Exception, match="make dawn-setup"):
+        gpu_support.require_dawn()
+    monkeypatch.setenv("GXR_REQUIRE_GPU_TEST", "1")
+    with pytest.raises(pytest.fail.Exception, match="make dawn-setup"):
+        gpu_support.require_dawn()
+    # 4. 装好 tools/dawn 时自动发现
+    monkeypatch.setattr(gpu_support, "DAWN_DEFAULT_MODULE", fake_mod)
+    assert gpu_support.require_dawn() == ("/synthetic/node", fake_mod)
+
+
+def test_dawn_runner_reports_engine_syntax_error_with_stub_module(tmp_path, monkeypatch):
+    if gpu_support.shutil.which("node") is None:
+        pytest.skip("没有 Node.js")
+    stub = tmp_path / "stub_webgpu.mjs"
+    stub.write_text("export const globals = {}; export function create() { return {}; }\n", encoding="utf-8")
+    broken = tmp_path / "broken_engine.js"
+    broken.write_text("export const Engine = ;\n", encoding="utf-8")
+    monkeypatch.setenv("GXR_GPU_BACKEND", "dawn")
+    monkeypatch.setenv("GXR_DAWN_MODULE", str(stub))
+    monkeypatch.setattr(gpu_support, "ENGINE", broken)
+    with pytest.raises(pytest.fail.Exception, match="页面出错") as caught:
+        gpu_support.run_engine(tmp_path, {}, [], timeout=15)
+    assert "SyntaxError" in str(caught.value)
