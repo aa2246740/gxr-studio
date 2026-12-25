@@ -116,6 +116,12 @@ def _check(out: dict, mode: str, speed: SpeedBudgets) -> None:
     frame_work = rate["frameWork"]
     print(f"[{mode}] hidden frame work: {frame_work}")
     assert frame_work == {"cards": 13, "hidden": True, "redraws": 0, "blurBuilds": 0}, frame_work
+    if mode == "gpu":
+        print(f"[{mode}] directGpu={rate['directGpu']} metaReadsDuringDrag={rate['metaReadsDuringDrag']}")
+        assert rate["directGpu"] is True, rate
+        assert rate["metaReadsDuringDrag"] <= max(1, rate["updates"] // 10), rate
+    else:
+        assert rate["directGpu"] is False, rate
     speed.at_least(rate["perSecond"], min_hz, f"拖动时直方图每秒更新次数（{rate}）")
     # 三角：曝光 +5 档高光死白，−5 档暗部死黑，各自亮起；提示里写着多少、怎么点、J
     lit = out["lit"]

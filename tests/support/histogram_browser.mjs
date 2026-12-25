@@ -277,7 +277,7 @@ try {
     const q = (arr, p) => arr.length ? Math.round(arr[Math.min(arr.length - 1, Math.floor(arr.length * p))]) : null;
     observer.disconnect();
     const frameWork={cards:cards.length,hidden:document.querySelector('#tp-frame').hidden,redraws:cardRedraws,blurBuilds:backgroundStats().builds-blurBefore};
-    return { frameWork, lastMs, seconds: secs, updates: s1.updates - s0.updates, perSecond: (s1.updates - s0.updates) / secs, frames, frameMs: { p50: q(dts, 0.5), p95: q(dts, 0.95), max: q(dts, 1) }, gapMs: { p50: q(gaps, 0.5), p95: q(gaps, 0.95) } };
+    return { frameWork, lastMs, seconds: secs, updates: s1.updates - s0.updates, perSecond: (s1.updates - s0.updates) / secs, frames, directGpu: !!s1.directGpu, metaReadsDuringDrag: (s1.gpuMetaReads || 0) - (s0.gpuMetaReads || 0), frameMs: { p50: q(dts, 0.5), p95: q(dts, 0.95), max: q(dts, 1) }, gapMs: { p50: q(gaps, 0.5), p95: q(gaps, 0.95) } };
   })()`, dragMs + 60000);
   await sleep(600);
 

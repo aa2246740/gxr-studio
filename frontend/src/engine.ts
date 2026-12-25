@@ -16,6 +16,7 @@ import {
   encodePairColor,
   loadPairRaw,
 } from './pair';
+import { type HistogramMeta, HistogramScope, type HistogramScopeOptions } from './hist_scope';
 import { hasSpatial, SpatialPipeline } from './spatial';
 import { type Adjust, type Curves, channelGains, displayTable, TABLE_SIZE } from './tones';
 import { canvasOf, lens, rotatedSize } from './warp';
@@ -117,6 +118,9 @@ export interface FrameInfo {
   cpuMs: number;
   color: boolean;
   submitted: number;
+  histogramComputed?: boolean;
+  histogramDrawn?: boolean;
+  histogramVersion?: number;
 }
 
 /** 溢出提示要不要盖在画面上（J、点三角）。 */
@@ -126,6 +130,7 @@ export interface ClipOverlay {
 }
 
 export type { GainMeta, GainTexture, HdrOutputMode } from './hdr_output';
+export type { HistogramMeta, HistogramScopeOptions } from './hist_scope';
 
 /** 一次直方图的结果。bins 排列：红、绿、蓝、亮度各 256 档，后面是暗部压死、高光溢出的点数（共 1026 个）。 */
 export interface HistogramData {
@@ -222,6 +227,7 @@ export class Engine {
   private lost = false;
   private readonly hdr: HdrOutput;
   private readonly spatial: SpatialPipeline;
+  private readonly scope: HistogramScope;
   onFrame: ((f: FrameInfo) => void) | null = null;
   onLost: ((reason: string) => void) | null = null;
 
@@ -257,7 +263,6 @@ export class Engine {
     const histMod = mod(histWgsl);
     this.hdr = new HdrOutput(device);
     this.spatial = new SpatialPipeline(this.device);
-    this.modules = [colorMod, pairRes.module, geoMod, presentMod, binMod, histMod, this.hdr.module, this.spatial.module];
     this.colorPipe = device.createRenderPipeline({
       layout: 'auto',
       vertex: { module: colorMod, entryPoint: 'vs' },
@@ -276,6 +281,8 @@ export class Engine {
     });
     this.binPipe = device.createComputePipeline({ layout: 'auto', compute: { module: binMod, entryPoint: 'main' } });
     this.histPipe = device.createComputePipeline({ layout: 'auto', compute: { module: histMod, entryPoint: 'main' } });
+    this.scope = new HistogramScope(device, this.format, this.histPipe);
+    this.modules = [colorMod, pairRes.module, geoMod, presentMod, binMod, histMod, this.hdr.module, this.spatial.module, ...this.scope.modules];
     const ub = (size: number) => device.createBuffer({ size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.uniform = ub(UNIFORM_FLOATS * 4);
     this.pairUniform = pairRes.uniform;
@@ -817,6 +824,7 @@ export class Engine {
     this.ensureTextures(src, size.w, size.h);
     const enc = this.device.createCommandEncoder();
     const color = this.dirtyColor;
+    let contentChanged = false;
     if (this.dirtyColor) {
       if (!this.encodeColor(enc, src)) return null;
       this.dirtyColor = false;
@@ -826,10 +834,19 @@ export class Engine {
       this.encodeGeo(enc, src, size.w, size.h);
       this.dirtyGeo = false;
       this.version += 1;
+      contentChanged = true;
     }
     this.encodePresent(enc, size.w, size.h);
+    const scopeRes = this.scope.encode(enc, this.finalTex!, this.version, contentChanged, CLIP, pixelRegion, sampleStride);
     this.device.queue.submit([enc.finish()]);
-    const info = { cpuMs: performance.now() - t0, color, submitted: performance.now() };
+    const info: FrameInfo = {
+      cpuMs: performance.now() - t0,
+      color,
+      submitted: performance.now(),
+      histogramComputed: scopeRes.computed,
+      histogramDrawn: scopeRes.drawn,
+      histogramVersion: scopeRes.scopeVersion,
+    };
     this.onFrame?.(info);
     return info;
   }
@@ -924,6 +941,53 @@ export class Engine {
     } finally {
       this.histBusy = false;
     }
+  }
+
+  /** 挂接零读回直方图画布（与主舞台共享同一个 GPUDevice，随主渲染帧同编码器直绘）。 */
+  attachHistogram(canvas: HTMLCanvasElement): boolean {
+    if (this.lost) return false;
+    const ok = this.scope.attach(canvas);
+    if (ok) this.schedule();
+    return ok;
+  }
+
+  /** 卸载直方图画布并停止随帧直方图通道。 */
+  detachHistogram(): void {
+    this.scope.detach();
+  }
+
+  /** 更新直方图裁剪区域或开关（不重算颜色与几何，仅轻重绘直方图）。 */
+  setHistogramOptions(opts: HistogramScopeOptions): void {
+    if (this.scope.setOptions(opts)) this.schedule();
+  }
+
+  /** 按需读回最近一次直方图归约的 48 B 轻量元数据（溢出三角、占比与平均亮度），不重跑统计。 */
+  async histogramMeta(): Promise<HistogramMeta | null> {
+    return this.scope.readMeta(this.lost);
+  }
+
+  /** 离线跑完 hist → hist_reduce → hist_draw 并读回画布像素与 48 B 元数据，供一致性测试对拍。 */
+  async readHistogramDraw(
+    cw: number,
+    ch: number,
+    region: [number, number, number, number] | null = null,
+  ): Promise<{ w: number; h: number; data: Uint8Array; meta: HistogramMeta }> {
+    const src = this.current;
+    if (!src) throw new Error('没有照片');
+    const size = this.finalSize()!;
+    this.ensureTextures(src, size.w, size.h);
+    const d = this.device;
+    const enc = d.createCommandEncoder();
+    if (!this.encodeColor(enc, src)) throw new Error('配方表或 LUT 还没到');
+    this.encodeGeo(enc, src, size.w, size.h);
+    this.scope.encodeCompute(enc, this.finalTex!, this.version, CLIP, pixelRegion, sampleStride, region);
+    const target = d.createTexture({ size: [cw, ch], format: this.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+    this.scope.encodeDrawTo(enc, target.createView(), cw, ch, 1);
+    const data = await this.readTarget(enc, target, cw, ch);
+    const meta = await this.scope.readMeta(this.lost);
+    if (!meta) throw new Error('直方图元数据读回失败');
+    this.dirtyColor = true;
+    return { w: cw, h: ch, data, meta };
   }
 
   /** 读回最后一遍（显示）的结果，画布大小 cw × ch（含溢出提示）。给测试对拍溢出提示用。 */
@@ -1101,6 +1165,7 @@ export class Engine {
 
   dispose(): void {
     this.detach();
+    this.scope.destroy();
     this.hdr.destroy();
     this.spatial.destroy();
     this.thumbColor?.destroy();

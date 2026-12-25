@@ -9,7 +9,11 @@ import { expandPairColorWgsl } from './src/pair_wgsl.ts';
 const out = process.env.GXR_GPU_OUT || fileURLToPath(new URL('../web/assets/gpu', import.meta.url));
 const commonWgslPath = fileURLToPath(new URL('src/shaders/common.wgsl', import.meta.url));
 const pairColorWgslPath = fileURLToPath(new URL('src/shaders/pair_color.wgsl', import.meta.url));
-const spatialWgslPath = fileURLToPath(new URL('src/shaders/spatial.wgsl', import.meta.url));
+const COMPACT_WGSL = new Map<string, string>([
+  ['spatial.wgsl', fileURLToPath(new URL('src/shaders/spatial.wgsl', import.meta.url))],
+  ['hist_reduce.wgsl', fileURLToPath(new URL('src/shaders/hist_reduce.wgsl', import.meta.url))],
+  ['hist_draw.wgsl', fileURLToPath(new URL('src/shaders/hist_draw.wgsl', import.meta.url))],
+]);
 
 function pairShaderPlugin(): Plugin {
   return {
@@ -27,28 +31,32 @@ function pairShaderPlugin(): Plugin {
   };
 }
 
-// spatial.wgsl 不参与 pair_color 文本派生；构建期去掉行注释和多余换行，避免产物 web/assets/gpu/engine.js 触发 800 行上限。
-function spatialShaderPlugin(): Plugin {
+// 不参与 pair_color 文本派生的 WGSL 在构建期去掉行注释和多余换行，避免产物 web/assets/gpu/engine.js 触发 800 行上限。
+function compactWgslPlugin(): Plugin {
   return {
-    name: 'gxr-spatial-wgsl-compact',
+    name: 'gxr-wgsl-compact',
     enforce: 'pre',
     load(id) {
-      if (!id.endsWith('/shaders/spatial.wgsl?raw') && !id.endsWith('\\shaders\\spatial.wgsl?raw')) return null;
-      this.addWatchFile(spatialWgslPath);
-      const src = readFileSync(spatialWgslPath, 'utf8');
-      const compact = src
-        .split('\n')
-        .map((line) => line.replace(/\/\/.*$/, '').trim())
-        .filter(Boolean)
-        .join(' ')
-        .replace(/\s+/g, ' ');
-      return `export default ${JSON.stringify(compact)};`;
+      const normalized = id.replace(/\\/g, '/');
+      for (const [name, fullPath] of COMPACT_WGSL) {
+        if (!normalized.endsWith(`/shaders/${name}?raw`)) continue;
+        this.addWatchFile(fullPath);
+        const src = readFileSync(fullPath, 'utf8');
+        const compact = src
+          .split('\n')
+          .map((line) => line.replace(/\/\/.*$/, '').trim())
+          .filter(Boolean)
+          .join(' ')
+          .replace(/\s+/g, ' ');
+        return `export default ${JSON.stringify(compact)};`;
+      }
+      return null;
     },
   };
 }
 
 export default defineConfig({
-  plugins: [pairShaderPlugin(), spatialShaderPlugin()],
+  plugins: [pairShaderPlugin(), compactWgslPlugin()],
   build: {
     outDir: out,
     emptyOutDir: true,
