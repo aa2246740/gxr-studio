@@ -653,6 +653,7 @@ function teardown() {
   }
   closeMenus();
   if (view) {
+    view.histogram?.stop?.();
     view.progTimer?.cancel();
     disposeEdit(view);
   }

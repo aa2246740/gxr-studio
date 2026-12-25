@@ -239,3 +239,34 @@ def test_engine_replaces_and_frees_resources_with_the_same_key(tmp_path):
     assert out["bakeCap"] == {"bakes": 64, "extra": 64, "inUseKept": True, "oldestDropped": True}
     assert out["sameLut"] == {"firstDestroyed": True, "format": "rgba8unorm", "luts": 1}
     assert out["lutCap"] == {"luts": 3, "oldestDestroyed": True, "extra": 3, "floatFormat": "rgba32float"}
+
+
+def test_histogram_detach_checks_canvas_ownership(tmp_path):
+    """复审 P1-1：共享 Engine 上切图时，旧面板按自身 canvas 卸载不会误拆新面板已挂接的直方图画布。"""
+    out = run_node(
+        tmp_path,
+        FAKE_GPU + "import { Engine } from './engine.js';\n"
+        "const makeCanvas = () => {\n"
+        "  const ctx = { configured: 0, unconfigured: 0, configure() { this.configured += 1; }, unconfigure() { this.unconfigured += 1; } };\n"
+        "  return { ctx, getContext(kind) { return kind === 'webgpu' ? ctx : null; } };\n"
+        "};\n"
+        "const e = await Engine.create();\n"
+        "const c1 = makeCanvas();\n"
+        "const c2 = makeCanvas();\n"
+        "const a1 = e.attachHistogram(c1);\n"
+        "const a2 = e.attachHistogram(c2);\n"
+        "e.detachHistogram(c1);\n"
+        "const afterStale = {\n"
+        "  c1Attached: e.isHistogramAttached(c1), c2Attached: e.isHistogramAttached(c2),\n"
+        "  c1Unconf: c1.ctx.unconfigured, c2Unconf: c2.ctx.unconfigured,\n"
+        "};\n"
+        "e.detachHistogram(c2);\n"
+        "const afterOwner = { c2Attached: e.isHistogramAttached(c2), c2Unconf: c2.ctx.unconfigured };\n"
+        "console.log(JSON.stringify({ a1, a2, afterStale, afterOwner }));\n",
+    )
+    assert out == {
+        "a1": True,
+        "a2": True,
+        "afterStale": {"c1Attached": False, "c2Attached": True, "c1Unconf": 1, "c2Unconf": 0},
+        "afterOwner": {"c2Attached": False, "c2Unconf": 1},
+    }

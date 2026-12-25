@@ -1,9 +1,11 @@
 // 修图右侧面板顶部的直方图：红、绿、蓝和亮度，左右两个三角提示暗部死黑 / 高光死白，点三角或按 J 在照片上标出位置。
 // 数的是导出时的样子（配方、LUT、调整、曲线、几何、裁剪之后；不含边框和时间戳），规则写在 histogram_math.js 和 docs/histogram.md。
 //
-// 更新：引擎每画完一帧就叫醒它；另外每 50 毫秒看一眼（服务器图换了、裁剪框动了）。有变化就数一次，两次开始之间至少隔 50 毫秒，最多每秒 20 次。
-//   显卡路径：引擎在成片纹理上数，异步读回；上一次还没读完就跳过这一轮，绝不排队，不拖慢预览。
-//   服务器图：解码服务器出的那张图，降采样后在浏览器里数。
+// 更新：
+//   显卡路径（零读回直绘）：直方图专用画布共享主舞台 GPUDevice，随主渲染帧在同一个 GPUCommandEncoder 中
+//   完成 hist.wgsl → hist_reduce.wgsl → hist_draw.wgsl 直绘，连续拖动期间 0 次 mapAsync 读回、不丢帧；
+//   首次加载、松手停顿（120 ms 去抖）或悬停/点击溢出三角时按需读回 48 字节轻量元数据更新三角亮灭与精确占比。
+//   服务器图退路（无 WebGPU / 显卡预览关闭 / 设备丢失）：自动切回独立 2D 画布，解码服务器图后在浏览器里数。
 //   裁剪页（画面是整张未裁切的照片）：只数裁剪框里面的，也就是将要导出的部分；拖框时直方图跟着变。
 import { h, icon, modalOpen } from './dom.js';
 import { gpuEngine } from './gpu_stage.js';
@@ -14,7 +16,8 @@ import { seamExclusionRect } from './halfframe.js';
 
 const KEY = 'gxr-studio.histogram-collapsed';
 const TICK_MS = 50; // 定时器的间隔
-const MIN_GAP_MS = 45; // 两次开始数之间至少隔多久（定时器和引擎叫醒都受它限制）
+const MIN_GAP_MS = 45; // 服务器退路两次开始数之间至少隔多久
+const META_DEBOUNCE_MS = 120; // 零读回显卡路径松手/停顿后按需读 48 B 元数据的去抖间隔
 const RETRY_MS = 2000; // 出错后隔多久再试
 
 // 溢出提示盖不盖：本次打开期间一直记着，换照片不丢（Lightroom 也这样）
@@ -70,18 +73,24 @@ export function createHistogram() {
   const highlightBtn = clipButton('highlight');
   const buttons = { shadow: shadowBtn, highlight: highlightBtn };
   const toggleBtn = h('button', { type: 'button', class: 'hist-toggle', 'aria-controls': 'hist-body' }, h('span', {}, '直方图'), icon('chevron-down'));
-  const canvas = h('canvas', {
+  const plotAttrs = {
     class: 'hist-plot', role: 'img', 'aria-label': '直方图',
     title: '红、绿、蓝三种颜色（重叠处混色）和亮度（白线）的分布：左边是暗部，右边是高光。',
-  });
-  const body = h('div', { class: 'hist-body', id: 'hist-body' }, h('div', {}, canvas));
+  };
+  // 独立 2D 与 WebGPU 两块画布（同一 canvas 一旦取了 webgpu 上下文就不能再取 2d），同一时刻只挂载当前激活的那一块
+  const canvas2d = h('canvas', plotAttrs);
+  const canvasGpu = h('canvas', plotAttrs);
+  const plotWrap = h('div', {}, canvas2d);
+  const body = h('div', { class: 'hist-body', id: 'hist-body' }, plotWrap);
   const el = h('section', { class: 'hist', 'aria-label': '直方图' }, h('div', { class: 'hist-head' }, shadowBtn, toggleBtn, highlightBtn), body);
 
   const st = {
-    view: null, timer: 0, busy: false, startedAt: 0, hook: null, lastKey: null, retryAt: 0, hist: null, whole: true, region: null, updates: 0, lastMs: 0, applied: '',
-    bitmap: null, bitmapKey: null, overlayCanvas: null, legend: null, legendKey: '', observer: null, titles: {},
+    view: null, timer: 0, metaTimer: 0, busy: false, metaBusy: false, startedAt: 0, hook: null, lastKey: null, retryAt: 0, metaRetryAt: 0,
+    hist: null, whole: true, region: null, updates: 0, lastMs: 0, applied: '',
+    gpuScopeEng: null, gpuScopeVer: -1, gpuMetaVer: -1, gpuMetaReads: 0,
+    bitmap: null, bitmapKey: null, overlayCanvas: null, legend: null, legendKey: '', observer: null, resizeObserver: null, titles: {},
   };
-  const handle = { el, attach, toggleClip, state: () => snapshot() };
+  const handle = { el, attach, stop, toggleClip, state: () => snapshot() };
 
   function snapshot() {
     const hist = st.hist;
@@ -101,10 +110,17 @@ export function createHistogram() {
       collapsed,
       region: st.region,
       attached: !!st.view,
+      directGpu: !!st.gpuScopeEng,
+      gpuMetaReads: st.gpuMetaReads,
     };
   }
 
   // ---- 外观 ----
+
+  function mountCanvas(useGpu) {
+    const target = useGpu ? canvasGpu : canvas2d;
+    if (plotWrap.firstElementChild !== target) plotWrap.replaceChildren(target);
+  }
 
   function paintCollapsed() {
     el.dataset.collapsed = String(collapsed);
@@ -118,11 +134,15 @@ export function createHistogram() {
     collapsed = on;
     setPref(on);
     paintCollapsed();
-    if (!on) drawNow();
+    if (st.gpuScopeEng) {
+      st.gpuScopeEng.setHistogramOptions({ active: true, draw: !collapsed });
+    } else if (!on) {
+      drawNow();
+    }
   }
 
   function drawNow() {
-    if (!collapsed) drawHistogram(canvas, st.hist);
+    if (!collapsed && !st.gpuScopeEng) drawHistogram(canvas2d, st.hist && st.hist.r ? st.hist : null);
   }
 
   function paintLegend() {
@@ -209,12 +229,17 @@ export function createHistogram() {
     }
   }
 
+  function flushGpuMetaNow() {
+    if (st.view && st.gpuScopeEng && st.gpuMetaVer !== st.gpuScopeVer) syncGpuMeta(st.view, st.gpuScopeEng);
+  }
+
   // J（和 Lightroom 一样）：任何一边开着就全关，否则两边都开
   function toggleClip() {
     if (!st.view) return false;
     const on = !(clip.shadow || clip.highlight);
     clip.shadow = on;
     clip.highlight = on;
+    flushGpuMetaNow();
     applyClip();
     return true;
   }
@@ -222,8 +247,11 @@ export function createHistogram() {
   for (const side of Object.keys(SIDES)) {
     buttons[side].addEventListener('click', () => {
       clip[side] = !clip[side];
+      flushGpuMetaNow();
       applyClip();
     });
+    buttons[side].addEventListener('pointerenter', flushGpuMetaNow);
+    buttons[side].addEventListener('focus', flushGpuMetaNow);
   }
   toggleBtn.addEventListener('click', () => setCollapsed(!collapsed));
   paintCollapsed();
@@ -234,6 +262,120 @@ export function createHistogram() {
   function regionOf(view) {
     const r = view.mode === 'uncropped' && view.crop && view.crop.rect;
     return r ? { x: r.x, y: r.y, w: r.w, h: r.h } : null;
+  }
+
+  function regionArray(region) {
+    return region ? [region.x, region.y, region.w, region.h] : null;
+  }
+
+  function detachGpuScope() {
+    clearTimeout(st.metaTimer);
+    st.metaTimer = 0;
+    if (st.gpuScopeEng) {
+      try { st.gpuScopeEng.detachHistogram?.(canvasGpu); } catch { /* 设备已丢 */ }
+      st.gpuScopeEng = null;
+    }
+    st.gpuScopeVer = -1;
+    st.gpuMetaVer = -1;
+    if (st.hist && !st.hist.r) st.hist = null;
+    mountCanvas(false);
+  }
+
+  function ensureGpuScope(view, eng) {
+    if (!eng || eng.isLost || typeof eng.attachHistogram !== 'function') {
+      if (st.gpuScopeEng) detachGpuScope();
+      return false;
+    }
+    const attached = typeof eng.isHistogramAttached === 'function' ? eng.isHistogramAttached(canvasGpu) : st.gpuScopeEng === eng;
+    if (st.gpuScopeEng !== eng || !attached) {
+      if (st.gpuScopeEng && st.gpuScopeEng !== eng) detachGpuScope();
+      mountCanvas(true);
+      if (!eng.attachHistogram(canvasGpu)) {
+        mountCanvas(false);
+        st.gpuScopeEng = null;
+        return false;
+      }
+      st.gpuScopeEng = eng;
+      st.gpuScopeVer = -1;
+      st.gpuMetaVer = -1;
+    }
+    eng.setHistogramOptions({ active: true, draw: !collapsed, region: regionArray(regionOf(view)) });
+    return true;
+  }
+
+  function applyGpuMeta(meta, region) {
+    const firstGpu = !(st.hist && st.hist.source === 'gpu');
+    st.hist = {
+      source: 'gpu',
+      samples: meta.samples,
+      crushed: meta.crushed,
+      blown: meta.blown,
+      shadowShare: meta.shadowShare,
+      highlightShare: meta.highlightShare,
+      shadowWarn: meta.shadowWarn,
+      highlightWarn: meta.highlightWarn,
+      mean: meta.mean,
+      stride: meta.stride,
+      rect: meta.rect,
+      version: meta.version,
+    };
+    st.region = region;
+    st.whole = !region;
+    st.gpuMetaVer = meta.scopeVersion;
+    st.gpuMetaReads += 1;
+    if (firstGpu) st.updates += 1;
+    el.dataset.source = 'gpu';
+    el.dataset.mean = meta.mean.toFixed(2);
+    el.dataset.updates = String(st.updates);
+    paintClip();
+  }
+
+  function syncGpuMeta(view, eng) {
+    if (!view || !eng || eng.isLost || st.metaBusy || st.gpuScopeEng !== eng || performance.now() < st.metaRetryAt) return;
+    clearTimeout(st.metaTimer);
+    st.metaTimer = 0;
+    st.metaBusy = true;
+    const region = regionOf(view);
+    eng.histogramMeta().then((meta) => {
+      if (st.view !== view || st.gpuScopeEng !== eng || !meta) return;
+      applyGpuMeta(meta, region);
+      // 读回期间又渲染了更新的帧：安排一次尾随同步，确保最终静止状态 100% 精确
+      if (meta.scopeVersion !== st.gpuScopeVer) scheduleGpuMeta(view, eng, META_DEBOUNCE_MS);
+    }, () => {
+      st.metaRetryAt = performance.now() + RETRY_MS;
+    }).finally(() => {
+      st.metaBusy = false;
+    });
+  }
+
+  function scheduleGpuMeta(view, eng, delayMs) {
+    clearTimeout(st.metaTimer);
+    const waitMs = Math.max(delayMs, st.metaRetryAt - performance.now());
+    st.metaTimer = setTimeout(() => {
+      st.metaTimer = 0;
+      if (st.view === view && st.gpuScopeEng === eng && !document.hidden) syncGpuMeta(view, eng);
+    }, waitMs);
+  }
+
+  function onGpuFrame(view, eng, info) {
+    if (!gpuShown() || !ensureGpuScope(view, eng)) return;
+    if (!info || (!info.histogramComputed && !info.histogramDrawn)) return;
+    const ver = info.histogramVersion ?? 0;
+    if (ver === st.gpuScopeVer) return;
+    st.gpuScopeVer = ver;
+    st.lastMs = info.cpuMs ?? 0;
+    const region = regionOf(view);
+    st.region = region;
+    st.whole = !region;
+    if (st.hist && st.hist.source === 'gpu') {
+      // 稳态零读回：直方图画布已在同编码器内直接绘完，立即记数；松手/停顿后再按需读 48 B 元数据
+      st.updates += 1;
+      el.dataset.updates = String(st.updates);
+      scheduleGpuMeta(view, eng, META_DEBOUNCE_MS);
+    } else {
+      // 首帧：立即读一次 48 B 元数据，保证首次暴露 source='gpu' 时 samples/mean/三角状态已就绪
+      syncGpuMeta(view, eng);
+    }
   }
 
   // 这一轮要数什么：{ key, run } 或 null（没有新东西 / 还没准备好）。key 不变就不数。
@@ -286,13 +428,33 @@ export function createHistogram() {
     drawNow();
   }
 
-  // 看一眼，有新东西就数一次。上一次没结束、离上一次开始不到 50 毫秒、页面在后台、出错后的冷却期里，都直接跳过
+  // 看一眼，有新东西就数一次。显卡零读回模式下只同步选项与按需元数据；服务器退路受节流保护。
   function work(view) {
     const now = performance.now();
-    if (st.busy || document.hidden || now < st.retryAt || now - st.startedAt < MIN_GAP_MS) return;
+    if (document.hidden) return;
     syncEngine();
-    if (!gpuShown()) mountOverlay();
-    else st.overlayCanvas?.remove();
+    if (gpuShown()) {
+      st.overlayCanvas?.remove();
+      const eng = gpuEngine();
+      if (eng && ensureGpuScope(view, eng)) {
+        // 如果挂接前主舞台已画完一帧（contentVersion > 0 但直方图还没算过），主动排一帧补算
+        if (st.gpuScopeVer < 0 && eng.contentVersion > 0 && !eng.pending) eng.redraw();
+        else if (st.gpuScopeVer > 0 && !(st.hist && st.hist.source === 'gpu')) syncGpuMeta(view, eng);
+        return;
+      }
+    } else if (view.showOriginal && st.gpuScopeEng && !st.gpuScopeEng.isLost) {
+      // 按住空格看原图时，stage 暂时摘掉了 .gpu；保留上一帧 GPU 直方图画面，不切空白 2D 画布
+      st.overlayCanvas?.remove();
+      return;
+    } else {
+      if (st.gpuScopeEng) {
+        detachGpuScope();
+        st.lastKey = null;
+        drawNow();
+      }
+      mountOverlay();
+    }
+    if (st.busy || now < st.retryAt || now - st.startedAt < MIN_GAP_MS) return;
     const job = plan(view);
     if (!job || job.key === st.lastKey) return;
     st.busy = true;
@@ -321,14 +483,16 @@ export function createHistogram() {
     work(view);
   }
 
-  // 引擎每画完一帧（成片纹理刚提交）就来数一次，不等定时器：拖滑块时定时器赶上的多半是"下一帧参数已经改了、还没画"的空档
+  // 引擎每画完一帧（成片纹理与直方图画布已在同编码器提交）立即收到回调
   function hookFrames() {
     const eng = gpuEngine();
     if (!eng || (st.hook && st.hook.eng === eng)) return;
     const prev = eng.onFrame;
     const fn = (info) => {
       if (prev) prev(info);
-      if (st.view && !st.view.disposed) work(st.view);
+      if (!st.view || st.view.disposed) return;
+      if (gpuShown() && typeof eng.attachHistogram === 'function') onGpuFrame(st.view, eng, info);
+      else work(st.view);
     };
     eng.onFrame = fn;
     st.hook = { eng, prev, fn };
@@ -346,6 +510,7 @@ export function createHistogram() {
     st.view = view;
     st.lastKey = null;
     st.retryAt = 0;
+    st.metaRetryAt = 0;
     st.applied = '';
     latest = handle;
     const shell = view.stageArea.parentElement;
@@ -354,6 +519,13 @@ export function createHistogram() {
     if (shell) shell.append(st.legend);
     st.observer = new MutationObserver(() => mountOverlay());
     st.observer.observe(view.stageArea, { childList: true });
+    if (typeof ResizeObserver === 'function') {
+      st.resizeObserver = new ResizeObserver(() => {
+        if (st.gpuScopeEng && !collapsed) st.gpuScopeEng.redraw();
+        else drawNow();
+      });
+      st.resizeObserver.observe(plotWrap);
+    }
     document.addEventListener('keydown', onKey);
     paintClip();
     tick();
@@ -361,14 +533,16 @@ export function createHistogram() {
 
   function stop() {
     clearTimeout(st.timer);
+    detachGpuScope();
     document.removeEventListener('keydown', onKey);
     if (st.hook && st.hook.eng.onFrame === st.hook.fn) st.hook.eng.onFrame = st.hook.prev;
     st.hook = null;
     st.observer?.disconnect();
+    st.resizeObserver?.disconnect();
     st.overlayCanvas?.remove();
     st.legend?.remove();
     st.bitmap?.close();
-    Object.assign(st, { view: null, observer: null, legend: null, bitmap: null, bitmapKey: null, busy: false });
+    Object.assign(st, { view: null, observer: null, resizeObserver: null, legend: null, bitmap: null, bitmapKey: null, busy: false, metaBusy: false });
     if (latest === handle) latest = null;
   }
 

@@ -116,6 +116,12 @@ def _check(out: dict, mode: str, speed: SpeedBudgets) -> None:
     frame_work = rate["frameWork"]
     print(f"[{mode}] hidden frame work: {frame_work}")
     assert frame_work == {"cards": 13, "hidden": True, "redraws": 0, "blurBuilds": 0}, frame_work
+    if mode == "gpu":
+        print(f"[{mode}] directGpu={rate['directGpu']} metaReadsDuringDrag={rate['metaReadsDuringDrag']}")
+        assert rate["directGpu"] is True, rate
+        assert rate["metaReadsDuringDrag"] <= max(1, rate["updates"] // 10), rate
+    else:
+        assert rate["directGpu"] is False, rate
     speed.at_least(rate["perSecond"], min_hz, f"拖动时直方图每秒更新次数（{rate}）")
     # 三角：曝光 +5 档高光死白，−5 档暗部死黑，各自亮起；提示里写着多少、怎么点、J
     lit = out["lit"]
@@ -175,6 +181,19 @@ def _check(out: dict, mode: str, speed: SpeedBudgets) -> None:
         assert ov["overlay"][2] < ov["stage"][2] - 20 and ov["overlay"][3] < ov["stage"][3] - 20, ov  # 没有盖到边框上
     else:
         assert fr["gpu"] is True and fr["overlay"] is None, fr
+        lc = out.get("gpuLifecycle")
+        assert lc, f"显卡路径缺少生命周期回归结果：{out}"
+        assert lc["duringPeek"] == {
+            "gpuDuring": False,
+            "attachedBefore": True,
+            "attachedAfter": True,
+            "directGpu": True,
+        }, lc
+        assert lc["afterPeek"] == {"gpuBack": True, "attached": True, "directGpu": True}, lc
+        assert lc["switched"]["hashChanged"] is True and lc["switched"]["directGpu"] is True and lc["switched"]["attached"] is True, lc
+        assert lc["switched"]["source"] == "gpu" and lc["switched"]["updates"] >= 1 and lc["switched"]["samples"] > 1000, lc
+        assert lc["returned"]["hashBack"] is True and lc["returned"]["directGpu"] is True and lc["returned"]["attached"] is True, lc
+        assert lc["returned"]["source"] == "gpu" and lc["returned"]["updates"] >= 1 and lc["returned"]["samples"] > 1000, lc
     # 页面里没有报错
     bad = [m for m in out["console"] if "Error" in m or "Uncaught" in m]
     assert not bad, out["console"]

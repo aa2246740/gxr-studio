@@ -26,9 +26,16 @@ try {
       const h = await engine.histogram(c.region || null, c.maxSamples || undefined);
       // 同时发两次：第二次必须被跳过（返回 null），不排队
       const [a, b] = await Promise.all([engine.histogram(c.region || null, c.maxSamples || undefined), engine.histogram(c.region || null)]);
+      let scopeMeta = null;
+      if (c.drawScope) {
+        const dr = await engine.readHistogramDraw(c.drawScope[0], c.drawScope[1], c.region || null);
+        scopeMeta = dr.meta;
+        await post(`/result/${c.id}.draw?w=${dr.w}&h=${dr.h}`, dr.data);
+      }
       hist[c.id] = {
         counts: Array.from(h.counts), samples: h.samples, stride: h.stride, rect: h.rect,
         again: a ? Array.from(a.counts) : null, skipped: b === null,
+        scopeMeta,
       };
       if (c.present) {
         engine.setClipOverlay(c.overlay);

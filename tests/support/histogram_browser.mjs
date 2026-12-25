@@ -119,7 +119,10 @@ try {
 
   // 真的按键（走浏览器的输入管线，和用户按下去一样）
   const press = async (key, code, vk) => {
-    await call('Input.dispatchKeyEvent', { type: 'keyDown', key, code, text: key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+    const down = key.length === 1
+      ? { type: 'keyDown', key, code, text: key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk }
+      : { type: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+    await call('Input.dispatchKeyEvent', down);
     await call('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
   };
 
@@ -277,7 +280,7 @@ try {
     const q = (arr, p) => arr.length ? Math.round(arr[Math.min(arr.length - 1, Math.floor(arr.length * p))]) : null;
     observer.disconnect();
     const frameWork={cards:cards.length,hidden:document.querySelector('#tp-frame').hidden,redraws:cardRedraws,blurBuilds:backgroundStats().builds-blurBefore};
-    return { frameWork, lastMs, seconds: secs, updates: s1.updates - s0.updates, perSecond: (s1.updates - s0.updates) / secs, frames, frameMs: { p50: q(dts, 0.5), p95: q(dts, 0.95), max: q(dts, 1) }, gapMs: { p50: q(gaps, 0.5), p95: q(gaps, 0.95) } };
+    return { frameWork, lastMs, seconds: secs, updates: s1.updates - s0.updates, perSecond: (s1.updates - s0.updates) / secs, frames, directGpu: !!s1.directGpu, metaReadsDuringDrag: (s1.gpuMetaReads || 0) - (s0.gpuMetaReads || 0), frameMs: { p50: q(dts, 0.5), p95: q(dts, 0.95), max: q(dts, 1) }, gapMs: { p50: q(gaps, 0.5), p95: q(gaps, 0.95) } };
   })()`, dragMs + 60000);
   await sleep(600);
 
@@ -475,6 +478,64 @@ try {
     await press('j', 'KeyJ', 74);
   }
   await evalIn(`(async () => { await fetch('/api/photos/${photoId}/edit', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ frame: { style: 'none' }, stamp: { enabled: false } }) }); return true; })()`);
+
+  // 12) 显卡零读回专项回归：按住空格看原图（不切空白 2D、收起展开不抛错）+ 共享 Engine 单页切图（旧面板清理不误拆新画布）
+  if (mode === 'gpu') {
+    step('gpu peek original and photo switch');
+    await evalIn(`document.activeElement && document.activeElement.blur && document.activeElement.blur(); true`);
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', text: ' ', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 });
+    await sleep(300);
+    const duringPeek = await evalIn(`(async () => { ${helpers}
+      const e = (await import('/assets/gpu_stage.js')).gpuEngineForTests();
+      const cvBefore = document.querySelector('.hist-plot');
+      const gpuDuring = !!document.querySelector('.gpu');
+      const attachedBefore = !!e && !!cvBefore && e.isHistogramAttached(cvBefore);
+      document.querySelector('.hist-toggle').click();
+      await wait(120);
+      document.querySelector('.hist-toggle').click();
+      await wait(120);
+      const cvAfter = document.querySelector('.hist-plot');
+      const s = await hs();
+      return { gpuDuring, attachedBefore, attachedAfter: !!e && !!cvAfter && e.isHistogramAttached(cvAfter), directGpu: !!s.directGpu };
+    })()`, 20000);
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 });
+    await sleep(300);
+    const afterPeek = await evalIn(`(async () => { ${helpers}
+      await until(() => !!document.querySelector('.gpu'), 15000);
+      const e = (await import('/assets/gpu_stage.js')).gpuEngineForTests();
+      const cv = document.querySelector('.hist-plot');
+      const s = await hs();
+      return { gpuBack: !!document.querySelector('.gpu'), attached: !!e && !!cv && e.isHistogramAttached(cv), directGpu: !!s.directGpu };
+    })()`, 20000);
+
+    // 单页切到下一张照片再切回，确认共享 Engine 的直方图挂接稳定且超过 250 ms 后不被旧面板误拆
+    const beforeHash = await evalIn(`location.hash`);
+    await evalIn(`document.activeElement && document.activeElement.blur && document.activeElement.blur(); true`);
+    await press('ArrowRight', 'ArrowRight', 39);
+    const switched = await evalIn(`(async () => { ${helpers}
+      await until(() => location.hash !== ${JSON.stringify(beforeHash)}, 15000);
+      await until(() => !!document.querySelector('.gpu'), 30000);
+      const s = await until(async () => { const st = await hs(); return st && st.updates >= 1 && st.source === 'gpu' ? st : null; }, 30000);
+      await wait(250);
+      const e = (await import('/assets/gpu_stage.js')).gpuEngineForTests();
+      const cv = document.querySelector('.hist-plot');
+      const s2 = await hs();
+      return { hashChanged: location.hash !== ${JSON.stringify(beforeHash)}, directGpu: !!s2.directGpu, attached: !!e && !!cv && e.isHistogramAttached(cv), updates: s2.updates, source: s2.source, samples: s ? s.samples : 0 };
+    })()`, 60000);
+    await press('ArrowLeft', 'ArrowLeft', 37);
+    const returned = await evalIn(`(async () => { ${helpers}
+      await until(() => location.hash === ${JSON.stringify(beforeHash)}, 15000);
+      await until(() => !!document.querySelector('.gpu'), 30000);
+      const s = await until(async () => { const st = await hs(); return st && st.updates >= 1 && st.source === 'gpu' ? st : null; }, 30000);
+      await wait(250);
+      const e = (await import('/assets/gpu_stage.js')).gpuEngineForTests();
+      const cv = document.querySelector('.hist-plot');
+      const s2 = await hs();
+      return { hashBack: location.hash === ${JSON.stringify(beforeHash)}, directGpu: !!s2.directGpu, attached: !!e && !!cv && e.isHistogramAttached(cv), updates: s2.updates, source: s2.source, samples: s ? s.samples : 0 };
+    })()`, 60000);
+    out.gpuLifecycle = { duringPeek, afterPeek, switched, returned };
+  }
+
   step('done');
 } catch (e) {
   out.error = String(e && e.message ? e.message : e).slice(0, 800);

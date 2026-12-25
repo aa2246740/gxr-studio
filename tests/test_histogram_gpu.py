@@ -58,7 +58,10 @@ def gpu(tmp_path_factory):
     files = {f"/{k}.png": ref.png(v) for k, v in IMAGES.items()}
     cases = []
     for cid, (image, region, max_samples) in CASES.items():
-        cases.append({"id": cid, "image": f"/{image}.png", "region": list(region) if region else None, "maxSamples": max_samples})
+        case: dict[str, object] = {"id": cid, "image": f"/{image}.png", "region": list(region) if region else None, "maxSamples": max_samples}
+        if max_samples is None:
+            case["drawScope"] = [256, 88]
+        cases.append(case)
     for cid, (image, overlay) in OVERLAYS.items():
         h, w = IMAGES[image].shape[:2]
         cases.append({"id": cid, "image": f"/{image}.png", "overlay": overlay, "present": [w, h]})
@@ -106,3 +109,39 @@ def test_gpu_overlay_matches_numpy(gpu, cid):
         assert (got != src).any()
     else:
         np.testing.assert_array_equal(got, src)
+
+
+@pytest.mark.parametrize("cid", [k for k, v in CASES.items() if v[2] is None])
+def test_gpu_zero_readback_meta_and_draw_match_numpy(gpu, cid):
+    """零读回通道 hist_reduce + hist_draw 的 48 B 元数据与直绘像素应和 numpy 规则一致。"""
+    out, summary = gpu
+    image, region, _max_samples = CASES[cid]
+    src = IMAGES[image]
+    rect = ref.pixel_rect(src.shape[1], src.shape[0], region)
+    want = ref.reference(src, rect, None, ref.MAX_SAMPLES)
+    meta = summary["hist"][cid]["scopeMeta"]
+    assert meta is not None, cid
+    assert tuple(meta["rect"]) == want["rect"], cid
+    assert meta["stride"] == want["stride"], cid
+    assert meta["samples"] == want["samples"], cid
+    assert meta["crushed"] == int(want["counts"][1024]), cid
+    assert meta["blown"] == int(want["counts"][1025]), cid
+    want_sh = float(want["counts"][1024]) / want["samples"]
+    want_hi = float(want["counts"][1025]) / want["samples"]
+    assert meta["shadowWarn"] is (want_sh >= 0.005), cid
+    assert meta["highlightWarn"] is (want_hi >= 0.005), cid
+    assert abs(meta["shadowShare"] - want_sh) < 1e-5, cid
+    assert abs(meta["highlightShare"] - want_hi) < 1e-5, cid
+    y_bins = want["counts"][768:1024].astype(np.float64)
+    want_mean = float((np.arange(256, dtype=np.float64) * y_bins).sum() / want["samples"])
+    assert abs(meta["mean"] - want_mean) < 1e-3, (cid, meta["mean"], want_mean)
+    drawn = out[f"{cid}.draw"]
+    assert drawn.shape == (88, 256, 3), cid
+    # 确认直方图确实在画布上绘出了非背景颜色（曲线与参考线）
+    bg = np.array([0x16, 0x16, 0x16], dtype=np.uint8)
+    non_bg = int((drawn != bg).any(axis=2).sum())
+    assert non_bg > 500, (cid, non_bg)
+    if meta["shadowWarn"]:
+        assert int(drawn[:, 0, 2].max()) > int(drawn[:, 0, 0].max()), (cid, "shadow edge indicator missing")
+    if meta["highlightWarn"]:
+        assert int(drawn[:, -1, 0].max()) > int(drawn[:, -1, 2].max()), (cid, "highlight edge indicator missing")
