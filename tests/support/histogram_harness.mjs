@@ -32,6 +32,10 @@ try {
         scopeMeta = dr.meta;
         await post(`/result/${c.id}.draw?w=${dr.w}&h=${dr.h}`, dr.data);
       }
+      if (c.drawParade) {
+        const prd = await engine.readParadeDraw(c.drawParade[0], c.drawParade[1], c.region || null);
+        await post(`/result/${c.id}.parade?w=${prd.w}&h=${prd.h}`, prd.data);
+      }
       hist[c.id] = {
         counts: Array.from(h.counts), samples: h.samples, stride: h.stride, rect: h.rect,
         again: a ? Array.from(a.counts) : null, skipped: b === null,

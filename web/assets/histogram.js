@@ -15,6 +15,7 @@ import { bitmapHistogram, clearOverlay, decodeImage, gpuHistogram, paintOverlay 
 import { seamExclusionRect } from './halfframe.js';
 
 const KEY = 'gxr-studio.histogram-collapsed';
+const MODE_KEY = 'gxr-studio.histogram-mode';
 const TICK_MS = 50; // 定时器的间隔
 const MIN_GAP_MS = 45; // 服务器退路两次开始数之间至少隔多久
 const META_DEBOUNCE_MS = 120; // 零读回显卡路径松手/停顿后按需读 48 B 元数据的去抖间隔
@@ -44,6 +45,23 @@ function pref() {
 function setPref(on) {
   try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* 隐私模式写不进去就算了 */ }
 }
+function modePref() {
+  try { return localStorage.getItem(MODE_KEY) === 'scope' ? 'scope' : 'histogram'; } catch { return 'histogram'; }
+}
+function setModePref(mode) {
+  try { localStorage.setItem(MODE_KEY, mode === 'scope' ? 'scope' : 'histogram'); } catch { /* 隐私模式写不进去就算了 */ }
+}
+
+const PLOT_META = {
+  histogram: {
+    label: '直方图',
+    title: '红、绿、蓝三种颜色（重叠处混色）和亮度（白线）的分布：左边是暗部，右边是高光。',
+  },
+  scope: {
+    label: 'RGB 分量图与亮度波形',
+    title: '上半部分为红、绿、蓝水平分量图（RGB Parade），下半部分为 Rec.709 亮度波形（Waveform）。',
+  },
+};
 
 const SIDES = {
   shadow: { name: '暗部', colour: '蓝色', bad: '已经死黑，没有层次了', calm: '没有明显死黑', legend: '死黑', none: '没有死黑的点' },
@@ -69,18 +87,25 @@ function clipButton(side) {
 
 export function createHistogram() {
   let collapsed = pref();
+  let scopeMode = modePref();
   const shadowBtn = clipButton('shadow');
   const highlightBtn = clipButton('highlight');
   const buttons = { shadow: shadowBtn, highlight: highlightBtn };
   const toggleBtn = h('button', { type: 'button', class: 'hist-toggle', 'aria-controls': 'hist-body' }, h('span', {}, '直方图'), icon('chevron-down'));
   const plotAttrs = {
-    class: 'hist-plot', role: 'img', 'aria-label': '直方图',
-    title: '红、绿、蓝三种颜色（重叠处混色）和亮度（白线）的分布：左边是暗部，右边是高光。',
+    class: 'hist-plot', role: 'img', 'aria-label': PLOT_META.histogram.label,
+    title: PLOT_META.histogram.title,
   };
   // 独立 2D 与 WebGPU 两块画布（同一 canvas 一旦取了 webgpu 上下文就不能再取 2d），同一时刻只挂载当前激活的那一块
   const canvas2d = h('canvas', plotAttrs);
   const canvasGpu = h('canvas', plotAttrs);
-  const plotWrap = h('div', {}, canvas2d);
+  const plotStage = h('div', { class: 'hist-stage' }, canvas2d);
+  const modeBtns = {
+    histogram: h('button', { type: 'button', class: 'hist-mode', 'data-mode': 'histogram', 'aria-pressed': 'true' }, '直方图'),
+    scope: h('button', { type: 'button', class: 'hist-mode', 'data-mode': 'scope', 'aria-pressed': 'false' }, '分量波形'),
+  };
+  const modeBar = h('div', { class: 'hist-modes', role: 'group', 'aria-label': '示波器视图', hidden: true }, modeBtns.histogram, modeBtns.scope);
+  const plotWrap = h('div', {}, plotStage, modeBar);
   const body = h('div', { class: 'hist-body', id: 'hist-body' }, plotWrap);
   const el = h('section', { class: 'hist', 'aria-label': '直方图' }, h('div', { class: 'hist-head' }, shadowBtn, toggleBtn, highlightBtn), body);
 
@@ -111,15 +136,41 @@ export function createHistogram() {
       region: st.region,
       attached: !!st.view,
       directGpu: !!st.gpuScopeEng,
+      scopeMode: st.gpuScopeEng ? scopeMode : 'histogram',
       gpuMetaReads: st.gpuMetaReads,
     };
   }
 
   // ---- 外观 ----
 
+  function paintScopeMode(useGpu = !!st.gpuScopeEng) {
+    const activeMode = useGpu ? scopeMode : 'histogram';
+    el.dataset.directGpu = String(useGpu);
+    el.dataset.scopeMode = activeMode;
+    modeBar.hidden = !useGpu;
+    for (const m of Object.keys(modeBtns)) {
+      modeBtns[m].setAttribute('aria-pressed', String(scopeMode === m));
+    }
+    const meta = PLOT_META[activeMode];
+    canvasGpu.setAttribute('aria-label', meta.label);
+    canvasGpu.title = meta.title;
+  }
+
+  function setScopeMode(next) {
+    if ((next !== 'histogram' && next !== 'scope') || next === scopeMode) return;
+    scopeMode = next;
+    setModePref(next);
+    paintScopeMode();
+    if (st.gpuScopeEng && !st.view?.showOriginal) {
+      st.gpuScopeEng.setHistogramOptions({ active: true, draw: !collapsed, mode: scopeMode });
+      st.gpuScopeEng.redraw();
+    }
+  }
+
   function mountCanvas(useGpu) {
     const target = useGpu ? canvasGpu : canvas2d;
-    if (plotWrap.firstElementChild !== target) plotWrap.replaceChildren(target);
+    if (plotStage.firstElementChild !== target) plotStage.replaceChildren(target);
+    paintScopeMode(useGpu);
   }
 
   function paintCollapsed() {
@@ -135,7 +186,7 @@ export function createHistogram() {
     setPref(on);
     paintCollapsed();
     if (st.gpuScopeEng) {
-      st.gpuScopeEng.setHistogramOptions({ active: true, draw: !collapsed });
+      if (!st.view?.showOriginal) st.gpuScopeEng.setHistogramOptions({ active: true, draw: !collapsed, mode: scopeMode });
     } else if (!on) {
       drawNow();
     }
@@ -254,7 +305,11 @@ export function createHistogram() {
     buttons[side].addEventListener('focus', flushGpuMetaNow);
   }
   toggleBtn.addEventListener('click', () => setCollapsed(!collapsed));
+  for (const m of Object.keys(modeBtns)) {
+    modeBtns[m].addEventListener('click', () => setScopeMode(m));
+  }
   paintCollapsed();
+  paintScopeMode(false);
   paintClip();
 
   // ---- 更新 ----
@@ -298,8 +353,9 @@ export function createHistogram() {
       st.gpuScopeEng = eng;
       st.gpuScopeVer = -1;
       st.gpuMetaVer = -1;
+      paintScopeMode(true);
     }
-    eng.setHistogramOptions({ active: true, draw: !collapsed, region: regionArray(regionOf(view)) });
+    eng.setHistogramOptions({ active: true, draw: !collapsed, mode: scopeMode, region: regionArray(regionOf(view)) });
     return true;
   }
 
@@ -521,10 +577,10 @@ export function createHistogram() {
     st.observer.observe(view.stageArea, { childList: true });
     if (typeof ResizeObserver === 'function') {
       st.resizeObserver = new ResizeObserver(() => {
-        if (st.gpuScopeEng && !collapsed) st.gpuScopeEng.redraw();
+        if (st.gpuScopeEng && !collapsed && !st.view?.showOriginal) st.gpuScopeEng.redraw();
         else drawNow();
       });
-      st.resizeObserver.observe(plotWrap);
+      st.resizeObserver.observe(plotStage);
     }
     document.addEventListener('keydown', onKey);
     paintClip();

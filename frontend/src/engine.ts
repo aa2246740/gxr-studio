@@ -130,7 +130,7 @@ export interface ClipOverlay {
 }
 
 export type { GainMeta, GainTexture, HdrOutputMode } from './hdr_output';
-export type { HistogramMeta, HistogramScopeOptions } from './hist_scope';
+export type { HistogramMeta, HistogramScopeMode, HistogramScopeOptions } from './hist_scope';
 
 /** 一次直方图的结果。bins 排列：红、绿、蓝、亮度各 256 档，后面是暗部压死、高光溢出的点数（共 1026 个）。 */
 export interface HistogramData {
@@ -995,6 +995,30 @@ export class Engine {
     this.schedule();
     if (!meta) throw new Error('直方图元数据读回失败');
     return { w: cw, h: ch, data, meta };
+  }
+
+  /** 离线跑完 parade → parade_draw 并读回画布像素，供 RGB 分量图与亮度波形测试对拍。 */
+  async readParadeDraw(
+    cw: number,
+    ch: number,
+    region: [number, number, number, number] | null = null,
+  ): Promise<{ w: number; h: number; data: Uint8Array }> {
+    const src = this.current;
+    if (!src) throw new Error('没有照片');
+    const size = this.finalSize()!;
+    this.ensureTextures(src, size.w, size.h);
+    const d = this.device;
+    const enc = d.createCommandEncoder();
+    if (!this.encodeColor(enc, src)) throw new Error('配方表或 LUT 还没到');
+    this.encodeGeo(enc, src, size.w, size.h);
+    this.scope.encodeParadeCompute(enc, this.finalTex!, this.version, pixelRegion, sampleStride, region);
+    const target = d.createTexture({ size: [cw, ch], format: this.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+    this.scope.encodeParadeDrawTo(enc, target.createView(), cw, ch, 1);
+    const data = await this.readTarget(enc, target, cw, ch);
+    this.scope.markDirty();
+    this.dirtyColor = true;
+    this.schedule();
+    return { w: cw, h: ch, data };
   }
 
   /** 读回最后一遍（显示）的结果，画布大小 cw × ch（含溢出提示）。给测试对拍溢出提示用。 */
