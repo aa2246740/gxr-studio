@@ -104,8 +104,19 @@ export class HistogramScope {
     return this.hasData;
   }
 
+  isAttached(canvas: HTMLCanvasElement): boolean {
+    return this.canvas === canvas && this.context !== null;
+  }
+
+  markDirty(): void {
+    this.dirtyCompute = true;
+  }
+
   attach(canvas: HTMLCanvasElement): boolean {
-    if (this.canvas === canvas && this.context) return true;
+    if (this.canvas === canvas && this.context) {
+      this.active = true;
+      return true;
+    }
     this.detach();
     const ctx = canvas.getContext('webgpu');
     if (!ctx) return false;
@@ -113,10 +124,12 @@ export class HistogramScope {
     this.canvas = canvas;
     this.context = ctx;
     this.active = true;
+    this.dirtyCompute = true;
     return true;
   }
 
-  detach(): void {
+  detach(canvas?: HTMLCanvasElement): void {
+    if (canvas && this.canvas !== canvas) return;
     try {
       this.context?.unconfigure();
     } catch { /* 设备丢失时跳过 */ }
@@ -255,16 +268,22 @@ export class HistogramScope {
           this.canvas.width = cw;
           this.canvas.height = ch;
         }
-        this.encodeDrawTo(enc, this.context.getCurrentTexture().createView(), cw, ch, dpr);
-        drawn = true;
+        try {
+          const view = this.context.getCurrentTexture().createView();
+          this.encodeDrawTo(enc, view, cw, ch, dpr);
+          drawn = true;
+        } catch {
+          // 画布在缩放或设备丢失瞬间获取交换链纹理失败时，跳过直方图绘制，绝不中断主预览提交
+          drawn = false;
+        }
       }
     }
     return { computed, drawn, scopeVersion: this.scopeVer };
   }
 
   /** 仅拷贝 48 字节元数据（供松手/悬停更新三角亮灭、tooltip 与无障碍文案），不重算也不阻塞主渲染。 */
-  async readMeta(lost: boolean): Promise<HistogramMeta | null> {
-    if (lost || !this.hasData || this.metaBusy) return null;
+  async readMeta(isLost: () => boolean): Promise<HistogramMeta | null> {
+    if (isLost() || !this.hasData || this.metaBusy) return null;
     this.metaBusy = true;
     try {
       const version = this.computedContentVersion;
@@ -294,7 +313,7 @@ export class HistogramScope {
         scopeVersion,
       };
     } catch (e) {
-      if (lost) return null;
+      if (isLost()) return null;
       throw e;
     } finally {
       this.metaBusy = false;

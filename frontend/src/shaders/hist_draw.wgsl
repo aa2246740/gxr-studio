@@ -76,12 +76,19 @@ fn segDist(p: vec2f, a: vec2f, b: vec2f) -> f32 {
     let covB = clamp(hB - yFromBot + 0.5, 0.0, 1.0);
     let covY = clamp(hY - yFromBot + 0.5, 0.0, 1.0);
 
-    // 叠加混色（lighter），FILL_ALPHA = 0.62
+    // 与 Canvas 2D 先在透明画布用 'lighter' 预乘相加再 source-over 盖到背景完全一致
     let alpha = 0.62;
-    let addR = vec3f(255.0, 72.0, 72.0) / 255.0 * (alpha * covR);
-    let addG = vec3f(64.0, 214.0, 96.0) / 255.0 * (alpha * covG);
-    let addB = vec3f(72.0, 120.0, 255.0) / 255.0 * (alpha * covB);
-    col = min(vec3f(1.0), col + addR + addG + addB);
+    let aR = alpha * covR;
+    let aG = alpha * covG;
+    let aB = alpha * covB;
+    let fgRgb = min(
+      vec3f(1.0),
+      vec3f(255.0, 72.0, 72.0) / 255.0 * aR
+        + vec3f(64.0, 214.0, 96.0) / 255.0 * aG
+        + vec3f(72.0, 120.0, 255.0) / 255.0 * aB,
+    );
+    let fgAlpha = min(1.0, aR + aG + aB);
+    col = fgRgb + col * (1.0 - fgAlpha);
 
     // 亮度淡底与抗锯齿白线
     col = mix(col, vec3f(1.0), 0.08 * covY);

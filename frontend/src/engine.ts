@@ -951,9 +951,14 @@ export class Engine {
     return ok;
   }
 
-  /** 卸载直方图画布并停止随帧直方图通道。 */
-  detachHistogram(): void {
-    this.scope.detach();
+  /** 卸载直方图画布并停止随帧直方图通道；传入 canvas 时仅在该画布仍为当前挂接者时才卸载，防止旧视图清理误拆新视图。 */
+  detachHistogram(canvas?: HTMLCanvasElement): void {
+    this.scope.detach(canvas);
+  }
+
+  /** 判断指定画布目前是否仍挂在直方图通道上。 */
+  isHistogramAttached(canvas: HTMLCanvasElement): boolean {
+    return !this.lost && this.scope.isAttached(canvas);
   }
 
   /** 更新直方图裁剪区域或开关（不重算颜色与几何，仅轻重绘直方图）。 */
@@ -963,7 +968,7 @@ export class Engine {
 
   /** 按需读回最近一次直方图归约的 48 B 轻量元数据（溢出三角、占比与平均亮度），不重跑统计。 */
   async histogramMeta(): Promise<HistogramMeta | null> {
-    return this.scope.readMeta(this.lost);
+    return this.scope.readMeta(() => this.lost);
   }
 
   /** 离线跑完 hist → hist_reduce → hist_draw 并读回画布像素与 48 B 元数据，供一致性测试对拍。 */
@@ -984,9 +989,11 @@ export class Engine {
     const target = d.createTexture({ size: [cw, ch], format: this.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
     this.scope.encodeDrawTo(enc, target.createView(), cw, ch, 1);
     const data = await this.readTarget(enc, target, cw, ch);
-    const meta = await this.scope.readMeta(this.lost);
-    if (!meta) throw new Error('直方图元数据读回失败');
+    const meta = await this.scope.readMeta(() => this.lost);
+    this.scope.markDirty();
     this.dirtyColor = true;
+    this.schedule();
+    if (!meta) throw new Error('直方图元数据读回失败');
     return { w: cw, h: ch, data, meta };
   }
 

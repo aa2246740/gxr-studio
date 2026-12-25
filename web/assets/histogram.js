@@ -85,12 +85,12 @@ export function createHistogram() {
   const el = h('section', { class: 'hist', 'aria-label': '直方图' }, h('div', { class: 'hist-head' }, shadowBtn, toggleBtn, highlightBtn), body);
 
   const st = {
-    view: null, timer: 0, metaTimer: 0, busy: false, metaBusy: false, startedAt: 0, hook: null, lastKey: null, retryAt: 0,
+    view: null, timer: 0, metaTimer: 0, busy: false, metaBusy: false, startedAt: 0, hook: null, lastKey: null, retryAt: 0, metaRetryAt: 0,
     hist: null, whole: true, region: null, updates: 0, lastMs: 0, applied: '',
     gpuScopeEng: null, gpuScopeVer: -1, gpuMetaVer: -1, gpuMetaReads: 0,
     bitmap: null, bitmapKey: null, overlayCanvas: null, legend: null, legendKey: '', observer: null, resizeObserver: null, titles: {},
   };
-  const handle = { el, attach, toggleClip, state: () => snapshot() };
+  const handle = { el, attach, stop, toggleClip, state: () => snapshot() };
 
   function snapshot() {
     const hist = st.hist;
@@ -142,7 +142,7 @@ export function createHistogram() {
   }
 
   function drawNow() {
-    if (!collapsed && !st.gpuScopeEng) drawHistogram(canvas2d, st.hist);
+    if (!collapsed && !st.gpuScopeEng) drawHistogram(canvas2d, st.hist && st.hist.r ? st.hist : null);
   }
 
   function paintLegend() {
@@ -272,11 +272,12 @@ export function createHistogram() {
     clearTimeout(st.metaTimer);
     st.metaTimer = 0;
     if (st.gpuScopeEng) {
-      try { st.gpuScopeEng.detachHistogram?.(); } catch { /* 设备已丢 */ }
+      try { st.gpuScopeEng.detachHistogram?.(canvasGpu); } catch { /* 设备已丢 */ }
       st.gpuScopeEng = null;
     }
     st.gpuScopeVer = -1;
     st.gpuMetaVer = -1;
+    if (st.hist && !st.hist.r) st.hist = null;
     mountCanvas(false);
   }
 
@@ -285,14 +286,18 @@ export function createHistogram() {
       if (st.gpuScopeEng) detachGpuScope();
       return false;
     }
-    if (st.gpuScopeEng !== eng) {
-      detachGpuScope();
+    const attached = typeof eng.isHistogramAttached === 'function' ? eng.isHistogramAttached(canvasGpu) : st.gpuScopeEng === eng;
+    if (st.gpuScopeEng !== eng || !attached) {
+      if (st.gpuScopeEng && st.gpuScopeEng !== eng) detachGpuScope();
       mountCanvas(true);
       if (!eng.attachHistogram(canvasGpu)) {
         mountCanvas(false);
+        st.gpuScopeEng = null;
         return false;
       }
       st.gpuScopeEng = eng;
+      st.gpuScopeVer = -1;
+      st.gpuMetaVer = -1;
     }
     eng.setHistogramOptions({ active: true, draw: !collapsed, region: regionArray(regionOf(view)) });
     return true;
@@ -326,7 +331,7 @@ export function createHistogram() {
   }
 
   function syncGpuMeta(view, eng) {
-    if (!view || !eng || eng.isLost || st.metaBusy || st.gpuScopeEng !== eng) return;
+    if (!view || !eng || eng.isLost || st.metaBusy || st.gpuScopeEng !== eng || performance.now() < st.metaRetryAt) return;
     clearTimeout(st.metaTimer);
     st.metaTimer = 0;
     st.metaBusy = true;
@@ -337,7 +342,7 @@ export function createHistogram() {
       // 读回期间又渲染了更新的帧：安排一次尾随同步，确保最终静止状态 100% 精确
       if (meta.scopeVersion !== st.gpuScopeVer) scheduleGpuMeta(view, eng, META_DEBOUNCE_MS);
     }, () => {
-      st.retryAt = performance.now() + RETRY_MS;
+      st.metaRetryAt = performance.now() + RETRY_MS;
     }).finally(() => {
       st.metaBusy = false;
     });
@@ -345,10 +350,11 @@ export function createHistogram() {
 
   function scheduleGpuMeta(view, eng, delayMs) {
     clearTimeout(st.metaTimer);
+    const waitMs = Math.max(delayMs, st.metaRetryAt - performance.now());
     st.metaTimer = setTimeout(() => {
       st.metaTimer = 0;
       if (st.view === view && st.gpuScopeEng === eng && !document.hidden) syncGpuMeta(view, eng);
-    }, delayMs);
+    }, waitMs);
   }
 
   function onGpuFrame(view, eng, info) {
@@ -425,7 +431,7 @@ export function createHistogram() {
   // 看一眼，有新东西就数一次。显卡零读回模式下只同步选项与按需元数据；服务器退路受节流保护。
   function work(view) {
     const now = performance.now();
-    if (document.hidden || now < st.retryAt) return;
+    if (document.hidden) return;
     syncEngine();
     if (gpuShown()) {
       st.overlayCanvas?.remove();
@@ -436,14 +442,19 @@ export function createHistogram() {
         else if (st.gpuScopeVer > 0 && !(st.hist && st.hist.source === 'gpu')) syncGpuMeta(view, eng);
         return;
       }
+    } else if (view.showOriginal && st.gpuScopeEng && !st.gpuScopeEng.isLost) {
+      // 按住空格看原图时，stage 暂时摘掉了 .gpu；保留上一帧 GPU 直方图画面，不切空白 2D 画布
+      st.overlayCanvas?.remove();
+      return;
     } else {
       if (st.gpuScopeEng) {
         detachGpuScope();
         st.lastKey = null;
+        drawNow();
       }
       mountOverlay();
     }
-    if (st.busy || now - st.startedAt < MIN_GAP_MS) return;
+    if (st.busy || now < st.retryAt || now - st.startedAt < MIN_GAP_MS) return;
     const job = plan(view);
     if (!job || job.key === st.lastKey) return;
     st.busy = true;
@@ -499,6 +510,7 @@ export function createHistogram() {
     st.view = view;
     st.lastKey = null;
     st.retryAt = 0;
+    st.metaRetryAt = 0;
     st.applied = '';
     latest = handle;
     const shell = view.stageArea.parentElement;
