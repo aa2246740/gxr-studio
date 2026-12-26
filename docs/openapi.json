@@ -264,6 +264,17 @@
             ],
             "title": "Lut"
           },
+          "lut_gr4_bridge": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lut Gr4 Bridge"
+          },
           "recipe": {
             "anyOf": [
               {
@@ -1397,6 +1408,17 @@
               }
             ],
             "title": "Lut"
+          },
+          "lut_gr4_bridge": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lut Gr4 Bridge"
           },
           "recipe": {
             "anyOf": [
@@ -2999,6 +3021,16 @@
               "default": "full",
               "title": "Output Range",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "gr4_bridge",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Gr4 Bridge",
+              "type": "boolean"
             }
           }
         ],

@@ -33,13 +33,13 @@ from .edits import describe as describe_edit
 from .edits import read as read_edit
 from .edits import validate_recipe
 from .edits import write as write_edit
-from .params import EditError, parse_adjust, parse_curve, parse_lut, parse_recipe
+from .params import EditError, parse_adjust, parse_curve, parse_lut, parse_lut_gr4_bridge, parse_recipe
 from .recipes import Menu, unit_of_lens
 
 GROUPS = ("recipe", "adjust", "geometry", "crop", "frame", "stamp")
 # 每一组对应的来源键。来源里一个键都没有的组算「复制时没带上」，跳过；键在而值是 None 表示「这一组是空的」，粘贴会清掉目标的这一组
 GROUP_KEYS = {
-    "recipe": ("recipe", "lut"),
+    "recipe": ("recipe", "lut", "lut_gr4_bridge"),
     "adjust": ("adjust", "curve"),
     "geometry": ("geometry",),
     "crop": ("crop",),
@@ -47,7 +47,7 @@ GROUP_KEYS = {
     "stamp": ("stamp",),
 }
 # sidecar 里这些组占用的键（边框在 sidecar 里叫 border）。撤销按这些键整体还原
-SIDECAR_KEYS = ("recipe", "lut", "adjust", "curve", "geometry", "border", "stamp", "crop")
+SIDECAR_KEYS = ("recipe", "lut", "lut_gr4_bridge", "adjust", "curve", "geometry", "border", "stamp", "crop")
 MAX_UNDO_BATCHES = 20
 
 
@@ -119,6 +119,7 @@ def prepare_source(source: Any, groups: list[str]) -> dict[str, Any]:
     checks: dict[str, Callable[[Any], Any]] = {
         "recipe": parse_recipe,
         "lut": parse_lut,
+        "lut_gr4_bridge": parse_lut_gr4_bridge,
         "adjust": parse_adjust,
         "curve": parse_curve,
         "geometry": lambda v: None if v is None else parse_geometry(v),
@@ -151,6 +152,7 @@ def source_from_photo(lib: Library, shot: dict[Any, Any], menu: Menu | None = No
     return {
         "recipe": recipe,
         "lut": described["lut"],
+        **({"lut_gr4_bridge": True} if described.get("lut_gr4_bridge") else {}),
         "adjust": described["adjust"],
         "curve": described["curve"],
         "geometry": described["geometry"],
@@ -190,6 +192,8 @@ def _recipe_changes(shot: dict[Any, Any], source: dict[str, Any], env: Env, skip
         lut = parse_lut(source["lut"])
         if lut is None:
             changes["lut"] = None
+            if "lut_gr4_bridge" not in source:
+                changes["lut_gr4_bridge"] = False
         else:
             try:
                 needs_raw = env.lut_needs_raw(lut)
@@ -200,6 +204,12 @@ def _recipe_changes(shot: dict[Any, Any], source: dict[str, Any], env: Env, skip
                     skips.append(Skip("recipe", "needs_raw", "这个 LUT 需要 RAW 文件，这张照片只有 JPG，没有套用 LUT。", "lut"))
                 else:
                     changes["lut"] = lut
+                    if "lut_gr4_bridge" not in source:
+                        changes["lut_gr4_bridge"] = False
+    if "lut_gr4_bridge" in source:
+        want_bridge = parse_lut_gr4_bridge(source["lut_gr4_bridge"])
+        target_unit = unit_of_lens(shot.get("lens"))
+        changes["lut_gr4_bridge"] = bool(want_bridge and target_unit == "qlaunch")
     return changes
 
 

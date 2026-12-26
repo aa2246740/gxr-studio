@@ -35,6 +35,7 @@ from ..render.params import (
     parse_adjust,
     parse_curve,
     parse_lut,
+    parse_lut_gr4_bridge,
     parse_recipe,
     same_recipe_entries,
 )
@@ -57,6 +58,7 @@ class EditRequest(BaseModel):
 
     recipe: dict[Any, Any] | None = None
     lut: str | None = None
+    lut_gr4_bridge: bool | None = None
     adjust: dict[Any, Any] | None = None
     curve: dict[Any, Any] | None = None
     geometry: dict[Any, Any] | None = None
@@ -70,6 +72,7 @@ class RenderRequest(BaseModel):
 
     recipe: dict[Any, Any] | None = None
     lut: str | None = None
+    lut_gr4_bridge: bool | None = None
     adjust: dict[Any, Any] | None = None
     curve: dict[Any, Any] | None = None
     geometry: dict[Any, Any] | None = None
@@ -213,6 +216,7 @@ def _merge(edit: EditState, body: RenderRequest | None) -> EditState:
             frame=parse_frame(body.frame) if "frame" in given else edit.frame,
             stamp=parse_stamp(body.stamp) if "stamp" in given else edit.stamp,
             lut=parse_lut(body.lut) if "lut" in given else edit.lut,
+            lut_gr4_bridge=parse_lut_gr4_bridge(body.lut_gr4_bridge) if "lut_gr4_bridge" in given else edit.lut_gr4_bridge,
         )
     except EditError as exc:
         raise _edit_error(exc) from exc
@@ -418,7 +422,11 @@ def get_edit(shot_id: str, request: Request) -> Any:
 def put_edit(shot_id: str, body: EditRequest, request: Request) -> Any:
     c = ctx(request)
     shot = _shot_or_404(c, shot_id)
-    changes = {k: getattr(body, k) for k in ("recipe", "lut", "adjust", "curve", "geometry", "frame", "stamp") if k in body.model_fields_set}
+    changes = {
+        k: getattr(body, k)
+        for k in ("recipe", "lut", "lut_gr4_bridge", "adjust", "curve", "geometry", "frame", "stamp")
+        if k in body.model_fields_set
+    }
     warning = c.lib.sidecar_problem(shot)
     try:
         if changes.get("lut") is not None:
@@ -449,7 +457,16 @@ def delete_edit(shot_id: str, request: Request) -> Any:
         _edit, side = render_edits.write(
             c.lib,
             shot,
-            {"recipe": None, "lut": None, "adjust": None, "curve": None, "geometry": None, "frame": None, "stamp": None},
+            {
+                "recipe": None,
+                "lut": None,
+                "lut_gr4_bridge": None,
+                "adjust": None,
+                "curve": None,
+                "geometry": None,
+                "frame": None,
+                "stamp": None,
+            },
             c.render.menu,
         )
     except sc.SidecarTooNew as exc:

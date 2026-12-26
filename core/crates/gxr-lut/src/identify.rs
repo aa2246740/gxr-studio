@@ -6,13 +6,16 @@ use gxr_raw::Json;
 use crate::cube::Cube;
 use crate::identify_scan::{
     FieldDir, OrderedMap, consume_ci, find_ci, find_field_matches, find_first_direction,
-    has_space_hint, is_attribution_comment, match_alchemy_suffix, output_spaces, posix_stem,
-    search_explicit_input, spaces_in_text, split_domain_first, split_last_direction, ws_end,
+    has_space_hint, is_attribution_comment, is_leica_camera_llog, match_alchemy_suffix,
+    output_spaces, posix_stem, search_explicit_input, spaces_in_text, split_domain_first,
+    split_last_direction, ws_end,
 };
 use crate::spaces::is_display;
 
 /// Port of gxr_studio/lut/identify.py:14 IDENTIFICATION_VERSION.
-pub const IDENTIFICATION_VERSION: i64 = 2;
+pub const IDENTIFICATION_VERSION: i64 = 3;
+const LEICA_LLOG_WORD: &str = "Software Leica Camera LUT";
+const LEICA_LLOG_REASON: &str = "徕卡官方 LUT 标题（L-Log / Rec.2020 输入，Gamma 2.4 输出）";
 
 /// Content-based gray-axis metrics (`identify.py:135 content_kind`).
 #[derive(Clone, Debug, PartialEq)]
@@ -168,7 +171,15 @@ fn named_input(name: &str, title: &str) -> OrderedMap {
             logs.insert(space, word);
         }
     }
-    if logs.is_empty() { found } else { logs }
+    if !logs.is_empty() {
+        return logs;
+    }
+    if is_leica_camera_llog(title) {
+        let mut leica = OrderedMap::default();
+        leica.insert("llog", LEICA_LLOG_WORD);
+        return leica;
+    }
+    found
 }
 
 /// Port of gxr_studio/lut/identify.py:110 guess_space.
@@ -176,6 +187,9 @@ pub fn guess_space(name: &str, title: &str) -> (Option<String>, Option<String>) 
     let found = named_input(name, title);
     if found.len() == 1 {
         let (space, word) = &found.0[0];
+        if space == "llog" && word == LEICA_LLOG_WORD {
+            return (Some(space.clone()), Some(LEICA_LLOG_REASON.to_string()));
+        }
         return (
             Some(space.clone()),
             Some(format!("文件名/标题里有“{word}”")),
@@ -208,6 +222,9 @@ fn identify_output(
         }
         "guessed"
     };
+    if found.0.iter().any(|(k, _)| k == "gamma24") {
+        found.remove("rec709");
+    }
     if found.len() == 1 {
         return (found.0[0].0.clone(), state.to_string(), found);
     }
@@ -504,24 +521,32 @@ pub fn identify(cube: &Cube, filename: &str) -> IdentifyResult {
         None
     };
 
-    let (default_input_space, default_input_source, default_input_note) =
-        if let Some(space) = &selected {
-            if !inputs.is_empty() {
-                (
-                    Some(space.clone()),
-                    "declared".to_string(),
-                    "按 LUT 文件写明的输入色彩空间选择。".to_string(),
-                )
-            } else {
-                (
-                    Some(space.clone()),
-                    "guessed".to_string(),
-                    "根据文件名、标题或注释推测，请核对 LUT 的说明。".to_string(),
-                )
-            }
+    let (default_input_space, default_input_source, default_input_note) = if let Some(space) =
+        &selected
+    {
+        if !inputs.is_empty() {
+            (
+                Some(space.clone()),
+                "declared".to_string(),
+                "按 LUT 文件写明的输入色彩空间选择。".to_string(),
+            )
         } else {
-            undeclared_choice(cube, filename, &state, content.as_deref(), &inputs)
-        };
+            let note = if space == "llog"
+                && is_leica_camera_llog(&cube.title)
+                && output_spaces(&cube.title)
+                    .0
+                    .iter()
+                    .any(|(k, _)| k == "gamma24")
+            {
+                "徕卡官方 LUT：按 L-Log / Rec.2020 输入，Gamma 2.4 输出推测，请核对 LUT 的说明。"
+            } else {
+                "根据文件名、标题或注释推测，请核对 LUT 的说明。"
+            };
+            (Some(space.clone()), "guessed".to_string(), note.to_string())
+        }
+    } else {
+        undeclared_choice(cube, filename, &state, content.as_deref(), &inputs)
+    };
 
     IdentifyResult {
         identification_version: IDENTIFICATION_VERSION,

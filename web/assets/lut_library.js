@@ -3,6 +3,9 @@ import { api } from './api.js';
 import { emit } from './state.js';
 import { h, toast, toastError, openModal, confirmAction } from './dom.js';
 import { busyButton, optimistic } from './busy.js';
+import { photoUnit } from './lut_choices.js';
+
+const DISPLAY_SPACES = new Set(['srgb', 'rec709', 'gamma24']);
 
 let library = { luts: [], groups: [] };
 let loaded = false;
@@ -175,19 +178,50 @@ export function attributionFields(lut, onSaved) {
 }
 
 export function photoLutField(view, { beginChange, persist, endChange, schedulePreview }) {
+  let latest = library;
+  const is28Raw = photoUnit(view.photo) === 'qlaunch' && !!(view.ed?.caps?.raw ?? view.photo.has_raw);
+  const bridgeInput = h('input', {
+    type: 'checkbox',
+    checked: !!view.ed.lutGr4Bridge,
+    onchange: () => {
+      beginChange(view);
+      view.ed.lutGr4Bridge = bridgeInput.checked;
+      persist(view, { lut_gr4_bridge: view.ed.lutGr4Bridge }).then(() => endChange(view));
+      schedulePreview(view, { full: true });
+    },
+  });
+  const bridgeRow = h('div', { class: 'lut-gr4-bridge', hidden: true, dataset: { role: 'lut-gr4-bridge' } },
+    h('label', { class: 'small' }, bridgeInput, ' GR IV 实测校正（试验）'),
+    h('p', { class: 'small dim' }, '试验选项，仅作用于 28mm Log LUT，使场景色更接近 GR IV（4200–5200 K 全量，向两侧渐退，3600 K 以下关闭）。'));
+  function syncBridge(list) {
+    const cur = list.luts.find((l) => l.cube_id === (view.ed.lut || ''));
+    const show = is28Raw && !!cur && !!cur.input_space && !DISPLAY_SPACES.has(cur.input_space);
+    bridgeRow.hidden = !show;
+    bridgeInput.checked = !!view.ed.lutGr4Bridge;
+  }
   const select = h('select', { 'aria-label': 'LUT', onchange: () => {
     beginChange(view);
     view.ed.lut = select.value || null;
-    persist(view, { lut: view.ed.lut }).then(() => endChange(view));
+    const patch = { lut: view.ed.lut };
+    if (!view.ed.lut && view.ed.lutGr4Bridge) {
+      view.ed.lutGr4Bridge = false;
+      patch.lut_gr4_bridge = false;
+    }
+    syncBridge(latest);
+    persist(view, patch).then(() => endChange(view));
     schedulePreview(view, { full: true });
   } });
-  const field = h('label', { class: 'field', dataset: { udCheck: 'photo-lut' } }, h('span', {}, 'LUT'), select);
+  const field = h('div', { class: 'field', dataset: { udCheck: 'photo-lut' } },
+    h('label', {}, h('span', {}, 'LUT'), select),
+    bridgeRow);
   function fill(list) {
+    latest = list;
     const current = view.ed.lut || '';
     select.replaceChildren(h('option', { value: '', selected: !current }, '无'), ...list.luts.map((l) => h('option', {
-      value: l.cube_id, selected: l.cube_id === current, disabled: !l.input_space || (!view.photo.has_raw && !['srgb', 'rec709', 'gamma24'].includes(l.input_space)),
+      value: l.cube_id, selected: l.cube_id === current, disabled: !l.input_space || (!view.photo.has_raw && !DISPLAY_SPACES.has(l.input_space)),
     }, l.input_space ? l.name : `${l.name} · 请选择输入色彩空间`)));
     if (current && !list.luts.some((l) => l.cube_id === current)) select.append(h('option', { value: current, selected: true }, 'LUT 已删除'));
+    syncBridge(list);
   }
   fill(library);
   loadLutLibrary().then((list) => { if (field.isConnected) fill(list); }).catch((e) => toastError(e, '无法读取 LUT 库。请重试。'));

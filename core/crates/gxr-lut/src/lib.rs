@@ -23,7 +23,7 @@ pub use identify::{IDENTIFICATION_VERSION, IdentifyResult, guess_space, identify
 pub use photo::apply_u8;
 pub use scene::{
     ANCHOR_F, ANCHOR_U_M, SceneAffine, SceneColour, SceneError, affine_of, apply_log_with_dng,
-    scene_affine, scene_colour, scene_xyz,
+    gr4_bridge_weight, scene_affine, scene_colour, scene_colour_with_bridge, scene_xyz,
 };
 pub use spaces::{
     DISPLAY, RenderSpec, RenderStats, SPACES, Target, decode, encode, matrix, render_token,

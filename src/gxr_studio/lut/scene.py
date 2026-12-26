@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any, cast
 
 import numpy as np
@@ -28,6 +29,56 @@ CLIP_CODE = 4000  # 照片抽样时丢掉任一通道接近满码的像素
 GROUP_NAMES = ("灰阶", "肤色", "常见色块", "照片")
 GROUP_WEIGHT = (1.5, 2.0, 1.0, 1.0)
 
+# 28mm Log LUT 试验校正：双机色卡实测桥 M_emp6（行和为 1，中性灰不变）、28mm→GR IV 通道响应比 D28，
+# 及 GR IV DNG ColorMatrix1/2（StdA 17 / D65 21）。仅在用户显式开启且镜头为 28mm (qlaunch) 时启用。
+GR4_BRIDGE_M_EMP6 = np.array(
+    (
+        (0.9582794705906009, 0.11215707908464392, -0.07043654967524485),
+        (0.02812754108374896, 0.9327042680140216, 0.03916819090222945),
+        (0.005015911787145105, 0.0006821175798707984, 0.9943019706329841),
+    ),
+    dtype=np.float64,
+)
+GR4_BRIDGE_D28 = np.array((0.6950706092305118, 1.0, 0.8581530195443623), dtype=np.float64)
+GR4_DNG_COLOR_MATRIX_1 = np.array(
+    (
+        (0.7112274169921875, -0.2922515869140625, -0.032440185546875),
+        (-0.3809967041015625, 0.997039794921875, 0.44677734375),
+        (-0.010894775390625, 0.0342864990234375, 0.6999053955078125),
+    ),
+    dtype=np.float64,
+)
+GR4_DNG_COLOR_MATRIX_2 = np.array(
+    (
+        (0.6539459228515625, -0.15106201171875, -0.0828399658203125),
+        (-0.461395263671875, 1.2727813720703125, 0.20654296875),
+        (-0.0644073486328125, 0.1438140869140625, 0.5722503662109375),
+    ),
+    dtype=np.float64,
+)
+_GR4_TAGS = SimpleNamespace(
+    color_matrix=[GR4_DNG_COLOR_MATRIX_1, GR4_DNG_COLOR_MATRIX_2],
+    camera_calibration=[None, None],
+    forward_matrix=[None, None],
+    illuminant=[17, 21],
+    analog_balance=np.array((1.0, 1.0, 1.0), dtype=np.float64),
+)
+GR4_CCT_OFF_LOW = 3600.0
+GR4_CCT_FULL_LOW = 4200.0
+GR4_CCT_FULL_HIGH = 5200.0
+GR4_CCT_OFF_HIGH = 6500.0
+
+
+def gr4_bridge_weight(cct_k: float) -> float:
+    """按 GXR 自估色温计算 28mm GR IV 试验校正权重：4200–5200 K 全量，向两侧渐退，3600 K 以下关闭。"""
+    if not np.isfinite(cct_k) or cct_k <= GR4_CCT_OFF_LOW or cct_k >= GR4_CCT_OFF_HIGH:
+        return 0.0
+    if cct_k < GR4_CCT_FULL_LOW:
+        return float((cct_k - GR4_CCT_OFF_LOW) / (GR4_CCT_FULL_LOW - GR4_CCT_OFF_LOW))
+    if cct_k <= GR4_CCT_FULL_HIGH:
+        return 1.0
+    return float((GR4_CCT_OFF_HIGH - cct_k) / (GR4_CCT_OFF_HIGH - GR4_CCT_FULL_HIGH))
+
 
 class SceneError(ValueError):
     def __init__(self, code: str, message: str) -> None:
@@ -44,17 +95,56 @@ class SceneColour:
 
     def xyz(self, codes: np.ndarray) -> np.ndarray:
         u, f = ANCHOR["u_m"], ANCHOR["f"]
+        arr = np.asarray(codes, float)
+        if not np.all(np.isfinite(arr)):
+            raise SceneError("bad_colour", "这张 RAW 的颜色换算出现无效值，不能用来换算 Log 调色文件")
         white = self.neutral @ self.matrix.T
         with np.errstate(all="ignore"):  # 结果下面整体核对
             scale = 0.18 / ((u - f) * white[1])
-            raw = (np.asarray(codes, float) / CODE_MAX - f) * self.neutral
+            # 白平衡后码值在换算场景 XYZ 前封顶到 CODE_MAX（4095），防止高光满码区过曝发粉，未满码像素保持不变。
+            capped = np.minimum(arr, CODE_MAX)
+            raw = (capped / CODE_MAX - f) * self.neutral
             out = raw @ self.matrix.T * scale
         if not np.all(np.isfinite(out)):
             raise SceneError("bad_colour", "这张 RAW 的颜色换算出现无效值，不能用来换算 Log 调色文件")
         return cast(np.ndarray, out)
 
 
-def scene_colour(dng: Any) -> SceneColour:
+def _apply_gr4_bridge(neutral: np.ndarray, matrix: np.ndarray, white: np.ndarray, white_y: float) -> SceneColour:
+    """将 28mm 场景矩阵按 GXR 自估色温窗混合到 GR IV 实测校正矩阵，中性灰 (1,1,1) 严格保持 D65。"""
+    try:
+        cct_k, _ = colorimetry.xy_to_cct(white)
+    except (ZeroDivisionError, ValueError, FloatingPointError):
+        return SceneColour(neutral, matrix)
+    alpha = gr4_bridge_weight(cct_k)
+    if alpha <= 0.0:
+        return SceneColour(neutral, matrix)
+    try:
+        with np.errstate(all="ignore"):
+            n_gxr = neutral / neutral[1]
+            n_gr4 = n_gxr * GR4_BRIDGE_D28
+            gr4_col = colorimetry.DngColour(_GR4_TAGS)
+            white_gr4, _ = colorimetry.white_from_neutral(gr4_col, n_gr4)
+            m_gr4 = np.asarray(gr4_col.camera_to_xyz(white_gr4), float)
+            m_gr4_n = m_gr4 * n_gr4[None, :]
+            y_gr4 = float(m_gr4_n[1].sum())
+            if not (np.all(np.isfinite(m_gr4_n)) and np.isfinite(y_gr4) and y_gr4 > 0):
+                return SceneColour(neutral, matrix)
+            w_b = (m_gr4_n / y_gr4) @ GR4_BRIDGE_M_EMP6
+            if alpha >= 1.0:
+                w = w_b
+            else:
+                w_a = (matrix * neutral[None, :]) / white_y
+                w = (1.0 - alpha) * w_a + alpha * w_b
+            w_y = float(w[1].sum())
+    except (np.linalg.LinAlgError, ZeroDivisionError, FloatingPointError, ValueError, IndexError):
+        return SceneColour(neutral, matrix)
+    if not (np.all(np.isfinite(w)) and np.isfinite(w_y) and w_y > 0):
+        return SceneColour(neutral, matrix)
+    return SceneColour(np.ones(3, dtype=np.float64), w)
+
+
+def scene_colour(dng: Any, *, gr4_bridge: bool = False, unit: str | None = None) -> SceneColour:
     """从 `raw.Dng` 读色彩矩阵标签并算出相机→XYZ；缺标签时抛 SceneError。"""
     neutral = None if dng.as_shot_neutral is None else np.asarray(dng.as_shot_neutral, float)
     if neutral is None or not np.all(np.isfinite(neutral)) or np.any(neutral <= 0):
@@ -74,8 +164,6 @@ def scene_colour(dng: Any) -> SceneColour:
         if m.size != 9 or not np.all(np.isfinite(m)):
             raise SceneError("bad_matrix", "这张 RAW 的色彩矩阵无效，不能用来换算 Log 调色文件")
         return m.reshape(3, 3)
-
-    from types import SimpleNamespace
 
     tags = SimpleNamespace(
         color_matrix=[mat(50721), mat(50722)],
@@ -100,6 +188,8 @@ def scene_colour(dng: Any) -> SceneColour:
         raise bad
     if not (np.isfinite(white_y) and white_y > 0):
         raise bad
+    if gr4_bridge and unit == "qlaunch":
+        return _apply_gr4_bridge(neutral, matrix, white, white_y)
     return SceneColour(neutral, matrix)
 
 

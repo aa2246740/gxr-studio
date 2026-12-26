@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .identify import FIELD, guess_space
+from .identify import FIELD, _output_spaces, guess_space, is_leica_camera_llog
 
 _SPACE_HINT = re.compile(r"(?<![a-z0-9])(?:(?:apple|red|[afvslcd])[-_ ]?)?(?:log[a-z0-9]*|linear[a-z0-9]*|gamma[a-z0-9]*)", re.I)
 
@@ -19,7 +19,12 @@ def input_choice(item: dict[str, Any]) -> dict[str, Any]:
     elif space and declarations:
         source, note = "declared", "按 LUT 文件写明的输入色彩空间选择。"
     elif space:
-        source, note = "guessed", "根据文件名、标题或注释推测，请核对 LUT 的说明。"
+        title = item.get("title") or ""
+        source = "guessed"
+        if space == "llog" and is_leica_camera_llog(title) and "gamma24" in _output_spaces(title):
+            note = "徕卡官方 LUT：按 L-Log / Rec.2020 输入，Gamma 2.4 输出推测，请核对 LUT 的说明。"
+        else:
+            note = "根据文件名、标题或注释推测，请核对 LUT 的说明。"
     else:
         space, source, note = _undeclared_choice(item, evidence, declarations)
     return {"default_input_space": space, "default_input_source": source, "default_input_note": note}

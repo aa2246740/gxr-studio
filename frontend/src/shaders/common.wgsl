@@ -215,7 +215,7 @@ fn colorChain(codes: vec3f, jpg: vec3f, pix: vec2f) -> vec3f {
     var looked: vec3f;
     if (mode == 2u) {
       base = q8(enc3(clamp(codes / 4095.0, vec3f(0.0), vec3f(1.0)), 0u) * 255.0);
-      looked = lutRender(mat3x(codes, p.inM0, p.inM1, p.inM2));  // 码值 → 场景 XYZ → LUT 输入色域
+      looked = lutRender(mat3x(min(codes, vec3f(4095.0)), p.inM0, p.inM1, p.inM2));  // 封顶 4095 → 场景 XYZ → LUT 输入色域
     } else {
       // 显示类：底图是 8 位，查精确表（与 _apply 逐像素相同，包括取整平局）
       base = select(recipeChain(codes, vec3f(1.0), false), jpg, mode == 4u);

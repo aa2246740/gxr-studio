@@ -46,13 +46,13 @@ def color_image(
         elif has_pair_raw(shot):
             from ..halfframe_compose import render_pair_lut_scene
 
-            rgb = render_pair_lut_scene(lib, shot, target, _apply, full=full)
+            rgb = render_pair_lut_scene(lib, shot, target, _apply, full=full, gr4_bridge=edit.lut_gr4_bridge)
         else:
             if "dng" not in shot["files"]:
                 raise EditError("lut_needs_raw", "这个 LUT 需要 RAW 文件")
             dng = open_dng(lib.abspath(shot["files"]["dng"]["relpath"]))
             try:
-                colour = scene_colour(dng)
+                colour = scene_colour(dng, gr4_bridge=edit.lut_gr4_bridge, unit=render.photo_unit(shot))
 
                 def display(codes: np.ndarray) -> np.ndarray:
                     return _apply(target, NEUTRAL.display(codes), colour.xyz(codes))

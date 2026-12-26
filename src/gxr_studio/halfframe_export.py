@@ -132,7 +132,9 @@ def render_pair_export_parts(
             else:
                 if not pair_raw:
                     raise NoRaw("这个 LUT 需要 RAW 文件")
-                strip1, strip2, seam_w, first_half, ori = render_pair_lut_scene_strips(lib, shot, target, lut_apply, full=True)
+                strip1, strip2, seam_w, first_half, ori = render_pair_lut_scene_strips(
+                    lib, shot, target, lut_apply, full=True, gr4_bridge=edit.lut_gr4_bridge
+                )
                 dip = compose_strips(strip1, strip2, first_half=first_half, seam_w=seam_w, orientation=ori)
                 s1_rgb = orient_half(strip1, ori)
                 s2_rgb = orient_half(strip2, ori)

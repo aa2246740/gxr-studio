@@ -73,6 +73,7 @@ function applyEdit(ed, edit) {
   ed.rev = edit.rev;
   ed.memory = edit.memory || {};
   ed.lut = edit.lut || null;
+  ed.lutGr4Bridge = !!edit.lut_gr4_bridge;
   ed.recipe = edit.recipe ? { ...edit.recipe, levels: { ...(edit.recipe.levels || {}) } } : null;
   ed.recipeFromCamera = !!edit.recipe_from_camera;
   const a = edit.adjust || {};
@@ -384,7 +385,12 @@ function restoreSnapshot(view, s) {
     if (body && 'memory' in o) body.memory = ed.memory;
     changes.recipe = body;
   }
-  if (own.has('lut')) changes.lut = ed.lut = o.lut || null;
+  if (own.has('lut')) {
+    changes.lut = ed.lut = o.lut || null;
+    if (!!ed.lutGr4Bridge !== !!o.lutGr4Bridge) {
+      changes.lut_gr4_bridge = ed.lutGr4Bridge = !!o.lutGr4Bridge;
+    }
+  }
   if (own.has('adjust')) {
     ed.adj = o.adj;
     changes.adjust = adjustBody(ed);
@@ -447,7 +453,13 @@ export function recipeForRender(view) {
 
 export function draftBody(view, stage) {
   const ed = view.ed;
-  const body = { recipe: recipeForRender(view), lut: ed.lut, adjust: adjustBody(ed), curve: curveBody(ed) };
+  const body = {
+    recipe: recipeForRender(view),
+    lut: ed.lut,
+    ...(ed.lut || ed.lutGr4Bridge ? { lut_gr4_bridge: !!ed.lutGr4Bridge } : {}),
+    adjust: adjustBody(ed),
+    curve: curveBody(ed),
+  };
   if (!ed.v2) return body;
   Object.assign(body, { geometry: ed.geometry, frame: NO_FRAME, stamp: NO_STAMP }); // 边框和时间戳在浏览器里画
   if (stage === 'final' && view.crop) body.crop = cropDraft(view);

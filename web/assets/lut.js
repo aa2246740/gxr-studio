@@ -22,6 +22,7 @@ const flow = {
   guessed: false,
   output: 'srgb',
   outputGamut: '',
+  gr4Bridge: false,
   photos: null,        // 图库照片：预览和默认镜头组件共用
   photoId: '',
   unit: 'jlaunch',
@@ -264,7 +265,7 @@ async function selectLut(data) {
   stopPolling();
   Object.assign(flow, { cube: data, job: null, chosen: 0, saved: null, which: 'lut', space: data.input_space || '',
     guessed: ['guessed', 'fallback'].includes(data.default_input_source),
-    output: data.output_space || 'srgb', outputGamut: data.output_gamut || '', name: suggestedName(data, flow.recipes), error: null, errorCode: null });
+    output: data.output_space || 'srgb', outputGamut: data.output_gamut || '', gr4Bridge: false, name: suggestedName(data, flow.recipes), error: null, errorCode: null });
   flow.space = data.default_input_space ?? data.input_space ?? '';
   await loadPhotos();
   await refreshPreview();
@@ -288,7 +289,7 @@ async function resetFlow() {
   stopPolling();
   flow.nonce++;
   if (flow.previewUrl) URL.revokeObjectURL(flow.previewUrl);
-  Object.assign(flow, { cube: null, job: null, error: null, errorCode: null, saved: null, previewUrl: null, busy: null });
+  Object.assign(flow, { cube: null, job: null, error: null, errorCode: null, saved: null, previewUrl: null, busy: null, gr4Bridge: false });
   redraw();
   root?.closest('.lut-scroll')?.scrollTo({ top: 0 });
 }
@@ -320,9 +321,14 @@ async function readPhotos() {
   }
 }
 
+function gr4BridgeEligible(photo = flow.photos?.find((p) => p.id === flow.photoId)) {
+  return !!(photo && photo.unit === 'qlaunch' && photo.has_raw && flow.space && !['srgb', 'rec709', 'gamma24'].includes(flow.space));
+}
+
 function spaceQuery() {
   const q = new URLSearchParams({ space: flow.space, output: flow.output });
   if (flow.outputGamut) q.set('output_gamut', flow.outputGamut);
+  if (flow.gr4Bridge && gr4BridgeEligible()) q.set('gr4_bridge', '1');
   return q;
 }
 
@@ -390,12 +396,22 @@ function previewBox() {
   const photo = flow.photos?.find((p) => p.id === flow.photoId);
   const tabs = [['original', '原图'], ['lut', '加 LUT 后']];
   if (done && photo?.unit === flow.job.unit) tabs.push(['recipe', '配方预测']);
+  const showBridge = gr4BridgeEligible(photo);
+  const bridgeToggle = showBridge ? h('div', { class: 'lut-gr4-bridge', dataset: { role: 'lut-gr4-bridge' } },
+    h('label', { class: 'small' },
+      h('input', {
+        type: 'checkbox',
+        checked: !!flow.gr4Bridge,
+        onchange: async (e) => { flow.gr4Bridge = e.target.checked; await refreshPreview(); redraw(); },
+      }), ' GR IV 实测校正（试验）'),
+    h('p', { class: 'small dim' }, '试验选项，仅作用于 28mm Log LUT，使场景色更接近 GR IV（4200–5200 K 全量，向两侧渐退，3600 K 以下关闭）。')) : null;
   return h('div', { class: 'lut-preview', dataset: { udCheck: 'lut-preview' } },
     h('label', { class: 'field' }, h('span', { class: 'small dim' }, '预览照片'), photoSel),
     h('div', { class: 'seg', role: 'group', 'aria-label': '预览' }, tabs.map(([k, t]) => h('button', {
       type: 'button', 'aria-pressed': String(flow.which === k),
       onclick: async () => { flow.which = k; await refreshPreview(); redraw(); },
     }, t))),
+    bridgeToggle,
     flow.previewUrl ? h('img', { class: 'lut-img', src: flow.previewUrl, alt: '预览' }) : h('div', { class: 'lut-img empty-img small dim' }, flow.busy || (!flow.space ? '请选择输入色彩空间' : '预览生成中…')),
     h('p', { class: 'small dim' }, `${flow.previewLabel ? flow.previewLabel + ' · ' : ''}电脑预测`, flow.previewNote),
     photo && photo.unit !== 'jlaunch' ? h('p', { class: 'small dim' }, '曝光沿用 50mm。') : null);

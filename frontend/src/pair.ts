@@ -20,8 +20,8 @@ export interface PairSourceConfig {
   orientation: number;
   window: PairWindow;
   sources: [
-    { layout: RawLayout; scene: Scene | null },
-    { layout: RawLayout; scene: Scene | null },
+    { layout: RawLayout; scene: Scene | null; scene_gr4?: Scene | null },
+    { layout: RawLayout; scene: Scene | null; scene_gr4?: Scene | null },
   ];
 }
 
@@ -43,7 +43,9 @@ export interface PairSource {
   h: number;
   bytes: number;
   scene: Scene | null;
+  sceneGr4?: Scene | null;
   scene2: Scene | null;
+  scene2Gr4?: Scene | null;
   pair: PairInfo;
 }
 
@@ -142,7 +144,9 @@ export async function loadPairRaw(
     h: outH,
     bytes: (b1.w * b1.h + b2.w * b2.h) * 16,
     scene: cfg.sources[0].scene,
+    sceneGr4: cfg.sources[0].scene_gr4 ?? null,
     scene2: cfg.sources[1].scene,
+    scene2Gr4: cfg.sources[1].scene_gr4 ?? null,
     pair: {
       sensorW: cfg.window.width,
       sensorH: cfg.window.height,
@@ -204,7 +208,7 @@ export interface PairColorContext {
 export function encodePairColor(
   ctx: PairColorContext,
   enc: GPUCommandEncoder,
-  src: { tex: GPUTexture; tex2?: GPUTexture; scene: Scene | null; scene2?: Scene | null; pair?: PairInfo },
+  src: { tex: GPUTexture; tex2?: GPUTexture; scene: Scene | null; sceneGr4?: Scene | null; scene2?: Scene | null; scene2Gr4?: Scene | null; pair?: PairInfo },
   look: Look,
   target: GPUTexture,
 ): boolean {
@@ -218,7 +222,8 @@ export function encodePairColor(
   if (look.lut && !lut) return false;
   if (mode === 2 && (!src.scene || !src.scene2)) return false;
   ctx.writeMainUniform(bake1, lut, mode);
-  writePairUniform(ctx.device, ctx.pairUniform, { pair: src.pair, scene2: src.scene2 }, bake2, lut, bake1 !== null && bake1 === bake2);
+  const scene2 = look.lutGr4Bridge && src.scene2Gr4 ? src.scene2Gr4 : src.scene2;
+  writePairUniform(ctx.device, ctx.pairUniform, { pair: src.pair, scene2 }, bake2, lut, bake1 !== null && bake1 === bake2);
   const d = ctx.device;
   const anyBake = bake1 ?? ctx.bakes.values().next().value;
   const recBuf1 = anyBake ? anyBake.buf : ctx.toneBuf;

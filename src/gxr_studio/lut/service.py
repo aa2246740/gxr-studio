@@ -173,7 +173,7 @@ class LutService:
         img[gh:] = 255 * val[..., None] * (0.3 + 0.7 * rgb)
         return img
 
-    def _photo_base(self, shot: dict[Any, Any] | None, max_edge: int) -> tuple[Any, Any, str]:
+    def _photo_base(self, shot: dict[Any, Any] | None, max_edge: int, *, gr4_bridge: bool = False) -> tuple[Any, Any, str]:
         """(基准 sRGB 0..255 的 (h,w,3) 浮点, 场景 XYZ 或 None, 模式说明)。"""
         if shot is None:
             return self._chart(), None, "chart"
@@ -182,14 +182,14 @@ class LutService:
         if has_pair_raw(shot):
             from ..halfframe_compose import pair_lut_base
 
-            return pair_lut_base(self.render, self.lib, shot, max_edge, self._colour_of)
+            return pair_lut_base(self.render, self.lib, shot, max_edge, self._colour_of, gr4_bridge=gr4_bridge)
         if "dng" in shot["files"]:
             dng_rec = shot["files"]["dng"]
             try:
                 codes = self.render.proxy_codes(shot, max_edge)
             except Exception as exc:  # noqa: BLE001
                 raise LutError(422, "raw_unreadable", "无法读取这张照片。文件可能已损坏。", {"detail": str(exc)}) from exc
-            colour = self._colour_of(dng_rec)
+            colour = self._colour_of(dng_rec, gr4_bridge=gr4_bridge, unit=self.render.photo_unit(shot))
             xyz = None if colour is None else colour.xyz(codes.reshape(-1, 3)).reshape(codes.shape)
             try:
                 edit, _side = read_edit(self.lib, shot, self.render.recipe_menu())
@@ -218,27 +218,35 @@ class LutService:
             return np.asarray(im, float), None, "camera-jpg"
         raise LutError(422, "no_image", "无法读取这张照片。没有可用的图像文件。")
 
-    def _colour_of(self, dng_rec: dict[Any, Any]) -> Any:
-        sha = dng_rec["sha256"]
-        if sha not in self._colours:
+    def _colour_of(self, dng_rec: dict[Any, Any], *, gr4_bridge: bool = False, unit: str | None = None) -> Any:
+        use_bridge = bool(gr4_bridge and unit == "qlaunch")
+        key = (dng_rec["sha256"], use_bridge)
+        if key not in self._colours:
             dng = open_dng(self.lib.abspath(dng_rec["relpath"]))
             try:
-                self._colours[sha] = scene_colour(dng)
+                self._colours[key] = scene_colour(dng, gr4_bridge=use_bridge, unit="qlaunch" if use_bridge else None)
             except SceneError:
-                self._colours[sha] = None
+                self._colours[key] = None
             finally:
                 dng.release()
-        return self._colours[sha]
+        return self._colours[key]
 
     def preview(
-        self, cube_id: str, which: str, spec: dict[Any, Any], shot: dict[Any, Any] | None, max_edge: int = 640
+        self,
+        cube_id: str,
+        which: str,
+        spec: dict[Any, Any],
+        shot: dict[Any, Any] | None,
+        max_edge: int = 640,
+        *,
+        gr4_bridge: bool = False,
     ) -> tuple[bytes, dict[Any, Any]]:
         """which = original | lut。基准沿用有效配方及旋钮；没有配方时用 04，缺相机数据时用中性转换。"""
         if which not in ("original", "lut"):
             raise LutError(422, "bad_which", "请求无效。请刷新页面后重试。", {"detail": "which 只能是 original 或 lut"})
         cube = self.cube(cube_id)
         target = self.target(cube, **spec)
-        base, xyz, mode = self._photo_base(shot, max_edge)
+        base, xyz, mode = self._photo_base(shot, max_edge, gr4_bridge=gr4_bridge)
         info: dict[str, Any] = {"mode": mode}
         if which == "lut":
             flat = base.reshape(-1, 3)

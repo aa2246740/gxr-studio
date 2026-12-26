@@ -75,6 +75,7 @@ export interface Look {
   recipe2?: string | null;
   lut: string | null;
   lutStrength: number;
+  lutGr4Bridge?: boolean;
   adjust: Adjust;
   curve: Curves | null;
 }
@@ -100,7 +101,9 @@ interface Source {
   h: number;
   bytes: number;
   scene: Scene | null;
+  sceneGr4?: Scene | null;
   scene2?: Scene | null;
+  scene2Gr4?: Scene | null;
   pair?: PairInfo;
 }
 
@@ -386,9 +389,9 @@ export class Engine {
   }
 
   /** DNG 原字节 → 显卡上拆包、归一化、白平衡、2×2 合并、转正。 */
-  async addRaw(key: string, layout: RawLayout, dng: ArrayBuffer, scene: Scene | null): Promise<void> {
+  async addRaw(key: string, layout: RawLayout, dng: ArrayBuffer, scene: Scene | null, sceneGr4: Scene | null = null): Promise<void> {
     const { tex, w, h } = await this.binRaw(layout, dng);
-    this.putSource({ key, kind: 'raw', tex, w, h, bytes: w * h * 16, scene });
+    this.putSource({ key, kind: 'raw', tex, w, h, bytes: w * h * 16, scene, sceneGr4 });
   }
 
   /** 下载或上传两份 DNG 之前核对成片和条带的显卡限额，超限抛错以便调用方退回服务器。 */
@@ -637,9 +640,10 @@ export class Engine {
       u.set([m.range3[0], m.range3[1], m.output_legal ? 1 : 0, 0], 36);
       let M: Mat3 = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
       let off = [0, 0, 0];
-      if (src.scene) {
-        M = mul3(m.xyz_to_input, src.scene.A);
-        const b = src.scene.b;
+      const activeScene = look.lutGr4Bridge && src.sceneGr4 ? src.sceneGr4 : src.scene;
+      if (activeScene) {
+        M = mul3(m.xyz_to_input, activeScene.A);
+        const b = activeScene.b;
         off = m.xyz_to_input.map((r) => r[0] * b[0] + r[1] * b[1] + r[2] * b[2]);
       }
       for (let r = 0; r < 3; r++) u.set([...M[r], off[r]], 40 + r * 4);

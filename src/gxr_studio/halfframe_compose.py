@@ -457,9 +457,11 @@ def render_pair_lut_scene_strips(
     apply_fn: Callable[[Any, np.ndarray, np.ndarray | None], np.ndarray],
     *,
     full: bool,
+    gr4_bridge: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, int, str, int]:
     """场景域 / Log LUT：每张 DNG 各自做 scene_colour 转换，返回传感器坐标系下的两张半格条带。"""
     from .lut.scene import scene_colour
+    from .render.recipes import unit_of_lens
 
     ori, first_half = pair_orientation_and_half(shot)
     s1, s2 = pair_half_shots(shot)
@@ -467,7 +469,7 @@ def render_pair_lut_scene_strips(
     for half_shot in (s1, s2):
         dng = open_dng(lib.abspath(half_shot["files"]["dng"]["relpath"]))
         try:
-            colour = scene_colour(dng)
+            colour = scene_colour(dng, gr4_bridge=gr4_bridge, unit=unit_of_lens(half_shot.get("lens")))
 
             def _display(codes: np.ndarray, col: Any = colour) -> np.ndarray:
                 return apply_fn(target, NEUTRAL.display(codes), col.xyz(codes))
@@ -494,9 +496,10 @@ def render_pair_lut_scene(
     apply_fn: Callable[[Any, np.ndarray, np.ndarray | None], np.ndarray],
     *,
     full: bool,
+    gr4_bridge: bool = False,
 ) -> np.ndarray:
     """场景域 / Log LUT：每张 DNG 各自做 scene_colour 转换后再拼成双联。"""
-    strip1, strip2, seam_w, first_half, ori = render_pair_lut_scene_strips(lib, shot, target, apply_fn, full=full)
+    strip1, strip2, seam_w, first_half, ori = render_pair_lut_scene_strips(lib, shot, target, apply_fn, full=full, gr4_bridge=gr4_bridge)
     return compose_strips(strip1, strip2, first_half=first_half, seam_w=seam_w, orientation=ori)
 
 
@@ -657,7 +660,9 @@ def pair_lut_base(
     lib: Any,
     shot: dict[Any, Any],
     max_edge: int,
-    colour_of: Callable[[dict[str, Any]], Any],
+    colour_of: Callable[..., Any],
+    *,
+    gr4_bridge: bool = False,
 ) -> tuple[np.ndarray, np.ndarray | None, str]:
     """LUT 预览/试图的半格一对基准：(sRGB float, 场景 XYZ 或 None, 模式说明)。"""
     from .lut.errors import LutError
@@ -669,7 +674,8 @@ def pair_lut_base(
     except Exception as exc:  # noqa: BLE001
         raise LutError(422, "raw_unreadable", "无法读取这张照片。文件可能已损坏。", {"detail": str(exc)}) from exc
     s1, s2 = pair_half_shots(shot)
-    c1, c2 = colour_of(s1["files"]["dng"]), colour_of(s2["files"]["dng"])
+    c1 = colour_of(s1["files"]["dng"], gr4_bridge=gr4_bridge, unit=render.photo_unit(s1))
+    c2 = colour_of(s2["files"]["dng"], gr4_bridge=gr4_bridge, unit=render.photo_unit(s2))
     xyz: np.ndarray | None = None
     if c1 is not None and c2 is not None:
         xyz1 = c1.xyz(strip1.reshape(-1, 3)).reshape(strip1.shape)

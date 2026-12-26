@@ -131,6 +131,7 @@ class EditState:
     frame: Any = None
     stamp: Any = None
     lut: str | None = None
+    lut_gr4_bridge: bool = False
 
     def to_json(self) -> dict[Any, Any]:
         return {
@@ -138,6 +139,7 @@ class EditState:
             "adjust": self.adjust.to_json(),
             "curve": self.curve.to_json() if self.curve else None,
             **({"lut": self.lut} if self.lut is not None else {}),
+            **({"lut_gr4_bridge": True} if self.lut_gr4_bridge else {}),
         }
 
     def canonical(self) -> str:
@@ -294,6 +296,7 @@ def parse_edit(side: dict[Any, Any]) -> EditState:
         frame=stored_frame(raw_border) if raw_border is not None else None,
         stamp=parse_stamp(side["stamp"]) if "stamp" in side else None,
         lut=parse_lut(side.get("lut")),
+        lut_gr4_bridge=parse_lut_gr4_bridge(side.get("lut_gr4_bridge")),
     )
 
 
@@ -301,5 +304,13 @@ def parse_lut(raw: Any) -> str | None:
     if raw is None:
         return None
     if not isinstance(raw, str) or not re.fullmatch(r"[0-9a-f]{64}", raw):
+        raise EditError("bad_lut", INVALID_REQUEST)
+    return raw
+
+
+def parse_lut_gr4_bridge(raw: Any) -> bool:
+    if raw is None:
+        return False
+    if not isinstance(raw, bool):
         raise EditError("bad_lut", INVALID_REQUEST)
     return raw

@@ -11,7 +11,10 @@ import numpy as np
 from .cube import Cube
 from .spaces import DISPLAY
 
-IDENTIFICATION_VERSION = 2
+IDENTIFICATION_VERSION = 3
+LEICA_CAMERA_LUT_RE = re.compile(r"(?<![a-z0-9])software\s+leica\s+camera\s+lut(?![a-z0-9])", re.I)
+LEICA_LLOG_WORD = "Software Leica Camera LUT"
+LEICA_LLOG_REASON = "徕卡官方 LUT 标题（L-Log / Rec.2020 输入，Gamma 2.4 输出）"
 PATTERNS = (
     (r"s[-_ ]?log3[-_ ]s[-_ ]?gamut3(?!cine)", "slog3-sgamut3"),
     (r"f[-_ ]?log2", "flog2"),
@@ -44,6 +47,11 @@ def _spaces(text: str) -> dict[str, str]:
             found[space] = match[0]
             occupied.append(match.span())
     return found
+
+
+def is_leica_camera_llog(title: str) -> bool:
+    """Leica SL2-S 官方 Legacy LUT（Classic / Natural）在 TITLE 中写明 Software Leica Camera LUT，输入为 L-Log / Rec.2020。"""
+    return bool(LEICA_CAMERA_LUT_RE.search(title))
 
 
 def _output_spaces(text: str) -> dict[str, str]:
@@ -104,13 +112,19 @@ def _named_input(name: str, title: str) -> dict[str, str]:
     for text in named:
         found.update(_spaces(text))
     logs = {space: word for space, word in found.items() if space not in DISPLAY}
-    return logs or found
+    if logs:
+        return logs
+    if is_leica_camera_llog(title):
+        return {"llog": LEICA_LLOG_WORD}
+    return found
 
 
 def guess_space(name: str, title: str = "") -> tuple[str | None, str | None]:
     found = _named_input(name, title)
     if len(found) == 1:
         space, word = next(iter(found.items()))
+        if space == "llog" and word == LEICA_LLOG_WORD:
+            return space, LEICA_LLOG_REASON
         return space, f"文件名/标题里有“{word}”"
     return None, None
 
@@ -127,6 +141,9 @@ def _output(cube: Cube, filename: str, declarations: list[str], other: list[str]
             destination = re.split(r"(?:\bto\b|_to_|->)", text, flags=re.I)[-1]
             found.update(_output_spaces(destination))
         state = "guessed"
+    # 标题与文件名分别写 Gamma 2.4 与 Rec.709 时（如 Classic_Rec709.cube），合并后仍以 Gamma 2.4 为传递函数。
+    if "gamma24" in found:
+        found.pop("rec709", None)
     if len(found) == 1:
         return next(iter(found)), state, found
     return "srgb", "conflict" if len(found) > 1 else "unknown", found
