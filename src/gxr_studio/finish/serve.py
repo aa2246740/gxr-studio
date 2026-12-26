@@ -204,12 +204,13 @@ def color_image(
     lib: Library,
     base: str = "auto",
     full: bool = False,
+    parallel_lut: bool = False,
 ) -> tuple[np.ndarray, bool, dict[str, str]]:
     """选底图。配方用 RAW；没配方有 JPG 就用相机 JPG；只有 RAW 用 04 标准；半格一对默认从两张 RAW 合成。"""
     if edit.lut is not None:
         from ..lut.photo import color_image as lut_image
 
-        return lut_image(render, lib, shot, edit, max_edge=max_edge, quality=quality, base=base, full=full)
+        return lut_image(render, lib, shot, edit, max_edge=max_edge, quality=quality, base=base, full=full, parallel_lut=parallel_lut)
     from ..halfframe_pairs import has_pair_raw
 
     files = shot["files"]
@@ -402,6 +403,7 @@ def _stage_rgb(
     quality: int,
     base: str,
     track: HdrTrack | None,
+    parallel_lut: bool = False,
 ) -> tuple[np.ndarray, dict[str, str]]:
     original, frame, stamp, bare_edit = plan
     if original is not None:
@@ -412,7 +414,15 @@ def _stage_rgb(
     bare = stage == "original"
     full = max_edge is None
     rgb, from_raw, labels = color_image(
-        render, shot, bare_edit, max_edge=max_edge, quality=quality, lib=lib, base="standard" if bare else base, full=full
+        render,
+        shot,
+        bare_edit,
+        max_edge=max_edge,
+        quality=quality,
+        lib=lib,
+        base="standard" if bare else base,
+        full=full,
+        parallel_lut=parallel_lut,
     )
     if bare:
         labels = {
@@ -615,7 +625,19 @@ def export_finish(
             original_bytes = plan[0].read_bytes()
             labels = _original_labels(shot, None)
         else:
-            rgb, labels = _stage_rgb(render, lib, shot, side, plan, stage="final", max_edge=None, quality=quality, base=base, track=track)
+            rgb, labels = _stage_rgb(
+                render,
+                lib,
+                shot,
+                side,
+                plan,
+                stage="final",
+                max_edge=None,
+                quality=quality,
+                base=base,
+                track=track,
+                parallel_lut=long_edge is None,
+            )
     except EditError as exc:
         if exc.code == "lut_needs_raw" and is_pair_second(shot) and not has_pair_raw(shot):
             raise NoRaw(exc.message) from exc
