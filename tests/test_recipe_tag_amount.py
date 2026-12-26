@@ -12,9 +12,15 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from gxr_studio.camdata import catalog_names, datcodec, store
+from gxr_studio.camdata import catalog_names, datcodec, engine_bindings, store
 from gxr_studio.camdata.recipe_tags import KNOB_ORDER, decoded_levels, parse_recipe_tag, recipe_payload
-from gxr_studio.render.camera_recipe import _amount_levels, _catalog_recipe, recipe_tag_payload, recorded_recipe
+from gxr_studio.render.camera_recipe import (
+    _amount_levels,
+    _catalog_recipe,
+    _loaded_catalog_identity,
+    recipe_tag_payload,
+    recorded_recipe,
+)
 from gxr_studio.render.params import EditError
 from gxr_studio.render.recipes import CameraData, Menu
 from test_recipe_tag_render import SyntheticCamera
@@ -183,9 +189,11 @@ def _amount_control(levels: list[int]) -> dict[str, Any]:
 class _SyntheticListingCamera(CameraData):
     """按给定代数与单元配方表构造合成 CameraData，不依赖本机 DAT。"""
 
-    def __init__(self, generation: int, units: list[dict[str, Any]]) -> None:
+    def __init__(self, generation: int, units: list[dict[str, Any]], library_sha256: str | None = None) -> None:
         Menu.__init__(self)
-        self.manifest = {"generation": generation}
+        self.manifest: dict[str, Any] = {"generation": generation}
+        if library_sha256 is not None:
+            self.manifest["source"] = {"library": {"sha256": library_sha256}}
         self.manifest_sha256 = f"synthetic-gen-{generation}"
         self._listing_units = units
 
@@ -240,8 +248,12 @@ def _synthetic_lib176_camera() -> _SyntheticListingCamera:
     return _SyntheticListingCamera(176, units)
 
 
-def _synthetic_lib178_camera(generation: int = 262) -> _SyntheticListingCamera:
-    # lib-178 目录只含 1..4 基底槽，以及全部 KUBIK 记录（含 K64、K25 等与旧基底槽 5/7 同名的 Look）。
+def _synthetic_lib178_camera(
+    generation: int = 262,
+    catalog_id: str = "0ccc86c19b",
+    library_sha256: str | None = None,
+) -> _SyntheticListingCamera:
+    # lib-178 目录只含 1..4 基底槽，以及对应目录的全部记录（含与旧基底槽 5/7 同名的 Look）。
     units: list[dict[str, Any]] = []
     for unit_idx, unit_id in enumerate(("jlaunch", "qlaunch", "l08firm")):
         unit_bit = 1 << unit_idx
@@ -257,7 +269,7 @@ def _synthetic_lib178_camera(generation: int = 262) -> _SyntheticListingCamera:
                 }
             )
         seen: set[str] = set()
-        for name, mask in catalog_names.CATALOG_DESCRIPTORS["0ccc86c19b"]:
+        for name, mask in catalog_names.CATALOG_DESCRIPTORS[catalog_id]:
             if not (mask & unit_bit) or name in seen:
                 continue
             seen.add(name)
@@ -274,18 +286,21 @@ def _synthetic_lib178_camera(generation: int = 262) -> _SyntheticListingCamera:
                 }
             )
         units.append({"id": unit_id, "recipes": recipes})
-    return _SyntheticListingCamera(generation, units)
+    return _SyntheticListingCamera(generation, units, library_sha256=library_sha256)
 
 
 def _sweep_phone_vs_desktop(tmp_path: Path, camera: CameraData, mobile_src: Path | None = None) -> list[tuple[str, str, int, Any, Any]]:
     catalogs = list(catalog_names.CATALOG_DESCRIPTORS.keys())
     units = ["50", "28", "MT"]
     max_pos = 99
-    payload_path = tmp_path / f"sweep-{camera.manifest['generation']}.json"
+    loaded_cid = _loaded_catalog_identity(camera)
+    suffix = f"{camera.manifest['generation']}-{loaded_cid or 'anon'}"
+    payload_path = tmp_path / f"sweep-{suffix}.json"
     payload_path.write_text(
         json.dumps(
             {
                 "generation": camera.manifest["generation"],
+                "libraryCatalogId": loaded_cid,
                 "listing": camera.listing(),
                 "catalogs": catalogs,
                 "units": units,
@@ -324,11 +339,15 @@ def _sweep_phone_vs_desktop(tmp_path: Path, camera: CameraData, mobile_src: Path
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="没有 node")
 def test_phone_tag_amount_levels_match_desktop_across_all_positions_synthetic(tmp_path: Path) -> None:
-    """无 DAT 扫全量 4 目录 × 3 单元 × 99 位置（lib-176 与 lib-178），手机 tagAmountLevels 必须与桌面逐项一致。"""
+    """无 DAT 扫全量目录 × 3 单元 × 99 位置（lib-176、lib-178、DR r2 与 Gen2 r1），手机 tagAmountLevels 必须与桌面逐项一致。"""
     mismatches_176 = _sweep_phone_vs_desktop(tmp_path, _synthetic_lib176_camera())
     mismatches_178 = _sweep_phone_vs_desktop(tmp_path, _synthetic_lib178_camera())
+    mismatches_dr = _sweep_phone_vs_desktop(tmp_path, _synthetic_lib178_camera(280, "6bc10fc11e", engine_bindings.R6_LIB_DR_R2))
+    mismatches_gen2 = _sweep_phone_vs_desktop(tmp_path, _synthetic_lib178_camera(280, "b3f1ae9a05", engine_bindings.R6_LIB_GEN2_R1))
     assert mismatches_176 == [], f"lib-176 mismatches ({len(mismatches_176)}): {mismatches_176[:6]}"
     assert mismatches_178 == [], f"lib-178 mismatches ({len(mismatches_178)}): {mismatches_178[:6]}"
+    assert mismatches_dr == [], f"DR r2 mismatches ({len(mismatches_dr)}): {mismatches_dr[:6]}"
+    assert mismatches_gen2 == [], f"Gen2 r1 mismatches ({len(mismatches_gen2)}): {mismatches_gen2[:6]}"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="没有 node")
@@ -347,6 +366,23 @@ def test_phone_tag_amount_levels_match_desktop_across_all_positions_real_dats(tm
     mismatches_262 = _sweep_phone_vs_desktop(tmp_path, CameraData(home262))
     assert mismatches_176 == [], f"real g176 mismatches ({len(mismatches_176)}): {mismatches_176[:6]}"
     assert mismatches_262 == [], f"real g262 mismatches ({len(mismatches_262)}): {mismatches_262[:6]}"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="没有 node")
+def test_phone_tag_amount_levels_match_desktop_real_g280_dr_and_gen2(tmp_path: Path) -> None:
+    """本机存在 g280 + DR r2 / Gen2 r1 时，全量扫 7 目录 × 3 单元 × 99 位置核验双库并存与隔离。"""
+    from test_g280 import _need_g280_dr_r2, _need_g280_gen2_r1
+
+    raw_dr, lib_dr, _, _ = _need_g280_dr_r2()
+    raw_g2, lib_g2, _, _ = _need_g280_gen2_r1()
+    home_dr, home_g2 = tmp_path / "home-280-dr", tmp_path / "home-280-gen2"
+    store.import_from_dat(raw_dr, home_dr, library=lib_dr)
+    store.import_from_dat(raw_g2, home_g2, library=lib_g2)
+
+    mismatches_dr = _sweep_phone_vs_desktop(tmp_path, CameraData(home_dr))
+    mismatches_g2 = _sweep_phone_vs_desktop(tmp_path, CameraData(home_g2))
+    assert mismatches_dr == [], f"real g280 DR r2 mismatches ({len(mismatches_dr)}): {mismatches_dr[:6]}"
+    assert mismatches_g2 == [], f"real g280 Gen2 r1 mismatches ({len(mismatches_g2)}): {mismatches_g2[:6]}"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="没有 node")
@@ -378,6 +414,7 @@ def test_phone_generation_maps_match_python_profiles_and_catalogs(tmp_path: Path
 
     assert data["hasRecipeTagsModule"] is True
     assert data["tagCatalogGenerations"] == catalog_names.CATALOG_GENERATIONS
+    assert set(data["isolatedCatalogs"]) == set(catalog_names.ISOLATED_CATALOGS)
     expected_profiles = {str(gen): prof.library_generation for gen, prof in datcodec.PROFILES.items()}
     assert data["datLibraryGenerations"] == expected_profiles
     expected_descriptors = {cid: [[name, mask] for name, mask in items] for cid, items in catalog_names.CATALOG_DESCRIPTORS.items()}

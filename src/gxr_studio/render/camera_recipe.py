@@ -5,23 +5,33 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from ..camdata.catalog_names import CAMERA_UNITS, CATALOG_GENERATIONS, resolve_catalog_position
+from ..camdata.catalog_names import CAMERA_UNITS, CATALOG_GENERATIONS, ISOLATED_CATALOGS, resolve_catalog_position
 from ..camdata.datcodec import PROFILES
+from ..camdata.engine_bindings import LIBRARY_CATALOG_IDENTITIES
 from ..camdata.recipe_tags import RecipeTag, decoded_levels, recipe_payload
 from .params import EditError, EditState, RecipeSel, parse_edit
 from .recipes import CameraData, Menu
 
 
+def _loaded_catalog_identity(menu: CameraData) -> str | None:
+    lib = (menu.manifest.get("source") or {}).get("library")
+    if not isinstance(lib, dict):
+        return None
+    sha = lib.get("sha256")
+    return LIBRARY_CATALOG_IDENTITIES.get(sha) if isinstance(sha, str) else None
+
+
 def _catalog_recipe(tag: RecipeTag | None, menu: Menu | None) -> tuple[str, dict[Any, Any]] | None:
     if tag is None:
         return None
-    target = resolve_catalog_position(tag["catalog_identity"], tag["unit"], tag["position"])
+    tag_id = tag["catalog_identity"]
+    target = resolve_catalog_position(tag_id, tag["unit"], tag["position"])
     if target is None:
         return None
-    if (
-        not isinstance(menu, CameraData)
-        or CATALOG_GENERATIONS.get(tag["catalog_identity"]) != PROFILES[menu.manifest["generation"]].library_generation
-    ):
+    if not isinstance(menu, CameraData) or CATALOG_GENERATIONS.get(tag_id) != PROFILES[menu.manifest["generation"]].library_generation:
+        raise EditError("camera_recipe_catalog_missing", "请先导入拍摄时使用的相机配方文件。")
+    loaded_id = _loaded_catalog_identity(menu)
+    if loaded_id is not None and loaded_id != tag_id and (tag_id in ISOLATED_CATALOGS or loaded_id in ISOLATED_CATALOGS):
         raise EditError("camera_recipe_catalog_missing", "请先导入拍摄时使用的相机配方文件。")
     unit = CAMERA_UNITS[tag["unit"]]
     recipes = next(row["recipes"] for row in menu.listing() if row["id"] == unit)

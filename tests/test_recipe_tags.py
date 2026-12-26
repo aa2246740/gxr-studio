@@ -242,6 +242,45 @@ def test_lookup_is_bound_to_identity_unit_and_camera_position():
     assert recipe_name("6bc10fc11e", "28", 76) is None
     assert recipe_name("6bc10fc11e", "MT", 74) is None
     assert recipe_name("6bc10fc11e", "50", 89) is None
+    # Gen2 r1 全量校准库 b3f1ae9a05：在 Leica F1 后新增 Leica Spctra，移除 HNCS LowSat 与 K-PACIFIC（81 描述符，pos 5..85）
+    assert recipe_name("b3f1ae9a05", "50", 23) == "Leica F1"
+    assert recipe_name("b3f1ae9a05", "50", 26) == "Leica Spctra"
+    assert recipe_name("b3f1ae9a05", "28", 27) == "Leica Spctra"
+    assert recipe_name("b3f1ae9a05", "MT", 28) == "Leica Spctra"
+    assert recipe_name("b3f1ae9a05", "50", 29) == "K64"
+    assert recipe_name("b3f1ae9a05", "28", 30) == "K64"
+    assert recipe_name("b3f1ae9a05", "MT", 31) == "K64"
+    assert recipe_name("b3f1ae9a05", "50", 32) == "K25"
+    assert recipe_name("b3f1ae9a05", "50", 35) == "Portra160"
+    assert recipe_name("b3f1ae9a05", "50", 38) == "Gold200"
+    assert recipe_name("b3f1ae9a05", "50", 41) == "Ektachrm100"
+    assert recipe_name("b3f1ae9a05", "50", 44) == "HNCS HiCon"
+    assert recipe_name("b3f1ae9a05", "50", 47) == "Teal Orange"
+    assert recipe_name("b3f1ae9a05", "50", 62) == "K-0815"
+    assert recipe_name("b3f1ae9a05", "50", 65) == "K-KINO"
+    assert recipe_name("b3f1ae9a05", "28", 66) == "K-KINO"
+    assert recipe_name("b3f1ae9a05", "MT", 67) == "K-KINO"
+    assert recipe_name("b3f1ae9a05", "50", 68) == "Forte Chrm"
+    assert recipe_name("b3f1ae9a05", "28", 69) == "Forte Chrm"
+    assert recipe_name("b3f1ae9a05", "MT", 70) == "Forte Chrm"
+    assert recipe_name("b3f1ae9a05", "50", 71) == "Forte DR1"
+    assert recipe_name("b3f1ae9a05", "28", 72) == "Forte DR1"
+    assert recipe_name("b3f1ae9a05", "MT", 73) == "Forte DR1"
+    assert recipe_name("b3f1ae9a05", "50", 74) == "F-CN DR1"
+    assert recipe_name("b3f1ae9a05", "50", 77) == "2 GRNeg DR1"
+    assert recipe_name("b3f1ae9a05", "50", 80) == "4 Std DR1"
+    assert recipe_name("b3f1ae9a05", "50", 83) == "Forte DR2"
+    assert recipe_name("b3f1ae9a05", "28", 84) == "Forte DR2"
+    assert recipe_name("b3f1ae9a05", "MT", 85) == "Forte DR2"
+    assert recipe_name("b3f1ae9a05", "50", 27) is None
+    assert recipe_name("b3f1ae9a05", "28", 28) is None
+    assert recipe_name("b3f1ae9a05", "MT", 26) is None
+    assert recipe_name("b3f1ae9a05", "50", 86) is None
+    # 确认移除项与 DR r2 旧号不互串
+    assert recipe_name("6bc10fc11e", "50", 26) == "K64"
+    assert recipe_name("6bc10fc11e", "50", 74) == "Forte DR1"
+    assert "HNCS LowSat" not in CATALOG_NAMES["b3f1ae9a05"]["50"]
+    assert "K-PACIFIC" not in CATALOG_NAMES["b3f1ae9a05"]["50"]
     assert recipe_payload(None) is None
     assert recipe_payload(parse_recipe_tag(TAG))["name"] == "F-CC"  # root 规则 + 现场标签 R8052696-698：28 06 为 F-CC
     assert recipe_payload(parse_recipe_tag(UNKNOWN))["name"] is None
@@ -260,6 +299,7 @@ def test_lookup_is_bound_to_identity_unit_and_camera_position():
         (250, "0ccc86c19b"),
         (267, "e401e454a6"),
         (280, "6bc10fc11e"),
+        (280, "b3f1ae9a05"),
     ),
 )
 def test_all_registered_names_match_the_sealed_catalog(generation, identity):
@@ -272,9 +312,9 @@ def test_all_registered_names_match_the_sealed_catalog(generation, identity):
 
         raw, library, _, _ = _need_g267_forte()
     elif generation == 280:
-        from test_g280 import _need_g280_dr_r2
+        from test_g280 import _need_g280_dr_r2, _need_g280_gen2_r1
 
-        raw, library, _, _ = _need_g280_dr_r2()
+        raw, library, _, _ = _need_g280_gen2_r1() if identity == "b3f1ae9a05" else _need_g280_dr_r2()
     else:
         from g178_support import need_bundle
 

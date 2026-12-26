@@ -14,7 +14,10 @@ CATALOG_GENERATIONS = {
     "0ccc86c19b": 178,
     "e401e454a6": 178,
     "6bc10fc11e": 178,
+    "b3f1ae9a05": 178,
 }
+# 与同代数其它库参数不兼容、必须严格按目录身份匹配（不可按同名借用）的独立目录。
+ISOLATED_CATALOGS = frozenset({"b3f1ae9a05"})
 
 # 对照 r5.LIBRARY_SHA256 与 r6 profile 登记的库；前四项是两代保留的原生配方。
 _NATIVE = ("GRPos", "GRNeg", "HC BW", "Std")
@@ -60,6 +63,37 @@ _FORTE_LOOKS = ("Forte Chrm",)
 _FORTE = _KUBIK + _FORTE_LOOKS
 _DR_R2_LOOKS = ("Forte DR1", "F-CN DR1", "2 GRNeg DR1", "4 Std DR1", "Forte DR2")
 _DR_R2 = _FORTE + _DR_R2_LOOKS
+# Gen2 r1 (b3f1ae9a05)：在 Leica F1 后插入 Leica Spctra，移除 HNCS LowSat 与 K-PACIFIC（每单元 4 原生 + 27 自定义 = 31 条，81 描述符）。
+_GEN2_R1_LOOKS = (
+    "F-CC",
+    "F-CN",
+    "Provia100F",
+    "M9 STD",
+    "L-Classic",
+    "L-Contemp",
+    "Leica F1",
+    "Leica Spctra",
+    "K64",
+    "K25",
+    "Portra160",
+    "Gold200",
+    "Ektachrm100",
+    "HNCS HiCon",
+    "Teal Orange",
+    "Y2K Plady",
+    "Agfa LeBox",
+    "Acros",
+    "Tri-X 400",
+    "K-0815",
+    "K-KINO",
+    "Forte Chrm",
+    "Forte DR1",
+    "F-CN DR1",
+    "2 GRNeg DR1",
+    "4 Std DR1",
+    "Forte DR2",
+)
+_GEN2_R1 = _NATIVE + _GEN2_R1_LOOKS
 
 # 共享描述符区的全局顺序（pos = effect + 4，effect 为 1-based 下标；各风格按单元掩码 1/2/4 排列）。
 _G176_DESCRIPTORS: tuple[tuple[str, int], ...] = (
@@ -97,6 +131,7 @@ _G178_DESCRIPTORS: tuple[tuple[str, int], ...] = tuple((name, mask) for name in 
 _KUBIK_DESCRIPTORS: tuple[tuple[str, int], ...] = _G178_DESCRIPTORS + tuple((name, mask) for name in _KUBIK_LOOKS for mask in (1, 2, 4))
 _FORTE_DESCRIPTORS: tuple[tuple[str, int], ...] = _KUBIK_DESCRIPTORS + tuple((name, mask) for name in _FORTE_LOOKS for mask in (1, 2, 4))
 _DR_R2_DESCRIPTORS: tuple[tuple[str, int], ...] = _FORTE_DESCRIPTORS + tuple((name, mask) for name in _DR_R2_LOOKS for mask in (1, 2, 4))
+_GEN2_R1_DESCRIPTORS: tuple[tuple[str, int], ...] = tuple((name, mask) for name in _GEN2_R1_LOOKS for mask in (1, 2, 4))
 
 CATALOG_DESCRIPTORS: dict[str, tuple[tuple[str, int], ...]] = {
     "d25d2f0a68": _G176_DESCRIPTORS,
@@ -105,6 +140,7 @@ CATALOG_DESCRIPTORS: dict[str, tuple[tuple[str, int], ...]] = {
     "0ccc86c19b": _KUBIK_DESCRIPTORS,
     "e401e454a6": _FORTE_DESCRIPTORS,
     "6bc10fc11e": _DR_R2_DESCRIPTORS,
+    "b3f1ae9a05": _GEN2_R1_DESCRIPTORS,
 }
 
 CATALOG_NAMES: dict[str, dict[str, tuple[str, ...]]] = {
@@ -118,6 +154,7 @@ CATALOG_NAMES: dict[str, dict[str, tuple[str, ...]]] = {
     "0ccc86c19b": {code: _KUBIK for code in CAMERA_UNITS},
     "e401e454a6": {code: _FORTE for code in CAMERA_UNITS},
     "6bc10fc11e": {code: _DR_R2 for code in CAMERA_UNITS},
+    "b3f1ae9a05": {code: _GEN2_R1 for code in CAMERA_UNITS},
 }
 
 

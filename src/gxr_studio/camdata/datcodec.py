@@ -136,7 +136,7 @@ PROFILES = {
     262: _r6(262, _eb.R6_LIB_KUBIK),
     266: _r6(266, _eb.R6_LIB_KUBIK),
     267: _r6(267, _eb.R6_LIB_KUBIK, _eb.R6_LIB_FORTE),
-    280: _r7(280, _eb.R6_LIB_KUBIK, _eb.R6_LIB_FORTE, _eb.R6_LIB_DR_R2),
+    280: _r7(280, _eb.R6_LIB_KUBIK, _eb.R6_LIB_FORTE, _eb.R6_LIB_DR_R2, _eb.R6_LIB_GEN2_R1),
 }
 
 

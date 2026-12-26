@@ -10,13 +10,14 @@ pub const UNIT_LABELS: [(&str, &str); 3] = [("28", "28mm"), ("50", "50mm"), ("MT
 pub const UNIT_BITS: [(&str, u8); 3] = [("50", 1), ("28", 2), ("MT", 4)];
 
 /// Library generation for each frozen catalog identity; g178/g181/g182/g185/g250 share 178.
-pub const CATALOG_GENERATIONS: [(&str, u32); 6] = [
+pub const CATALOG_GENERATIONS: [(&str, u32); 7] = [
     ("d25d2f0a68", 176),
     ("6a3a5a3c02", 178),
     ("6adf847602", 178),
     ("0ccc86c19b", 178),
     ("e401e454a6", 178),
     ("6bc10fc11e", 178),
+    ("b3f1ae9a05", 178),
 ];
 
 /// Base slots 1..8 in the library RV list.
@@ -49,6 +50,36 @@ const G178_RECORDS: [&str; 19] = [
 const KUBIK_LOOKS: [&str; 3] = ["K-0815", "K-PACIFIC", "K-KINO"];
 const FORTE_LOOKS: [&str; 1] = ["Forte Chrm"];
 const DR_R2_LOOKS: [&str; 5] = [
+    "Forte DR1",
+    "F-CN DR1",
+    "2 GRNeg DR1",
+    "4 Std DR1",
+    "Forte DR2",
+];
+
+const GEN2_R1_RECORDS: [&str; 27] = [
+    "F-CC",
+    "F-CN",
+    "Provia100F",
+    "M9 STD",
+    "L-Classic",
+    "L-Contemp",
+    "Leica F1",
+    "Leica Spctra",
+    "K64",
+    "K25",
+    "Portra160",
+    "Gold200",
+    "Ektachrm100",
+    "HNCS HiCon",
+    "Teal Orange",
+    "Y2K Plady",
+    "Agfa LeBox",
+    "Acros",
+    "Tri-X 400",
+    "K-0815",
+    "K-KINO",
+    "Forte Chrm",
     "Forte DR1",
     "F-CN DR1",
     "2 GRNeg DR1",
@@ -121,6 +152,12 @@ pub fn catalog_generation(identity: &str) -> Option<u32> {
         .find_map(|&(id, generation)| (id == identity).then_some(generation))
 }
 
+/// Catalogs whose 552B parameters diverge from other libraries of the same generation
+/// and therefore must match the loaded `GXRFX.BIN` catalog identity strictly.
+pub fn is_isolated_catalog(identity: &str) -> bool {
+    identity == "b3f1ae9a05"
+}
+
 fn expand_triples(groups: &[&[&'static str]]) -> Vec<(&'static str, u8)> {
     let count: usize = groups.iter().map(|group| group.len()).sum();
     let mut out = Vec::with_capacity(count * 3);
@@ -146,6 +183,7 @@ fn descriptors_for(identity: &str) -> Option<Vec<(&'static str, u8)>> {
             &FORTE_LOOKS,
             &DR_R2_LOOKS,
         ])),
+        "b3f1ae9a05" => Some(expand_triples(&[&GEN2_R1_RECORDS])),
         _ => None,
     }
 }
@@ -401,5 +439,40 @@ mod tests {
         assert_eq!(recipe_name(dr, "28", 76), None);
         assert_eq!(recipe_name(dr, "MT", 74), None);
         assert_eq!(recipe_name(dr, "50", 89), None);
+
+        // Gen2 r1 (b3f1ae9a05): inserts Leica Spctra (26..28), removes HNCS LowSat & K-PACIFIC (81 descriptors, pos 5..85).
+        let gen2 = "b3f1ae9a05";
+        assert_eq!(catalog_generation(gen2), Some(178));
+        assert_eq!(recipe_name(gen2, "50", 23), Some("Leica F1"));
+        assert_eq!(
+            resolve_catalog_position(gen2, "50", 26),
+            Some(CatalogTarget {
+                kind: "record",
+                slot: None,
+                effect: Some(22),
+                name: "Leica Spctra",
+            })
+        );
+        assert_eq!(recipe_name(gen2, "28", 27), Some("Leica Spctra"));
+        assert_eq!(recipe_name(gen2, "MT", 28), Some("Leica Spctra"));
+        assert_eq!(recipe_name(gen2, "50", 29), Some("K64"));
+        assert_eq!(recipe_name(gen2, "50", 44), Some("HNCS HiCon"));
+        assert_eq!(recipe_name(gen2, "50", 47), Some("Teal Orange"));
+        assert_eq!(recipe_name(gen2, "50", 62), Some("K-0815"));
+        assert_eq!(recipe_name(gen2, "50", 65), Some("K-KINO"));
+        assert_eq!(recipe_name(gen2, "28", 69), Some("Forte Chrm"));
+        assert_eq!(recipe_name(gen2, "50", 71), Some("Forte DR1"));
+        assert_eq!(recipe_name(gen2, "28", 72), Some("Forte DR1"));
+        assert_eq!(recipe_name(gen2, "MT", 73), Some("Forte DR1"));
+        assert_eq!(recipe_name(gen2, "50", 74), Some("F-CN DR1"));
+        assert_eq!(recipe_name(gen2, "50", 77), Some("2 GRNeg DR1"));
+        assert_eq!(recipe_name(gen2, "50", 80), Some("4 Std DR1"));
+        assert_eq!(recipe_name(gen2, "50", 83), Some("Forte DR2"));
+        assert_eq!(recipe_name(gen2, "28", 84), Some("Forte DR2"));
+        assert_eq!(recipe_name(gen2, "MT", 85), Some("Forte DR2"));
+        assert_eq!(recipe_name(gen2, "50", 27), None);
+        assert_eq!(recipe_name(gen2, "28", 28), None);
+        assert_eq!(recipe_name(gen2, "MT", 26), None);
+        assert_eq!(recipe_name(gen2, "50", 86), None);
     }
 }

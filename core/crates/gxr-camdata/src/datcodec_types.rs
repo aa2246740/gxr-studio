@@ -308,6 +308,7 @@ pub const PROFILES: &[Profile] = &[
             "1a4810446475633e55771df28d5080ed28769a8850ef68cbde41be75acbad1d2",
             "f4eb8e9e600badcf6cc084dd52f35dc4abb6d76534ec641fcadb52d4d3182207",
             "71c0f6435b75ba6969c0d39878fb4d77103755f583e3e0fc457b405fccc15059",
+            "8a9abbdfa82bda924e01b548d3feceb6690da0f41a14d26106de7f9df4961e24",
         ],
         xdata: true,
         max_ram: R7_MAX_RAM,
