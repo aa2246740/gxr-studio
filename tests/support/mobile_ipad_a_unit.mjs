@@ -5,7 +5,6 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 
 registerHooks({
@@ -95,19 +94,6 @@ test('filmstrip: 1-photo solo group omits header and adds separator after a prev
   );
 });
 
-test('approved copy and inline More order (边框 first)', () => {
-  const exportSrc = readFileSync(new URL('../../mobile/src/app/export_options.ts', import.meta.url), 'utf8');
-  assert.ok(exportSrc.includes('「存到相册」每次都按这里的设置做。'));
-  assert.ok(exportSrc.includes("'好'"));
-
-  const moreSrc = readFileSync(new URL('../../mobile/src/app/more_panel.ts', import.meta.url), 'utf8');
-  const idxFrame = moreSrc.indexOf("key: 'frame'");
-  const idxStamp = moreSrc.indexOf("key: 'stamp'");
-  const idxExport = moreSrc.indexOf("key: 'export'");
-  assert.ok(idxFrame > 0 && idxFrame < idxStamp && idxStamp < idxExport, '边框 must be first in inline MorePanel');
-  assert.ok(!moreSrc.includes("key: 'curves'") && !moreSrc.includes("key: 'calib'"), 'MorePanel keeps strictly the 3 finishing items');
-});
-
 test('gridColumns keeps phone at 3 and iPad thumbnails in 150-200 pt across widths', async () => {
   const { gridColumns } = await import('../../mobile/src/app/layout.ts');
   const { layoutRows } = await import('../../mobile/src/lib/group.ts');
@@ -183,9 +169,6 @@ test('deviceName detects iPadOS via maxTouchPoints + Mac/iPad UA and keeps iPhon
   assert.equal(hdrLine(iphoneUa), '在 iPhone 上看，亮处会更亮，更接近你当时看到的；别的设备照常显示。');
   assert.equal(lutFootnote(ipadDesktopUa), 'LUT 只存在这台 iPad 上，直接套在照片上，不写入相机。');
   assert.equal(lutFootnote(iphoneUa), 'LUT 只存在这台 iPhone 上，直接套在照片上，不写入相机。');
-  const logoSrc = readFileSync(new URL('../../mobile/src/app/logo_sheet.ts', import.meta.url), 'utf8');
-  assert.ok(logoSrc.includes("标志只保存在${thisDevice('的浏览器里')}"), 'logo_sheet must use thisDevice()');
-  assert.ok(!logoSrc.includes('这台手机'), 'logo_sheet must not hardcode 这台手机');
 });
 
 // 放在最后：这一项要装上 mini_dom 的 document，前面几项不碰 DOM。

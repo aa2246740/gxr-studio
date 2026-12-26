@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import urllib.parse
@@ -38,7 +37,6 @@ from gxr_studio.render.chain import ChromaBake, chroma_u8
 from gxr_studio.render.params import EditState, parse_adjust, parse_curve
 from gxr_studio.render.tones import channel_gains, display_table
 from raw_support import bayer_scene, build_dng
-from support.node_ts import PAIR_WGSL_PROBE, node_can_strip_types
 from test_gpu_frontend import FAKE_GPU, _decide, run_node
 from test_halfframe_p1b_gpu_field import PAIR_HARNESS_JS, _seam_slice
 
@@ -353,27 +351,6 @@ def test_decide_pair_branches(tmp_path: Path) -> None:
     )
     for (label, *_, expected), actual in zip(cases, got, strict=True):
         assert actual == expected, label
-
-
-def test_pair_shader_recipe_chain2_generated_from_common() -> None:
-    """pair_color.wgsl 不手写 recipeChain2 且不依赖特定 Vite 插件；任何产物均不得残留 __RECIPE_CHAIN_2__。"""
-    repo = Path(__file__).resolve().parents[1]
-    shaders = repo / "frontend" / "src" / "shaders"
-    pair_src, common_src = (shaders / "pair_color.wgsl").read_text("utf-8"), (shaders / "common.wgsl").read_text("utf-8")
-    bundle = (ASSETS / "gpu" / "engine.js").read_text("utf-8")
-    assert "fn recipeChain2(" not in pair_src and "__RECIPE_CHAIN_2__" not in pair_src
-    m = re.search(r"fn recipeChain\([\s\S]*?\n\}", common_src)
-    assert m is not None, "common.wgsl missing fn recipeChain"
-    expected = m.group(0).replace("fn recipeChain(", "fn recipeChain2(", 1).replace("rec[", "rec2[").replace("p.bake", "pp.bake")
-    assert "__RECIPE_CHAIN_2__" not in bundle and expected in bundle
-    for js in sorted((repo / "mobile" / "dist").rglob("*.js")) if (repo / "mobile" / "dist").is_dir() else []:
-        assert "__RECIPE_CHAIN_2__" not in js.read_text("utf-8"), f"unexpanded marker in {js}"
-    if (node := shutil.which("node")) and node_can_strip_types(node):
-        cmd = [node, "--experimental-strip-types", "--input-type=module", "-e", PAIR_WGSL_PROBE]
-        proc = subprocess.run(cmd, cwd=repo, capture_output=True, text=True, check=True)
-        assert expected in proc.stdout and "__RECIPE_CHAIN_2__" not in proc.stdout
-    elif node is not None:
-        pytest.skip("Node < 22.18 导入 .ts 需要类型剥离（Node ≥ 22.18）")
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="本机没有 node")

@@ -584,15 +584,6 @@ def test_raw_only_export_can_be_hdr(client, volumes):
     assert res["hdr"] is True, res
 
 
-def test_export_form_has_the_hdr_switch():
-    """导出面板：开关叫"HDR"（苹果"照片"的叫法），选中的照片都没有 RAW 时不可用并写明原因，请求里带上 hdr。"""
-    js = (Path(__file__).resolve().parents[1] / "web" / "assets" / "export.js").read_text(encoding="utf-8")
-    assert "toggle('HDR', hdr" in js and "{ disabled: !ok }" in js
-    assert "HDR_NO_RAW = 'HDR 需要 RAW 文件'" in js
-    assert "precise, hdr }" in js
-    assert "r.hdr === false" in js and "r.hdr_note" in js
-
-
 def test_hdr_export_is_named_gxr_hdr_and_only_when_it_was_made(client, hdr_card):
     """HDR 导出叫「原名_gxr_hdr.jpg」，重名加 -2；没做成 HDR 的（只有 JPG、PNG、不支持）仍是普通名字。"""
     _import(client)

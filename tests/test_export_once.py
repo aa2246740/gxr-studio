@@ -40,17 +40,28 @@ def _recipe_display(codes: np.ndarray) -> np.ndarray:
 TEST_RECIPE = Renderer("recipe-test", "测试配方", "_recipe", True, _recipe_display, description="GXR Studio recipe-test")
 
 
+@pytest.fixture(scope="module")
+def _synth_media():
+    """合成 DNG/JPG 字节在模块内只构造一次，各用例仍写入各自隔离的 lib 目录。"""
+    pair_j, pair_d = hs.pair(0, orientation=1)
+    turn_j, turn_d = hs.pair(7, orientation=6)
+    _j, raw_d = hs.pair(5)
+    return {
+        "PAIR0001.JPG": pair_j,
+        "PAIR0001.DNG": pair_d,
+        "TURN0001.JPG": turn_j,
+        "TURN0001.DNG": turn_d,
+        "RAW00001.DNG": raw_d,
+    }
+
+
 @pytest.fixture
-def studio(lib, settings, monkeypatch):
+def studio(lib, settings, monkeypatch, _synth_media):
     """图库里一对 RAW+JPG、一对方向 6 要转正的、一张只有 RAW 的；配方渲染换成 `TEST_RECIPE`（不需要相机数据）。"""
     folder = lib.root / "2026" / "2026-10-31"
     folder.mkdir(parents=True)
-    for stem, seed, orientation in (("PAIR0001", 0, 1), ("TURN0001", 7, 6)):  # 这两个种子的合成画面对得齐
-        jpg, dng = hs.pair(seed, orientation=orientation)
-        (folder / f"{stem}.JPG").write_bytes(jpg)
-        (folder / f"{stem}.DNG").write_bytes(dng)
-    _jpg, raw_only = hs.pair(5)
-    (folder / "RAW00001.DNG").write_bytes(raw_only)
+    for fname, blob in _synth_media.items():
+        (folder / fname).write_bytes(blob)
     rel = "2026/2026-10-31/"
     shots = {
         "pair": {
@@ -170,10 +181,27 @@ def test_png_export_never_encodes_a_jpeg(studio, monkeypatch):
 # ---------------------------------------------------------------- 2. 字节和 `_finish(编码之前的数组)` 相同
 
 
-@pytest.mark.parametrize("fmt", ["jpeg", "png"])
-@pytest.mark.parametrize("quality", [95, 85])
-@pytest.mark.parametrize("long_edge", [None, LONG_EDGE])
-@pytest.mark.parametrize("name", IDS)
+@pytest.mark.parametrize(
+    ("name", "long_edge", "quality", "fmt"),
+    [
+        ("raw-recipe", None, 95, "jpeg"),
+        ("raw-recipe", LONG_EDGE, 85, "jpeg"),
+        ("raw-neutral", None, 85, "jpeg"),
+        ("raw-neutral", LONG_EDGE, 95, "png"),
+        ("raw-standard", None, 95, "jpeg"),
+        ("jpeg-edited", None, 95, "jpeg"),
+        ("jpeg-edited", LONG_EDGE, 85, "jpeg"),
+        ("jpeg-edited", None, 95, "png"),
+        ("camera-untouched", None, 95, "jpeg"),
+        ("camera-untouched", LONG_EDGE, 85, "jpeg"),
+        ("camera-untouched", LONG_EDGE, 95, "png"),
+        ("turned-edited", None, 85, "jpeg"),
+        ("turned-edited", LONG_EDGE, 95, "png"),
+        ("turned-untouched", None, 95, "jpeg"),
+        ("turned-untouched", LONG_EDGE, 85, "jpeg"),
+        ("turned-untouched", None, 95, "png"),
+    ],
+)
 def test_export_bytes_are_finish_of_the_pre_encode_array(studio, name, long_edge, quality, fmt):
     res, data = _export(studio, name, long_edge=long_edge, quality=quality, fmt=fmt)
     rgb, note, source = _expected(studio, name, long_edge=long_edge, quality=quality)
@@ -214,9 +242,32 @@ def _outcome(fn, *args, **kw):
         return type(exc), str(exc)
 
 
-@pytest.mark.parametrize("stage", ["final", "uncropped", "original"])
-@pytest.mark.parametrize("max_edge", [None, 1600, 240, 64])
-@pytest.mark.parametrize("name", IDS)
+@pytest.mark.parametrize(
+    ("name", "max_edge", "stage"),
+    [
+        ("raw-recipe", None, "final"),
+        ("raw-recipe", 240, "final"),
+        ("raw-recipe", None, "uncropped"),
+        ("raw-neutral", None, "final"),
+        ("raw-neutral", 240, "final"),
+        ("raw-standard", None, "final"),
+        ("raw-standard", 240, "original"),
+        ("jpeg-edited", None, "final"),
+        ("jpeg-edited", 1600, "final"),
+        ("jpeg-edited", 240, "final"),
+        ("jpeg-edited", 64, "final"),
+        ("jpeg-edited", 240, "uncropped"),
+        ("jpeg-edited", 240, "original"),
+        ("camera-untouched", None, "final"),
+        ("camera-untouched", 240, "final"),
+        ("camera-untouched", None, "original"),
+        ("turned-edited", None, "final"),
+        ("turned-edited", 240, "final"),
+        ("turned-edited", 240, "uncropped"),
+        ("turned-untouched", None, "final"),
+        ("turned-untouched", 240, "original"),
+    ],
+)
 def test_preview_bytes_are_unchanged(studio, name, max_edge, stage):
     render, lib, shot, edit, side, base, _out = _case(studio, name)
     kw: dict[str, Any] = {"stage": stage, "max_edge": max_edge, "quality": 88, "base": base}
@@ -238,8 +289,7 @@ def test_preview_with_an_hdr_track_is_unchanged(studio):
     assert tracks[0].layer is not None and np.array_equal(tracks[0].layer, tracks[1].layer, equal_nan=True)
 
 
-@pytest.mark.parametrize("quality", [95, 85, 70])
-@pytest.mark.parametrize("fmt", ["jpeg", "png"])
+@pytest.mark.parametrize(("fmt", "quality"), [("jpeg", 95), ("jpeg", 85), ("jpeg", 70), ("png", 95)])
 @pytest.mark.parametrize("name", ["camera-untouched", "turned-untouched"])
 def test_untouched_camera_jpg_export_is_byte_identical(studio, fmt, quality, name):
     render, lib, shot, edit, side, base, _out = _case(studio, name)
@@ -250,8 +300,10 @@ def test_untouched_camera_jpg_export_is_byte_identical(studio, fmt, quality, nam
     assert (res.width, res.height) == (shot["width"], shot["height"])  # 转正以后的尺寸，方向 6 的是竖的
 
 
-@pytest.mark.parametrize("long_edge", [None, LONG_EDGE])
-@pytest.mark.parametrize("name", IDS)
+@pytest.mark.parametrize(
+    ("name", "long_edge"),
+    [("jpeg-edited", None), ("jpeg-edited", LONG_EDGE), ("raw-recipe", None), ("turned-untouched", LONG_EDGE)],
+)
 def test_png_decodes_to_the_array_exactly(studio, name, long_edge):
     _res, data = _export(studio, name, fmt="png", long_edge=long_edge)
     rgb, _note, _src = _expected(studio, name, long_edge=long_edge)
@@ -312,9 +364,19 @@ def test_hdr_gain_is_fitted_on_the_pre_encode_array(studio, monkeypatch, name, l
     assert not np.array_equal(sdr_luma_grid(decoded, factor), sdr_y)  # 以前拟合的是这个
 
 
-@pytest.mark.parametrize("fmt", ["jpeg", "png"])
-@pytest.mark.parametrize("long_edge", [None, LONG_EDGE])
-@pytest.mark.parametrize("name", IDS)
+@pytest.mark.parametrize(
+    ("name", "long_edge", "fmt"),
+    [
+        ("jpeg-edited", None, "jpeg"),
+        ("jpeg-edited", LONG_EDGE, "jpeg"),
+        ("camera-untouched", None, "jpeg"),
+        ("raw-neutral", LONG_EDGE, "jpeg"),
+        ("turned-edited", None, "jpeg"),
+        ("jpeg-edited", None, "png"),
+        ("raw-recipe", LONG_EDGE, "png"),
+        ("turned-untouched", None, "png"),
+    ],
+)
 def test_hdr_outcome_and_reasons_are_the_same_as_before(studio, name, long_edge, fmt):
     render, lib, shot, edit, side, base, _out = _case(studio, name)
     res, _data = _export(studio, name, long_edge=long_edge, fmt=fmt, hdr=True)

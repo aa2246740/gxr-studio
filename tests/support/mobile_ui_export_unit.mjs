@@ -544,7 +544,6 @@ test('failText: core message as is, unknown kinds use the desktop fallback', () 
   assert.equal(failText('core', 'bad_adjust', '请求无效。请刷新页面后重试。'), '请求无效。请刷新页面后重试。');
   assert.equal(failText('core', 'unknown', ''), TEXT.fallback);
   assert.equal(failText('core', 'x', ''), TEXT.fallback);
-  assert.equal('ink' in TEXT, false);
 });
 
 test('border / stamp sidecar, layout logos + GXR_MARK, mapInkError, and packLogoEntries', async () => {

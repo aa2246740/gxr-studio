@@ -121,7 +121,6 @@ def test_mobile_ui_export_hdr_files_match_desktop(tmp_path: Path, pinned_icc: by
         check(before["disabled"] is False and before["checked"] is True, "HDR switch enabled, on by default (U1)")
         check(before["role"] == "switch", "HDR switch announces itself as a switch")
         check("在 iPhone 上看，亮处会更亮，更接近你当时看到的；别的设备照常显示。" in before["text"], "05a HDR line")
-        check("这项下一步做" not in full["sheet"]["text"], "no 下一步做 label on the HDR row")
         check(before["mix"] is not None and before["mix"]["visible"] is True, "mix line visible while HDR is on")
         check(after_off["checked"] is False and after_off["mix"]["visible"] is False, "mix line hidden while HDR is off")
         check(after["checked"] is True and after["mix"]["visible"] is True, "mix line shown once HDR is on")

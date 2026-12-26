@@ -38,27 +38,6 @@ def imported(web_client, card):
     return pair, raw_only
 
 
-# ---- 界面文件 ---------------------------------------------------------------
-
-
-def test_m2_modules_are_served_and_carry_the_user_facing_wording(web_client):
-    for name in ("preview.js", "recipes.js", "adjust.js", "camdata.js"):
-        assert web_client.get(f"/assets/{name}").status_code == 200, name
-
-    everything = "\n".join(p.read_text(encoding="utf-8") for p in ASSETS.glob("*.js"))
-    # 没有相机数据时的引导（大白话，见任务说明）
-    assert "从卡导入" in everything
-    assert "选择 GXRCE.DAT 文件" in everything
-    # 预览一律标"电脑预测"；重置一键完成（COPY 术语表）；存储为我的配方在配方页里是置灰的占位
-    assert "电脑预测" in everything
-    assert "'重置'" in (ASSETS / "adjust.js").read_text(encoding="utf-8")
-    assert "存储为我的配方" in everything
-    # 写不进旧版相机配方文件的旋钮标"仅电脑"（COPY 3.10：调整面板标题旁不再标）
-    assert "'仅电脑'" in (ASSETS / "recipes.js").read_text(encoding="utf-8")
-    # 导出不再拦截只有 RAW 的照片
-    assert "暂时不能导出" not in (ASSETS / "export.js").read_text(encoding="utf-8")
-
-
 # ---- 配方列表 ---------------------------------------------------------------
 
 

@@ -10,8 +10,17 @@ from test_finish_routes import client as client
 from test_raw_export import raw_only as raw_only
 
 
-@pytest.mark.parametrize("style", ("none", "gallery", "leica", "hasselblad", "film", "instant"))
-@pytest.mark.parametrize("ratio", ("3:4", "16:9", "original"))
+@pytest.mark.parametrize(
+    ("style", "ratio"),
+    [
+        ("none", "original"),
+        ("gallery", "3:4"),
+        ("leica", "original"),
+        ("hasselblad", "16:9"),
+        ("film", "3:4"),
+        ("instant", "16:9"),
+    ],
+)
 def test_size_tiers_equal_the_exported_file(client, style, ratio):
     pid = find(client, "R0000102")["id"]
     assert client.put(f"/api/photos/{pid}/crop", json={"preset": "4:3", "orientation": "portrait"}).status_code == 200

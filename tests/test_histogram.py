@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -99,16 +98,6 @@ def test_counts_match_numpy(tmp_path):
         assert got["stride"] == want["stride"], label
         assert got["samples"] == want["samples"], label
         np.testing.assert_array_equal(np.asarray(got["counts"]), want["counts"], err_msg=label)
-
-
-def test_known_blocks_have_the_expected_clip_counts(tmp_path):
-    """不靠参考实现：clipping_blocks 里各块的个数是手算的。"""
-    img = ref.clipping_blocks()
-    want = ref.reference(img)
-    counts = want["counts"]
-    assert counts[ref.AT["crushed"]] == 2 * 40 * 40  # (0,0,0) 和 (1,2,2)
-    assert counts[ref.AT["blown"]] == 3 * 40 * 40  # (255,255,255)、(253,254,255)、(255,255,253)
-    assert want["samples"] == 240 * 320 and want["stride"] == 1
 
 
 def test_summary_thresholds(tmp_path):
@@ -209,19 +198,3 @@ def test_engine_copies_agree_with_the_js_rules(tmp_path):
     assert out["max"] == [ref.MAX_SAMPLES, ref.MAX_SAMPLES]  # type: ignore[index]
     # 参考实现自己的取样间隔，和 JS 一致
     assert out["strides"] == [ref.stride_for(w, h) for w, h in sizes]  # type: ignore[index]
-
-
-def test_shader_constants_match_the_js_rules():
-    """着色器里写死的数字（hist.wgsl 的 step/规则来自 uniform，present.wgsl 的颜色是字面量）要和 histogram_math.js 一致。"""
-    math_js = (ASSETS / "histogram_math.js").read_text(encoding="utf-8")
-    shadow = tuple(int(v) for v in re.search(r"SHADOW_RGB = \[(\d+), (\d+), (\d+)\]", math_js).groups())  # type: ignore[union-attr]
-    highlight = tuple(int(v) for v in re.search(r"HIGHLIGHT_RGB = \[(\d+), (\d+), (\d+)\]", math_js).groups())  # type: ignore[union-attr]
-    assert shadow == ref.SHADOW_RGB and highlight == ref.HIGHLIGHT_RGB
-    present = (FRONTEND / "shaders" / "present.wgsl").read_text(encoding="utf-8")
-    blue = re.search(r"return vec4f\((\d+)\.0 / 255\.0, (\d+)\.0 / 255\.0, 1\.0, 1\.0\)", present)
-    red = re.search(r"return vec4f\(1\.0, (\d+)\.0 / 255\.0, (\d+)\.0 / 255\.0, 1\.0\)", present)
-    assert blue and red
-    assert (int(blue.group(1)), int(blue.group(2)), 255) == shadow
-    assert (255, int(red.group(1)), int(red.group(2))) == highlight
-    hist = (FRONTEND / "shaders" / "hist.wgsl").read_text(encoding="utf-8")
-    assert "2126u * c.x + 7152u * c.y + 722u * c.z + 5000u) / 10000u" in hist

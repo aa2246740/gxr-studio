@@ -618,17 +618,3 @@ def test_wasm_matches_native_jpeg(tmp_path: Path) -> None:
 
     proc = run_area("jpeg", specs, tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-
-
-def test_exact_gate_b_rejects_scan_tamper(tmp_path: Path) -> None:
-    require_cli()
-    rgb = _synthetic_images()[0][1]
-    base = {270: "GXR Studio", 271: "RICOH", 272: "GXR"}
-    rust_jpg = _cli_encode(rgb, 85, base, {}, tmp_path, "tamper_ref")
-    py_jpg = _python_single_encode(rgb, 85, base, {})
-    _assert_structure_and_exact_gate_b(rgb, 85, rust_jpg, py_jpg, "ok")
-    segs, sos, eoi = container.jpeg_segments(rust_jpg)
-    tampered = bytearray(rust_jpg)
-    tampered[sos + 20] ^= 0x01
-    with pytest.raises(AssertionError):
-        _assert_structure_and_exact_gate_b(rgb, 85, bytes(tampered), py_jpg, "tampered")

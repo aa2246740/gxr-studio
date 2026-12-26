@@ -223,38 +223,3 @@ def test_computer_recipe_is_not_applied_to_a_jpg_only_photo():
     assert out["disabled"] == "true"
     assert "需要 RAW" in out["mineTitle"]
     assert out["applied"] is None and out["puts"] == 0
-
-
-def test_recipes_page_says_where_the_recipes_live():
-    lut = (ASSETS / "lut.js").read_text(encoding="utf-8")
-    assert "我的配方 · 电脑上" in lut and "sourceText(r)" in lut
-    assert "相机里自己存的配方不在这一页" in lut
-    recipes = (ASSETS / "recipes.js").read_text(encoding="utf-8")
-    assert "CAMERA_SOURCE" in recipes and "电脑上 · 用 LUT 生成" in recipes
-
-
-# ---- 6. 文档和界面用同一个名字 ------------------------------------------------------------------------
-
-
-def test_docs_use_the_ui_name_for_calibration_data():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "颜色标定（开发用）" not in readme and "导入颜色标定（开发用）" not in readme
-    camdata = (ASSETS / "camdata.js").read_text(encoding="utf-8")
-    assert "导入校准数据" in camdata and "校准数据文件夹" in camdata
-    assert "「校准数据」" in readme and "导入校准数据" in readme
-    for doc in (ROOT / "docs").glob("*.md"):
-        assert "颜色标定（开发用）" not in doc.read_text(encoding="utf-8"), doc.name
-
-
-# ---- 7、8. 图库 -----------------------------------------------------------------------------------
-
-
-def test_gallery_selection_shortcuts_and_no_text_selection():
-    onboarding = (ASSETS / "onboarding.js").read_text(encoding="utf-8")
-    assert "`${mod}点击`" in onboarding and "加选 / 取消一张" in onboarding
-    gallery = (ASSETS / "gallery.js").read_text(encoding="utf-8")
-    assert "tick || e.metaKey || e.ctrlKey" in gallery
-    css = (ASSETS / "app.css").read_text(encoding="utf-8")
-    assert ".library { user-select: none" in css
-    assert ".library input, .library textarea, .library select { user-select: text" in css
-    assert ".grid.single-day .day > h3" in css and "single-day" in gallery

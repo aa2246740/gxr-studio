@@ -46,11 +46,6 @@ def test_descriptions_only_use_the_words_the_measurement_rule_defines():
     out = scene("model")
     used = {word for text in out["texts"] for word in text.split("，")}
     assert used <= ALLOWED_WORDS, used - ALLOWED_WORDS
-    model = (ASSETS / "look_model.js").read_text(encoding="utf-8")
-    rules = ("≥ 1.15 → 饱和度高", "0.75–0.9 → 饱和度略低", "≤ 0.75 → 饱和度低", "→ 黑白")
-    rules += ("≥ 1.3 → 对比高", "≤ 0.8 → 对比低", "→ 偏亮", "→ 偏暗", "→ 偏暖")
-    for rule in rules:
-        assert rule in model, rule
 
 
 @needs_node
@@ -164,14 +159,6 @@ def test_uncalibrated_moves_under_the_chosen_recipe():
     assert plain["calib"] is None and plain["cur"] is None
 
 
-def test_uncalibrated_chip_is_not_on_the_photo():
-    preview = (ASSETS / "preview.js").read_text(encoding="utf-8")
-    assert "text: '未校准'" not in preview and "uncalibratedReason" not in preview
-    recipes = (ASSETS / "recipes.js").read_text(encoding="utf-8")
-    assert "uncalibratedReason(view, photoUnit)" in recipes and "未校准：颜色可能有些偏差" in recipes
-    assert recipes.index("if (ed.recipe) {") < recipes.index("calib-note")  # 只在选了配方时才有这一行
-
-
 @needs_node
 def test_other_unit_recipes_are_listed_greyed_with_a_way_forward():
     out = scene("panel-mount-plain")
@@ -195,11 +182,6 @@ def test_jpg_only_says_why_in_one_plain_line():
     none = scene("panel-jpg-none")
     assert "配方需要 RAW 文件" in none["text"]
     assert out["otherKey"] == [False, False]
-
-
-def test_router_accepts_a_unit_parameter_on_the_recipes_page():
-    router = (ASSETS / "router.js").read_text(encoding="utf-8")
-    assert "h.startsWith('#/recipes?')" in router
 
 
 @needs_node

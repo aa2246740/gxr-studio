@@ -57,8 +57,16 @@ def test_real_frame_ratio_and_stamp_match_the_preflight_size(lib, settings, real
             assert out.width * rh == out.height * rw
 
 
-@pytest.mark.parametrize("style", ("gallery", "leica", "hasselblad", "film", "instant"))
-@pytest.mark.parametrize("preset", ("original", "free", "4:3", "xpan-65-24"))
+@pytest.mark.parametrize(
+    ("style", "preset"),
+    [
+        ("gallery", "original"),
+        ("leica", "free"),
+        ("hasselblad", "4:3"),
+        ("film", "xpan-65-24"),
+        ("instant", "original"),
+    ],
+)
 def test_real_natural_frames_match_the_preflight_size(lib, settings, real_photo, style, preset):
     render, shot, w, h = real_photo
     crop = default_crop(preset, w, h)

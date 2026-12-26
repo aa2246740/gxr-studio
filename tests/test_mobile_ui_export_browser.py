@@ -378,12 +378,12 @@ def test_mobile_ui_export_flows(tmp_path: Path) -> None:
 
     single = steps["single"]
     check(single["editorButton"] == "存到相册", "editor button is one-tap 存到相册")
-    check("导出 0 张" in single["selectBar"] and "导出 0 张 · 下一步做" not in single["selectBar"], "selection bar export without 下一步做")
+    check("导出 0 张" in single["selectBar"], "selection bar export label")
     check(" × " in single["sizeOriginal"] and single["sizeOriginal"].endswith("像素") or "像素 · " in single["sizeOriginal"], "size line")
     check(single["sizeSmall"].startswith("1600 × ") or " × 1600 像素" in single["sizeSmall"], "small tier is 1600 on the long edge")
     check("未导入相机配方文件时，导出不会带上相机配方效果" in single["sheetText"], "no-recipe-file guide")
     check("导出选项" in single["sheetText"] and "点「存储图像」" in single["sheetText"], "one-photo 导出选项 title and footnote")
-    check("这项下一步做" not in single["sheetText"] and "亮处会更亮" in single["sheetText"], "HDR row live (ui-m3-hdr)")
+    check("亮处会更亮" in single["sheetText"], "HDR row live (ui-m3-hdr)")
 
     stop = steps["stop"]
     check(stop["stopped"]["phase"] == "stopped" and stop["stopped"]["staged"] == 2, "stop after 2 of 5 keeps 2 files")

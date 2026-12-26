@@ -280,12 +280,6 @@ def test_queued_export_taps_share_one_wait() -> None:
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-2000:]
 
 
-def test_export_wait_is_short_and_matches_the_source() -> None:
-    src = (REPO / "mobile" / "src" / "app" / "export_calib_wait.ts").read_text(encoding="utf-8")
-    assert f"export const CALIB_WAIT_MS = {CALIB_WAIT_MS};" in src
-    assert 1000 <= CALIB_WAIT_MS <= 6000
-
-
 @pytest.mark.browser_serial
 def test_export_started_while_the_default_downloads_waits_for_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """默认校准还在路上（开发服务器压着不回）时点导出：落定了就按它导出，和落定后再导出的字节一样；

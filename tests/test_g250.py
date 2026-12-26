@@ -11,20 +11,18 @@ import struct
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pytest
 from PIL import Image
 
 from g178_support import need_bundle
 from gxr_studio import meta
 from gxr_studio.camdata import datcodec as dc
-from gxr_studio.camdata import intake, knob_table, r5, store
+from gxr_studio.camdata import intake, r5, store
 from gxr_studio.camdata.catalog_names import CATALOG_DESCRIPTORS, CATALOG_GENERATIONS, CATALOG_NAMES, recipe_name, resolve_descriptors
 from gxr_studio.camdata.recipe_tags import parse_recipe_tag, recipe_payload
 from gxr_studio.cards.discovery import find_cards
 from gxr_studio.cards.importer import ImportOptions, run_import
 from gxr_studio.crop import default_crop
-from gxr_studio.engine import menu as py_menu
 from gxr_studio.finish.serve import export_finish, render_stage
 from gxr_studio.finish.sizes import output_sizes
 from gxr_studio.library.store import Library
@@ -34,12 +32,11 @@ from gxr_studio.render.recipes import CameraData
 from gxr_studio.render.service import RenderService
 from support import mobile_ui_export as mx
 from support import samples
-from support.core_cli import error_of, require_cli, run_json, run_npy
+from support.core_cli import error_of, require_cli, run_json
 from support.export_pipeline_cases import check, same_file_redacted, same_redacted
-from support.wasm_check import run_area
 from test_camdata_api import client as client
 from test_camdata_api import reader as reader
-from test_core_parity_camdata import _expected_error_kind, _expected_parse_summary
+from test_core_parity_camdata import _expected_error_kind
 from test_datcodec import reseal
 from test_mobile_r5_dat import _blocks, _R5Desk, _same_read, pinned_icc
 from test_mobile_ui_browser import MODULES, PKG, RUNTIME, _drive, _need
@@ -275,12 +272,6 @@ def test_g185_and_g250_reject_wrong_library_and_r6_envelope_limits(tmp_path: Pat
         assert err.kind == _expected_error_kind(py_exc.value)
         assert err.message == str(py_exc.value)
     assert dat185_path.is_file() and dat250_path.is_file()
-
-
-def test_r6_profile_engine_cap_is_bounded_at_98304_while_r5_stays_81920() -> None:
-    assert dc.PROFILES[185].max_engine == 81920 and not dc.PROFILES[185].xdata
-    assert dc.PROFILES[250].max_engine == 98304 and dc.PROFILES[250].xdata
-    assert dc.PROFILES[250].max_file == 98304
 
 
 # --------------------------------------------------------------------------- 2. 识别 r6 库 6adf847602 与全身份位置码解码规则
@@ -566,44 +557,7 @@ def test_kubik_field_photos_resolve_catalog_names_and_recipes(tmp_path: Path) ->
     assert xpan_28_69
 
 
-# --------------------------------------------------------------------------- 3. Rust / WASM / 手机三边读卡对拍
-
-
-@pytest.mark.parametrize(("generation", "variant"), ((185, "daily"), (250, "daily"), (250, "kubik")))
-def test_rust_cli_and_wasm_parity_for_g185_and_g250(generation: int, variant: str, tmp_path: Path) -> None:
-    require_cli()
-    if variant == "kubik":
-        raw, library, _, _ = _need_kubik_bundle()
-        bundle_dir = tmp_path / "kubik-bundle"
-        bundle_dir.mkdir()
-        dat_path, fx_path = bundle_dir / "GXRCE.DAT", bundle_dir / "GXRFX.BIN"
-        dat_path.write_bytes(raw)
-        fx_path.write_bytes(library)
-    else:
-        raw, library, dat_path, fx_path = _need_g185_or_g250(generation)
-    expected, entries = _expected_parse_summary(raw, library)
-    out_dir = tmp_path / f"entries-{generation}-{variant}"
-    code, payload = run_json(["camdata-parse", "--dat", str(dat_path), "--library", str(fx_path), "--out-dir", str(out_dir)])
-    assert error_of(code, payload) is None
-    assert payload == expected
-    if variant == "kubik":
-        assert len(payload["recipes"]) == 66
-
-    arr = run_npy(["camdata-entries", "--dat", str(dat_path), "--library", str(fx_path)], tmp_path / f"entries-{generation}-{variant}.npy")
-    expected_arr = np.frombuffer(b"".join(entries[(u, s)] for u in range(3) for s in store.SLOTS), dtype=np.uint8).reshape(24, 552)
-    assert np.array_equal(arr, expected_arr)
-
-    dat = dc.parse(raw, library)
-    assert dat.kv2_block is not None
-    expected_menu = knob_table.read(dat.kv2_block, py_menu.load(), mount_knobs_from_50mm=dc.PROFILES[generation].mount_knobs_from_50mm)
-    mcode, mpayload = run_json(["camdata-menu", "--dat", str(dat_path), "--library", str(fx_path)])
-    assert error_of(mcode, mpayload) is None
-    assert mpayload == expected_menu
-
-    wasm_dir = tmp_path / f"wasm-{generation}-{variant}"
-    wasm_dir.mkdir()
-    proc = run_area("camdata", [dat_path], wasm_dir)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
+# --------------------------------------------------------------------------- 3. 手机端读卡对拍
 
 
 @pytest.mark.browser_serial

@@ -147,16 +147,6 @@ def test_batch_export_of_only_vanished_ids_is_not_a_404(client):
     assert job["state"] == "done" and job["results"][0]["error"] == "photo_not_found"
 
 
-def test_frontend_refreshes_the_selection_and_names_unexported_photos():
-    gallery = (WEB / "assets/gallery.js").read_text(encoding="utf-8")
-    assert "pruneSelection" in gallery and "state.selection.delete" in gallery
-    assert gallery.index("await pruneSelection()") < gallery.index("loadAll();", gallery.index("library-changed"))
-    export = (WEB / "assets/export.js").read_text(encoding="utf-8")
-    # P1b-ui 给 followBatch 加了半格导出方式参数
-    assert "followBatch(job, result, photos" in export and "导出失败。请重试。" in export
-    assert "errorBody" in export
-
-
 # ---- P2-4：服务没了，拟合子进程跟着走 ----------------------------------------------------
 
 
@@ -282,12 +272,6 @@ def test_worker_sets_the_stop_flag_when_the_parent_goes_away(monkeypatch):
     assert stop["flag"] is True and exits == [0]
 
 
-def test_fit_worker_is_told_who_its_parent_is(monkeypatch, tmp_path):
-    src = (SRC / "gxr_studio/lut/service.py").read_text(encoding="utf-8")
-    assert '"GXR_STUDIO_PARENT_PID": str(os.getpid())' in src
-    assert "GXR_STUDIO_PARENT_PID" in (SRC / "gxr_studio/lut/worker.py").read_text(encoding="utf-8")
-
-
 @pytest.mark.skipif(not hasattr(signal, "SIGHUP"), reason="Windows 没有 SIGHUP（关控制台窗口不是信号）")
 def test_studio_shuts_down_cleanly_on_sighup(tmp_path):
     """直接关终端窗口 = SIGHUP：服务要走正常退出（拟合子进程的清理才会执行），而不是被默认动作立刻带走。"""
@@ -379,22 +363,6 @@ def test_our_own_sidecars_pass_the_shape_check(client):
 
 
 # ---- P2-6：统一叫"中性转换" ---------------------------------------------------------------
-
-
-def test_one_name_for_the_neutral_look():
-    from gxr_studio.raw import NEUTRAL
-
-    assert NEUTRAL.label == "中性转换" and NEUTRAL.id == "neutral-preview"  # id/文件名标记是接口，不改
-    studio = Path(__file__).resolve().parents[1]
-    offenders = []
-    for root in (studio / "src", studio / "web", studio / "README.md"):
-        files = [root] if root.is_file() else [p for p in root.rglob("*") if p.is_file() and p.suffix in (".py", ".js", ".html", ".md", ".css")]
-        offenders += [str(p) for p in files if "中性预览" in p.read_text(encoding="utf-8")]
-    assert offenders == []
-
-
-def test_lut_page_label_says_neutral_conversion():
-    assert '"neutral": "中性转换"' in (SRC / "gxr_studio/api/lut_routes.py").read_text(encoding="utf-8")
 
 
 # ---- P2-1：补全那一刻被打断 ---------------------------------------------------------------

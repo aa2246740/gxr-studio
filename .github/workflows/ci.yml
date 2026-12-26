@@ -49,7 +49,7 @@ jobs:
           version: 10.33.2
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - uses: actions/cache@v6
@@ -80,7 +80,7 @@ jobs:
           version: 10.33.2
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
           cache: pnpm
           cache-dependency-path: mobile/pnpm-lock.yaml
       - uses: dtolnay/rust-toolchain@v1
@@ -129,7 +129,10 @@ jobs:
           python-version: "3.14"
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: "1.93.1"
       - uses: actions/download-artifact@v8
         with:
           name: core-mobile-dist
@@ -138,10 +141,15 @@ jobs:
       - name: Run compute shard ${{ matrix.shard }}
         env:
           GXR_REQUIRE_CORE: "1"
-          GXR_REQUIRE_GPU_TEST: "1"
+          GXR_TEST_WEIGHTS: "scripts/test_weights.json"
         run: |
           uv run --frozen python - <<'PY'
           import os, subprocess, sys
+          from pathlib import Path
+
+          sys.path.insert(0, "scripts")
+          import run_tests_plan as plan_mod
+
           shard = int("${{ matrix.shard }}")
           total = 3
           col = subprocess.check_output(
@@ -149,11 +157,10 @@ jobs:
               text=True,
           )
           normal = [line.split(" ", 2)[2] for line in col.splitlines() if line.startswith("NODEID normal ")]
-          by_file: dict[str, list[str]] = {}
-          for nid in normal:
-              by_file.setdefault(nid.split("::", 1)[0], []).append(nid)
-          files = sorted(by_file)
-          mine = [nid for idx, f in enumerate(files) if idx % total == shard for nid in by_file[f]]
+          shards = plan_mod.shard_plan(normal, total, Path("."), os.environ)
+          mine = shards[shard] if shard < len(shards) else []
+          if not mine:
+              sys.exit(0)
           plan = f"/tmp/ci-compute-{shard}.txt"
           open(plan, "w", encoding="utf-8").write("\n".join(mine) + "\n")
           env = {**os.environ, "COVERAGE_FILE": f".coverage.shard{shard}"}
@@ -196,7 +203,7 @@ jobs:
           version: 10.33.2
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
           cache: pnpm
           cache-dependency-path: mobile/pnpm-lock.yaml
       - uses: actions/download-artifact@v8
@@ -208,10 +215,15 @@ jobs:
       - name: Run browser lane ${{ matrix.lane }}
         env:
           GXR_REQUIRE_CORE: "1"
-          GXR_REQUIRE_GPU_TEST: "1"
+          GXR_TEST_WEIGHTS: "scripts/test_weights.json"
         run: |
           uv run --frozen python - <<'PY'
           import os, subprocess, sys
+          from pathlib import Path
+
+          sys.path.insert(0, "scripts")
+          import run_tests_plan as plan_mod
+
           lane = int("${{ matrix.lane }}")
           total = 2
           col = subprocess.check_output(
@@ -223,11 +235,11 @@ jobs:
               for line in col.splitlines()
               if line.startswith(("NODEID browser ", "NODEID alone "))
           ]
-          by_file: dict[str, list[str]] = {}
-          for nid in browser:
-              by_file.setdefault(nid.split("::", 1)[0], []).append(nid)
-          files = sorted(by_file)
-          mine = [nid for idx, f in enumerate(files) if idx % total == lane for nid in by_file[f]]
+          alone = [line.split(" ", 2)[2] for line in col.splitlines() if line.startswith("NODEID alone ")]
+          lanes, solo = plan_mod.lane_plan(browser, alone, total, Path("."), os.environ)
+          mine = list(lanes[lane]) if lane < len(lanes) else []
+          if lane == 0:
+              mine.extend(solo)
           if not mine:
               sys.exit(0)
           plan = f"/tmp/ci-browser-{lane}.txt"
@@ -288,14 +300,40 @@ jobs:
           python-version: "3.14"
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
       - run: uv sync --frozen
-      - name: Run macOS GPU and exclusive suite
+      - name: Run macOS WebGPU and exclusive checks
         env:
-          PYTEST_ADDOPTS: "--force-reruns 0 --durations=20 -o faulthandler_timeout=300"
+          PYTEST_ADDOPTS: >-
+            --force-reruns 0 --durations=20 -o faulthandler_timeout=300
+            tests/test_gpu_parity.py
+            tests/test_gpu_warp_parity.py
+            tests/test_gpu_export_size.py
+            tests/test_gpu_frontend.py
+            tests/test_gpu_browser_selection.py
+            tests/test_histogram_gpu.py
+            tests/test_hdr_preview_shader.py
+            tests/test_hdr_preview_canvas.py
+            tests/test_halfframe_p1b_gpu.py
+            tests/test_halfframe_p1b_gpu_field.py
+            tests/test_unit_calibration_gpu.py
+            tests/test_viewer_browser.py
+            tests/test_histogram_browser.py
+            tests/test_warp_browser.py
+            tests/test_look_cards_browser.py
+            tests/test_frame_navigation_browser.py
+            tests/test_custom_logo_browser.py
+            tests/test_crop_property.py
+            tests/test_raw_export.py
+            tests/test_render.py
+            tests/test_lut.py
+            tests/test_platform_io.py
+            tests/test_mobile_ui_group_unit.py
           GXR_REQUIRE_GPU_TEST: "1"
           GXR_CHROME: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
           GXR_BROWSER_LANES: "2"
+          GXR_NO_COV: "1"
+          GXR_TEST_WEIGHTS: "scripts/test_weights.json"
         run: uv run --frozen python -I scripts/run_tests.py
 
   security-report:

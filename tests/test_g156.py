@@ -29,18 +29,6 @@ PACKAGES = (
 )
 
 
-def test_parent_helpers_load_without_writing_bytecode(tmp_path, monkeypatch):
-    parent = tmp_path / "parent"
-    parent.mkdir()
-    path = parent / "parent_helper.py"
-    path.write_text("answer = 42\n", encoding="utf-8")
-    monkeypatch.setattr(sys, "dont_write_bytecode", False)
-    original = sys.dont_write_bytecode
-    assert t.load_by_path("read_only_parent_helper", path).answer == 42
-    assert sys.dont_write_bytecode is original
-    assert list(parent.iterdir()) == [path]
-
-
 def need_package(name):
     _name, generation, digest = next(p for p in PACKAGES if p[0] == name)
     path = t.REPO / f"firmware/package_v310_{name}/GXRCE.DAT"

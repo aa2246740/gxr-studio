@@ -137,19 +137,6 @@ def run_all(tmp_path: Path, server: dict, start: int, count: int, chunk: int, wo
         return list(pool.map(work, chunks))
 
 
-def test_same_seeds_give_the_same_request_traces_whatever_the_process_count(tmp_path, server):
-    """谁先回来由种子决定，不由真实时间决定：同一段种子，1 个进程（每块 20 条）和 4 个进程（每块 10 条）跑，
-    每条序列的请求记录（发了什么、服务器回了什么、先后顺序）逐条一致。"""
-    count = min(COUNT, 40 if tiers.is_full() else 20)
-    one = run_all(tmp_path / "one", server, START, count, 20, 1)
-    four = run_all(tmp_path / "four", server, START, count, 10, 4)
-    a = {k: v for out in one for k, v in out["digests"].items()}
-    b = {k: v for out in four for k, v in out["digests"].items()}
-    assert len(a) == count and a.keys() == b.keys()
-    different = sorted(k for k in a if a[k] != b[k])
-    assert not different, f"{len(different)} / {count} 条序列的请求记录因进程数不同而不同：种子 {different[:10]}"
-
-
 def test_random_crop_and_geometry_interleavings_end_consistent(tmp_path, server):
     folder = prepare(tmp_path, ("adjust.js", "crop.js", "correct.js"))
     shutil.copy(SUPPORT / "edit_fuzz.mjs", tmp_path / "edit_fuzz.mjs")

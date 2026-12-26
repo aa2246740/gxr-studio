@@ -17,6 +17,8 @@
 
 from __future__ import annotations
 
+import json
+import math
 import os
 import statistics
 import xml.etree.ElementTree as ET
@@ -25,6 +27,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 TIMES_ENV = "GXR_TEST_TIMES_JUNIT"
+WEIGHTS_ENV = "GXR_TEST_WEIGHTS"
 STOP_ENV = "GXR_STOP_ON_FAILURE"
 CHANGED_ENV = "GXR_CHANGED_TESTS"
 LANES_ENV = "GXR_BROWSER_LANES"
@@ -74,52 +77,133 @@ def _match(classname: str, keys: Mapping[str, str]) -> str | None:
     return None
 
 
+def _weights_json(path: str) -> tuple[dict[str, float], dict[str, float], float | None] | str:
+    """读取提交的轻量耗时权重 JSON（files / nodes / median_case_s）。读不了或格式不对返回原因。"""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return f"读不了（{type(exc).__name__}）"
+    if not isinstance(data, dict):
+        return "格式不对（根不是对象）"
+
+    def _clean_map(raw: object) -> dict[str, float]:
+        if not isinstance(raw, dict):
+            return {}
+        out: dict[str, float] = {}
+        for k, v in raw.items():
+            if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0:
+                out[k] = float(v)
+        return out
+
+    files = _clean_map(data.get("files"))
+    nodes = _clean_map(data.get("nodes"))
+    raw_med = data.get("median_case_s")
+    med = (
+        float(raw_med)
+        if isinstance(raw_med, (int, float)) and not isinstance(raw_med, bool) and math.isfinite(raw_med) and raw_med >= 0
+        else None
+    )
+    if not files and not nodes:
+        return "里面没有权重"
+    return files, nodes, med
+
+
 def file_weights(grouped: Mapping[str, list[str]], env: Mapping[str, str]) -> dict[str, float] | None:
-    """每个测试文件的预计秒数。None 表示回退到按用例数分片。"""
+    """每个测试文件的预计秒数。优先 GXR_TEST_TIMES_JUNIT，其次 GXR_TEST_WEIGHTS，都不可用时回退按用例数分片。"""
     path = env.get(TIMES_ENV, "").strip()
+    if path:
+        cases = _junit_cases(path)
+        if not isinstance(cases, str):
+            keys = {_module_key(file_part): file_part for file_part in grouped}
+            seconds: dict[str, float] = {}
+            for classname, _name, spent in cases:
+                found = _match(classname, keys)
+                if found is not None:
+                    seconds[found] = seconds.get(found, 0.0) + spent
+            median = statistics.median(spent for _classname, _name, spent in cases)
+            missing = len(grouped) - len(seconds)
+            print(
+                f"按 {TIMES_ENV} 的用时分片：{len(seconds)} 个文件有时间，{missing} 个没有，按用例数 × 中位数 {median:.3f} 秒估计。",
+                flush=True,
+            )
+            return {file_part: seconds.get(file_part, len(items) * median) for file_part, items in grouped.items()}
+        print(f"{TIMES_ENV} {cases}，尝试静态权重或按用例数分片。", flush=True)
+
+    wpath = env.get(WEIGHTS_ENV, "").strip()
+    if wpath:
+        loaded = _weights_json(wpath)
+        if not isinstance(loaded, str):
+            files_map, _nodes_map, med = loaded
+            if files_map:
+                matched = {f: files_map[f] for f in grouped if f in files_map}
+                median = med if med is not None else statistics.median(files_map.values())
+                missing = len(grouped) - len(matched)
+                print(
+                    f"按 {WEIGHTS_ENV} 的权重分片：{len(matched)} 个文件有权重，{missing} 个没有，按用例数 × 中位数 {median:.3f} 秒估计。",
+                    flush=True,
+                )
+                return {file_part: matched.get(file_part, len(items) * median) for file_part, items in grouped.items()}
+        else:
+            print(f"{WEIGHTS_ENV} {loaded}，按用例数分片。", flush=True)
+            return None
+
     if not path:
         print(f"{TIMES_ENV} 没有设置，按用例数分片。", flush=True)
-        return None
-    cases = _junit_cases(path)
-    if isinstance(cases, str):
-        print(f"{TIMES_ENV} {cases}，按用例数分片。", flush=True)
-        return None
-    keys = {_module_key(file_part): file_part for file_part in grouped}
-    seconds: dict[str, float] = {}
-    for classname, _name, spent in cases:
-        found = _match(classname, keys)
-        if found is not None:
-            seconds[found] = seconds.get(found, 0.0) + spent
-    median = statistics.median(spent for _classname, _name, spent in cases)
-    missing = len(grouped) - len(seconds)
-    print(
-        f"按 {TIMES_ENV} 的用时分片：{len(seconds)} 个文件有时间，{missing} 个没有，按用例数 × 中位数 {median:.3f} 秒估计。",
-        flush=True,
-    )
-    return {file_part: seconds.get(file_part, len(items) * median) for file_part, items in grouped.items()}
+    return None
 
 
 def node_weights(node_ids: list[str], env: Mapping[str, str]) -> dict[str, float] | None:
-    """每个 node id 自己的预计秒数（同一 node id 在 JUnit 里出现几次就加起来）。None 表示回退到按用例数分。"""
+    """每个 node id 自己的预计秒数。优先 GXR_TEST_TIMES_JUNIT，其次 GXR_TEST_WEIGHTS，否则回退按用例数分道。"""
     path = env.get(TIMES_ENV, "").strip()
+    if path:
+        cases = _junit_cases(path)
+        if not isinstance(cases, str):
+            times: dict[tuple[str, str], float] = {}
+            for classname, name, spent in cases:
+                times[(classname, name)] = times.get((classname, name), 0.0) + spent
+            median = statistics.median(spent for _classname, _name, spent in cases)
+            keys = {node_id: _case_key(node_id) for node_id in node_ids}
+            found = sum(1 for key in keys.values() if key in times)
+            print(
+                f"按 {TIMES_ENV} 的用时分道：{found} 个用例有时间，{len(keys) - found} 个没有，按中位数 {median:.3f} 秒估计。",
+                flush=True,
+            )
+            return {node_id: times.get(key, median) for node_id, key in keys.items()}
+        print(f"{TIMES_ENV} {cases}，尝试静态权重或按用例数分道。", flush=True)
+
+    wpath = env.get(WEIGHTS_ENV, "").strip()
+    if wpath:
+        loaded = _weights_json(wpath)
+        if not isinstance(loaded, str):
+            files_map, nodes_map, med = loaded
+            if nodes_map or files_map:
+                by_file_counts = Counter(_file_of(nid) for nid in node_ids)
+                median = (
+                    statistics.median(nodes_map.values()) if nodes_map else (med if med is not None else statistics.median(files_map.values()))
+                )
+                out: dict[str, float] = {}
+                found = 0
+                for nid in node_ids:
+                    if nid in nodes_map:
+                        out[nid] = nodes_map[nid]
+                        found += 1
+                    elif (fp := _file_of(nid)) in files_map:
+                        out[nid] = files_map[fp] / max(1, by_file_counts[fp])
+                        found += 1
+                    else:
+                        out[nid] = median
+                print(
+                    f"按 {WEIGHTS_ENV} 的权重分道：{found} 个用例有权重，{len(node_ids) - found} 个没有，按中位数 {median:.3f} 秒估计。",
+                    flush=True,
+                )
+                return out
+        else:
+            print(f"{WEIGHTS_ENV} {loaded}，按用例数分道。", flush=True)
+            return None
+
     if not path:
         print(f"{TIMES_ENV} 没有设置，按用例数分道。", flush=True)
-        return None
-    cases = _junit_cases(path)
-    if isinstance(cases, str):
-        print(f"{TIMES_ENV} {cases}，按用例数分道。", flush=True)
-        return None
-    times: dict[tuple[str, str], float] = {}
-    for classname, name, spent in cases:
-        times[(classname, name)] = times.get((classname, name), 0.0) + spent
-    median = statistics.median(spent for _classname, _name, spent in cases)
-    keys = {node_id: _case_key(node_id) for node_id in node_ids}
-    found = sum(1 for key in keys.values() if key in times)
-    print(
-        f"按 {TIMES_ENV} 的用时分道：{found} 个用例有时间，{len(keys) - found} 个没有，按中位数 {median:.3f} 秒估计。",
-        flush=True,
-    )
-    return {node_id: times.get(key, median) for node_id, key in keys.items()}
+    return None
 
 
 def changed_first(node_ids: list[str], root: Path, env: Mapping[str, str]) -> list[str]:

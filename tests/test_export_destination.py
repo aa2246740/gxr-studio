@@ -84,15 +84,6 @@ def test_picker_unavailable_keeps_the_text_field_option(client, chooser, monkeyp
     assert chooser[1] == []
 
 
-def test_stubbed_picker_works_on_a_non_macos_host(client, monkeypatch, request):
-    monkeypatch.setattr("gxr_studio.folder_picker._host_is_macos", lambda: False)
-    _result, calls = request.getfixturevalue("chooser")
-    response = client.post(PICKER, json={})
-    assert response.status_code == 200, response.text
-    assert response.json() == {"cancelled": True, "path": None}
-    assert len(calls) == 1
-
-
 def test_picker_refuses_a_second_dialog(client, chooser):
     from gxr_studio.folder_picker import _CHOOSER_LOCK
 

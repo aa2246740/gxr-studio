@@ -537,11 +537,6 @@ def test_wrong_half_dng_with_dark_first_half_and_skipped_first_jpeg_refused() ->
     assert err.value.reason == "not_aligned"
 
 
-def test_dead_halfframe_pair_hdr_note_removed() -> None:
-    """P3-2：已废弃的 halfframe_pair 文案应从 HDR_NOTES 删除。"""
-    assert "halfframe_pair" not in HDR_NOTES
-
-
 def test_pending_skips_resolve_diptych_for_non_target_and_known_non_diptych_unsupported_singles(
     lib: Library,
     monkeypatch: pytest.MonkeyPatch,

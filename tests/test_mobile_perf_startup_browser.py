@@ -101,11 +101,8 @@ def test_cold_open_fetches_wasm_once_in_chromium_and_webkit(tmp_path: Path) -> N
 
 
 def test_start_screen_interactive_before_editor_chunk_and_engine_create(tmp_path: Path) -> None:
-    """开始页在编辑器/导出分包与 Engine.create 运行前即可交互，且不包含 SW 构建或注册。"""
+    """开始页在编辑器/导出分包与 Engine.create 运行前即可交互。"""
     _prereq()
-    assert not (DIST / "sw.js").exists(), "mobile/dist/sw.js must not be generated on perf-startup branch"
-    index_html = (DIST / "index.html").read_text(encoding="utf-8")
-    assert "data-gxr-build" not in index_html, "SW-only data-gxr-build attribute must not be stamped into index.html"
 
     # 导入两张以停在图库测开始页与手动点开编辑器（单张导入会直进编辑器，在快机器上会与点击 .cell 竞态）。
     photos = _make_synthetic_photo_pair(tmp_path / "photos", "R9990001") + _make_synthetic_photo_pair(tmp_path / "photos", "R9990002")
@@ -116,7 +113,6 @@ def test_start_screen_interactive_before_editor_chunk_and_engine_create(tmp_path
     )
 
     assert report["pageErrors"] == [], f"pageErrors: {report['pageErrors']}"
-    assert report["swRegistrations"] == 0, f"unexpected service worker registrations: {report['swRegistrations']}"
     assert len(report["editorChunkFiles"]) == 1, f"production build must emit one editor chunk: {report['editorChunkFiles']}"
     assert len(report["gridChunkFiles"]) == 1, f"production build must emit one grid chunk: {report['gridChunkFiles']}"
     trace = report["trace"]

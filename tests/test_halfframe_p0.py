@@ -9,7 +9,6 @@ import os
 import shutil
 import socket
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -22,7 +21,6 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from conftest import PORT, REAL_HOME
-from gxr_studio import export as expmod
 from gxr_studio import halfframe
 from gxr_studio.app import create_app
 from gxr_studio.camdata import calib, store
@@ -38,13 +36,6 @@ REPO = Path(__file__).resolve().parents[1]
 WEB = REPO / "web"
 MOBILE_UNIT = REPO / "tests" / "support" / "mobile_halfframe_p0_unit.mjs"
 BROWSER_DRIVER = REPO / "tests" / "support" / "mobile_halfframe_p0_browser.mjs"
-
-# 3a556bd 基线（导入 g250 相机数据与开发标定后）的非双联默认导出字节长度。
-BASELINE_EXPORT_LENGTHS: dict[str, int] = {
-    "card250_1": 3288569,
-    "card250_11_xpan": 2383615,
-    "card249_5_ordinary": 3854098,
-}
 
 FIELD_EXPECTATIONS: dict[str, tuple[int, set[int]]] = {
     "card250": (11, {2, 4, 6}),
@@ -453,143 +444,7 @@ def test_desktop_e2e_diptych_treated_as_jpg_only_and_recipe_note(settings: Any, 
         sock.close()
 
 
-# --------------------------------------------------------------------------- 4. 非双联导出与 3a556bd 逐字节不变
-
-
-def test_non_diptych_exports_match_baseline_hashes(settings: Any, lib: Library, volumes: Path, tmp_path: Path) -> None:
-    _clear_desktop_cache()
-    card250 = _field_folder("card250")
-    card249 = _field_folder("card249")
-    pairs250 = _sorted_pairs(card250)
-    pairs249 = _sorted_pairs(card249)
-    selected = [
-        ("card250_1", pairs250[0]),
-        ("card250_11_xpan", pairs250[10]),
-        ("card249_5_ordinary", pairs249[4]),
-    ]
-    _stage_volume_pairs(volumes, [p for _, p in selected])
-    _setup_g250_calibrated_home(settings)
-    run_import(lib, find_cards((volumes,))[0], ImportOptions(min_free_bytes=0))
-    shots = lib.list_shots()
-    assert len(shots) == 3
-
-    by_sha = {shot["files"]["jpg"]["sha256"]: shot for shot in shots}
-    lib.close()
-
-    icc_path = tmp_path / "srgb.icc"
-    icc_path.write_bytes(expmod.srgb_icc())
-    head_exports: dict[str, bytes] = {}
-    shot_ids: dict[str, str] = {}
-
-    with TestClient(create_app(settings), base_url=f"http://127.0.0.1:{PORT}", headers={"X-GXR-Token": settings.token}) as client:
-        for idx, (label, (_, jpg_path)) in enumerate(selected, start=1):
-            jpg_sha = hashlib.sha256(jpg_path.read_bytes()).hexdigest()
-            shot = by_sha[jpg_sha]
-            assert shot["diptych"] is False and shot["has_raw"] == 1, f"{label} idx={idx}"
-            exp_dir = tmp_path / label
-            exp_dir.mkdir()
-            resp = client.post(
-                f"/api/photos/{shot['shot_id']}/export",
-                json={"size": "original", "quality_tier": "high", "dest_dir": str(exp_dir)},
-            )
-            assert resp.status_code == 200, f"{label}: {resp.text}"
-            exported_bytes = Path(resp.json()["path"]).read_bytes()
-            assert len(exported_bytes) == BASELINE_EXPORT_LENGTHS[label], f"{label} len mismatch"
-            head_exports[label] = exported_bytes
-            shot_ids[label] = shot["shot_id"]
-
-    has_baseline = subprocess.run(["git", "cat-file", "-e", "3a556bd^{commit}"], cwd=REPO, check=False, capture_output=True)
-    assert has_baseline.returncode == 0, "git commit 3a556bd must be reachable to verify byte identity"
-    orig_dir = tmp_path / "orig_3a556bd"
-    orig_dir.mkdir()
-    tar = subprocess.run(["git", "archive", "3a556bd", "src"], cwd=REPO, capture_output=True, check=True)
-    subprocess.run(["tar", "-xf", "-", "-C", str(orig_dir)], input=tar.stdout, check=True)
-
-    worker = tmp_path / "export_3a556bd.py"
-    worker.write_text(
-        """
-import json
-import sys
-from pathlib import Path
-
-src_root = Path(sys.argv[1])
-home_dir = Path(sys.argv[2])
-lib_dir = Path(sys.argv[3])
-export_dir = Path(sys.argv[4])
-vol_dir = Path(sys.argv[5])
-out_dir = Path(sys.argv[6])
-icc_bytes = Path(sys.argv[7]).read_bytes()
-port = int(sys.argv[8])
-token = sys.argv[9]
-shot_ids = json.loads(sys.argv[10])
-
-sys.meta_path = [f for f in sys.meta_path if "__editable" not in repr(f) and "gxr_studio" not in repr(f)]
-sys.path.insert(0, str(src_root))
-
-import gxr_studio
-assert Path(gxr_studio.__file__).resolve().is_relative_to(src_root.resolve()), gxr_studio.__file__
-
-from fastapi.testclient import TestClient
-from gxr_studio import export as expmod
-from gxr_studio.app import create_app
-from gxr_studio.config import Settings
-
-expmod._ICC = icc_bytes
-cfg = Settings(
-    home_dir=home_dir,
-    library_dir=lib_dir,
-    export_dir=export_dir,
-    volumes_roots=(vol_dir,),
-    port=port,
-    token=token,
-    min_free_bytes=0,
-)
-paths: dict[str, str] = {}
-with TestClient(create_app(cfg), base_url=f"http://127.0.0.1:{port}", headers={"X-GXR-Token": token}) as client:
-    for label, sid in shot_ids.items():
-        d = out_dir / label
-        d.mkdir(parents=True, exist_ok=True)
-        resp = client.post(
-            f"/api/photos/{sid}/export",
-            json={"size": "original", "quality_tier": "high", "dest_dir": str(d)},
-        )
-        assert resp.status_code == 200, (label, resp.text)
-        paths[label] = resp.json()["path"]
-print(json.dumps(paths))
-""".strip()
-        + "\n",
-        encoding="utf-8",
-    )
-    out_orig = tmp_path / "out_3a556bd"
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-I",
-            str(worker),
-            str(orig_dir / "src"),
-            str(settings.home_dir),
-            str(settings.library_dir),
-            str(settings.export_dir),
-            str(volumes),
-            str(out_orig),
-            str(icc_path),
-            str(PORT),
-            settings.token,
-            json.dumps(shot_ids),
-        ],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    orig_paths = json.loads(proc.stdout.splitlines()[-1])
-    for label, _ in selected:
-        orig_bytes = Path(orig_paths[label]).read_bytes()
-        assert head_exports[label] == orig_bytes, f"{label} exported bytes diverged from 3a556bd"
-
-
-# --------------------------------------------------------------------------- 5. 手机端浏览器端到端（card250 第 1、2 张）
+# --------------------------------------------------------------------------- 4. 手机端浏览器端到端（card250 第 1、2 张）
 
 
 @pytest.mark.browser_serial

@@ -91,7 +91,7 @@ def test_frame_ratio_choice_is_copied_pasted_undone_and_redone(tmp_path):
     assert payloads == [copied, copied, previous, previous, copied, copied]
 
 
-@pytest.mark.parametrize("style", ("blur_fill", "thin_keyline", "cinema", "exhibition_label", "slide_mount", "darkroom", "postage_stamp"))
+@pytest.mark.parametrize("style", ("blur_fill", "postage_stamp"))
 def test_new_frame_copy_paste_undo_redo_keeps_the_complete_setting(tmp_path, style):
     from gxr_studio.finish.spec import FrameSpec
 

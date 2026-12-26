@@ -59,10 +59,10 @@ def test_mount_controls_follow_50mm_except_stock(gen, cameras):
         cam.resolve(RecipeSel("l08firm", 1, levels=(("saturation", 7),)))
 
 
-@pytest.mark.parametrize(("gen", "test"), PACKAGES)
+@pytest.mark.parametrize("gen", (154, 155))
 @pytest.mark.parametrize("unit", range(3), ids=UNITS)
-def test_builtin_and_look_combinations_match_camera(gen, test, unit, cameras, references):
-    raw, cam, ref = need_dat(gen, test), cameras(gen, test), references(gen)
+def test_builtin_and_look_combinations_match_camera(gen, unit, cameras, references):
+    raw, cam, ref = need_dat(gen, False), cameras(gen, False), references(gen)
     for info in cam.listing()[unit]["recipes"]:
         sel = RecipeSel(UNITS[unit], info["slot"])
         assert cam.resolve(sel).entry == ref.builtin(raw, unit, info["slot"], {})
