@@ -11,6 +11,8 @@ import os
 from datetime import datetime
 from typing import Any
 
+from .. import halfframe_library
+
 
 def restore_damaged(lib: Any, staged: list[Any], known: dict[str, str], progress: Any, log: dict[str, Any]) -> int:
     """`staged` 里内容在索引中有记录、但图库里没有一份完好副本的，放回原位置；从 `staged` 移到 `known`。
@@ -31,7 +33,8 @@ def restore_damaged(lib: Any, staged: list[Any], known: dict[str, str], progress
         os.replace(s.path, dest)
         os.utime(dest, ns=(s.card_file.mtime_ns, s.card_file.mtime_ns))
         _sync_dir(dest.parent)
-        if not lib.note_verified(rel, s.sha256):  # 放回去以后读回来不是原件：不算修好
+        verified = lib.note_verified(rel, s.sha256)
+        if not verified:  # 放回去以后读回来不是原件：不算修好
             progress.verify_failed.append(s.card_file.relpath)
         progress.add(copied_files=1, bytes_copied=s.size)
         lib.log(
@@ -47,6 +50,8 @@ def restore_damaged(lib: Any, staged: list[Any], known: dict[str, str], progress
         staged.remove(s)
         known[s.card_file.relpath] = s.sha256
         fixed += 1
+        if verified and s.card_file.kind == "jpg":
+            halfframe_library.refresh_repaired_jpg(lib, rel, s.sha256)
     return fixed
 
 

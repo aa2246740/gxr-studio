@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image
 
 from . import halfframe as hf
 from .observe import log
@@ -106,9 +105,8 @@ def is_first_like_preview(luma: np.ndarray) -> bool:
 
 def detect_first_like(jpg_path: str | os.PathLike[str]) -> bool | None:
     """读取 4288×2848 JPEG 的 MPF 640×424 预览，判断是否符合 g250 `first_like`；不可读返回 None。"""
-    path = Path(jpg_path)
     try:
-        with Image.open(path) as im:
+        with hf.open_jpeg(jpg_path) as im:
             if im.format not in ("JPEG", "MPO") or im.size != (hf.FULL_WIDTH, hf.FULL_HEIGHT):
                 return False
             if int(getattr(im, "n_frames", 1)) < 2:
@@ -223,15 +221,14 @@ def evaluate_candidate_checked(
     ok_b, b_luma = hf.decode_draft_luma(b_path)
     if not ok_b:
         return None, False
-    if b_luma is None:
+    seam = hf.seam_kind_luma(b_luma) if b_luma is not None else None
+    if seam != hf.SEAM_G250 and not isinstance(a_path, hf.IndexedJpeg):
         return None, True
-    seam = hf.seam_kind_luma(b_luma)
-    if seam != hf.SEAM_G250:
-        return None, True
+    # 写入永久拒配证据之前，索引中的两张图都得读到对应 SHA 的内容。
     ok_a, a_luma = hf.decode_draft_luma(a_path)
     if not ok_a:
         return None, False
-    if a_luma is None:
+    if a_luma is None or b_luma is None or seam != hf.SEAM_G250:
         return None, True
     metrics = fingerprint_metrics(a_luma, b_luma)
     if metrics is None:
@@ -483,6 +480,16 @@ class PairStore(hf.CoalescedStore):
                 self._flush_coalesced(strict=strict)
         elif save and changed:
             self._flush(strict=strict)
+
+    def reset_repaired(self, sha: str, first_like: bool) -> None:
+        """已验证的原件替换受损副本，丢弃可能来自错误内容的配对和拒配证据，调用方重算后同步保存。"""
+        with self._lock:
+            self._first_like[sha] = first_like
+            self._pairs = {k: rec for k, rec in self._pairs.items() if sha not in (k, rec["first_sha"])}
+            self._rebuild_reverse_locked()
+            self._rejected = {key for key in self._rejected if sha not in key}
+            self._neighbors_checked.clear()
+            self._dirty = True
 
     def put_first_like(self, sha: str, value: bool, *, save: bool = True, coalesce: bool = False, strict: bool = False) -> None:
         with self._lock:

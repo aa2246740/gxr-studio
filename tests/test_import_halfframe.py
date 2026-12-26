@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import json
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -13,14 +15,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 
 from gxr_studio import audit
 from gxr_studio import halfframe as hf
 from gxr_studio import halfframe_compose as hfc
+from gxr_studio import halfframe_pairs as hfp
+from gxr_studio.app import create_app
 from gxr_studio.cards import importer
 from gxr_studio.cards.discovery import Card, find_cards
 from gxr_studio.cards.importer import ImportOptions, ImportProgress, run_import
+from gxr_studio.config import Settings
 from gxr_studio.library.store import Library
 from test_halfframe_p1a import _make_g250_diptych_jpg, _make_g250_first_mpo, _textured_half
 
@@ -131,14 +137,7 @@ def test_partial_import_flushes_then_resumes(lib: Library, volumes: Path, state:
     assert all(len(entries) == 2 for entries in _cached(lib))
 
 
-def test_abrupt_exit_keeps_pair_and_backfills_ordinary(volumes: Path, tmp_path: Path) -> None:
-    dcim = volumes / "CARD/DCIM/100RICOH"
-    dcim.mkdir(parents=True)
-    a, b = (_textured_half(hfc.FULL_HEIGHT, hfc.FULL_HALF_W, seed=i) for i in (8, 9))
-    first = _make_g250_first_mpo(dcim / "R0000002.JPG", a)
-    second = _make_g250_diptych_jpg(dcim / "R0000003.JPG", a, b)
-    card = _ordinary(volumes, 1, start=4)
-    library = tmp_path / "restart"
+def _stop_after(library: Path, volumes: Path, count: int) -> None:
     driver = """
 import os, sys
 from pathlib import Path
@@ -151,12 +150,23 @@ audit.forbid_volumes()
 lib = Library(Path(sys.argv[1])).open()
 (card,) = find_cards((Path(sys.argv[2]),))
 def stop(key):
-    if lib.count() == 3:
+    if lib.count() == int(sys.argv[3]):
         os._exit(42)
 run_import(lib, card, ImportOptions(after_shot=stop))
 """
-    child = subprocess.run([sys.executable, "-I", "-B", "-c", driver, str(library), str(volumes)], timeout=60)
+    child = subprocess.run([sys.executable, "-I", "-B", "-c", driver, str(library), str(volumes), str(count)], timeout=60)
     assert child.returncode == 42
+
+
+def test_abrupt_exit_keeps_pair_and_backfills_ordinary(volumes: Path, tmp_path: Path) -> None:
+    dcim = volumes / "CARD/DCIM/100RICOH"
+    dcim.mkdir(parents=True)
+    a, b = (_textured_half(hfc.FULL_HEIGHT, hfc.FULL_HALF_W, seed=i) for i in (8, 9))
+    first = _make_g250_first_mpo(dcim / "R0000002.JPG", a)
+    second = _make_g250_diptych_jpg(dcim / "R0000003.JPG", a, b)
+    card = _ordinary(volumes, 1, start=4)
+    library = tmp_path / "restart"
+    _stop_after(library, volumes, 3)
     lib = Library(library).open()
     try:
         first_sha, second_sha = (hashlib.sha256(p.read_bytes()).hexdigest() for p in (first, second))
@@ -236,3 +246,176 @@ def test_import_never_overwrites_newer_cache_files(lib: Library, volumes: Path) 
     assert not lib.halfframe_pending() and not lib.halfframe_pair_pending()
     lib.close()
     assert all(path.read_bytes() == future for path in paths)
+
+
+@pytest.mark.parametrize("count", [2, 32])
+@pytest.mark.parametrize("cache", ["halfframe_path", "halfframe_pairs_path"])
+def test_one_enospc_does_not_lose_the_batch(lib: Library, volumes: Path, monkeypatch: pytest.MonkeyPatch, count: int, cache: str) -> None:
+    card = _ordinary(volumes, count)
+    path = getattr(lib, cache)
+    write = hf.write_json_atomic
+    attempts = 0
+    warnings = []
+
+    def fail_once(target: Path, *args: Any, **kwargs: Any) -> None:
+        nonlocal attempts
+        if target == path:
+            attempts += 1
+            if attempts == 1:
+                raise OSError(errno.ENOSPC, "full")
+        write(target, *args, **kwargs)
+
+    def log(level: int, event: str, **kw: Any) -> None:
+        if level == logging.WARNING:
+            warnings.append((event, kw["error"]))
+
+    monkeypatch.setattr(hf, "write_json_atomic", fail_once)
+    monkeypatch.setattr(hf.log, "event", log)
+    assert run_import(lib, card, ImportOptions(make_thumbs=False)).state == "done"
+    assert all(len(entries) == count for entries in _cached(lib))
+    lib.close()
+    assert attempts == 2
+    assert warnings == [(cache.removesuffix("_path") + "_save_failed", "OSError")]
+    lib.open()
+    assert not lib.halfframe_pending() and not lib.halfframe_pair_pending()
+
+
+def _recovery_jpegs() -> tuple[bytes, bytes, bytes]:
+    """第 1 张可与双联图配对。普通图和双联图、首张 MPO 都做成相同字节数。"""
+
+    def encode(im: Image.Image, fmt: str = "JPEG", **kw: Any) -> bytes:
+        buf = io.BytesIO()
+        im.save(buf, fmt, quality=96, **kw)
+        return buf.getvalue()
+
+    im = Image.new("L", (hf.FULL_WIDTH, hf.FULL_HEIGHT), 83)
+    preview = Image.new("L", (640, 424), 0)
+    preview.paste(132, (184, 0, 456, 424))
+    first = encode(im, "MPO", save_all=True, append_images=[preview])
+    im.paste(0, (2088, 0, 2200, hf.FULL_HEIGHT))
+    im.paste(198, (2200, 0, hf.FULL_WIDTH, hf.FULL_HEIGHT))
+    second = encode(im)
+    im.paste(143, (0, 0, hf.FULL_WIDTH, hf.FULL_HEIGHT))
+    plain = encode(im)
+    width = max(map(len, (first, second, plain)))
+    return first.ljust(width, b"\0"), second.ljust(width, b"\0"), plain.ljust(width, b"\0")
+
+
+@pytest.mark.parametrize("replacement", ["diptych", "first_like"])
+def test_changed_copy_after_crash_cannot_poison_repaired_export(settings: Settings, volumes: Path, replacement: str) -> None:
+    first, second, plain = _recovery_jpegs()
+    dcim = volumes / "CARD/DCIM/100RICOH"
+    dcim.mkdir(parents=True)
+    (dcim / "R0000001.JPG").write_bytes(first)
+    (dcim / "R0000002.JPG").write_bytes(plain)
+    Image.new("L", (10, 10), 71).save(dcim / "R0000002.DNG", "TIFF")
+    _stop_after(settings.library_dir, volumes, 2)
+    (card,) = find_cards((volumes,))
+    lib = Library(settings.library_dir).open()
+    try:
+        (target,) = lib.root.rglob("R0000002.JPG")
+        before = target.stat()
+        target.write_bytes(second if replacement == "diptych" else first)
+        os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns))
+        assert (target.stat().st_size, target.stat().st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+        detect = hf.detect_diptych if replacement == "diptych" else hfp.detect_first_like
+        assert detect(target) is True
+        sha = hashlib.sha256(plain).hexdigest()
+        todo, pairs = lib.halfframe_pending(), lib.halfframe_pair_pending()
+        assert sha in {key for _, key in todo} and sha in {p["sha256"] for p in pairs}
+        hf.run_backfill(lib, todo, hf.HalfframeProgress(), threading.Event(), pair_todo=pairs)
+        for shot in lib.list_shots():
+            assert "pair" not in (lib.get_shot(shot["shot_id"]) or {})
+        assert lib._halfframe.get(sha) is None and lib._pairs.get_first_like(sha) is None
+        assert not lib._pairs.is_rejected(hashlib.sha256(first).hexdigest(), sha)
+        repair = run_import(lib, card)
+        assert repair.completed_shots == 1 and repair.coverage and repair.coverage["all_imported"]
+        assert target.read_bytes() == plain
+        assert all(cache[sha] is False for cache in _cached(lib))
+        assert run_import(lib, card).copied_files == 0
+    finally:
+        lib.close()
+
+    app = create_app(settings)
+    with TestClient(app, base_url="http://127.0.0.1:8765", headers={"X-GXR-Token": settings.token}) as client:
+        ctx = app.state.ctx
+        shots = sorted(ctx.lib.list_shots(), key=lambda s: s["name"])
+        assert len(shots) == 2 and all("pair" not in s for s in shots)
+        assert shots[1]["has_raw"] and "dng" in shots[1]["files"]
+        res = client.post("/api/export", json={"ids": [s["shot_id"] for s in shots], "size": "small", "source": "camera-jpg"})
+        assert res.status_code == 202
+        job = ctx.jobs.get(res.json()["id"])
+        job.thread.join(45)
+        assert not job.running and not job.error
+        result = job.progress.to_dict()
+        assert result["state"] == "done" and result["pairs"] == 0
+        levels = []
+        for item in result["results"]:
+            with Image.open(item["path"]) as im:
+                levels.append(im.convert("L").getpixel((50, 50)))
+        assert sorted(levels) == [83, 143]
+
+
+@pytest.mark.parametrize("changed", ["first", "second"])
+def test_unverified_pair_is_neither_matched_nor_rejected(lib: Library, volumes: Path, changed: str) -> None:
+    first, second, plain = _recovery_jpegs()
+    dcim = volumes / "CARD/DCIM/100RICOH"
+    dcim.mkdir(parents=True)
+    (dcim / "R0000001.JPG").write_bytes(first)
+    (dcim / "R0000002.JPG").write_bytes(second)
+    (card,) = find_cards((volumes,))
+    assert run_import(lib, card).imported_shots == 2
+    a, b = (hashlib.sha256(data).hexdigest() for data in (first, second))
+    assert lib._pairs.pair_for_second(b)
+    lib._pairs.put_batch({a: True, b: False}, {}, replace=True)
+    (target,) = lib.root.rglob("R0000001.JPG" if changed == "first" else "R0000002.JPG")
+    target.write_bytes(plain)
+    hf.run_backfill(lib, [], hf.HalfframeProgress(), threading.Event(), pair_todo=lib.halfframe_pair_pending())
+    assert not lib._pairs.has_pairs() and not lib._pairs.is_rejected(a, b)
+    # 模拟旧版本错误留下的拒配。修复后要能重新识别真实的一对。
+    lib._pairs.mark_rejected(a, b, save=True)
+    assert run_import(lib, card).completed_shots == 1
+    lib.close()
+    lib.open()
+    assert {s["pair"]["role"] for s in lib.list_shots()} == {"first", "second"}
+    assert not lib._pairs.is_rejected(a, b)
+
+
+def test_repair_removes_stale_pair_both_ways(lib: Library, volumes: Path) -> None:
+    first, second, plain = _recovery_jpegs()
+    dcim = volumes / "CARD/DCIM/100RICOH"
+    dcim.mkdir(parents=True)
+    (dcim / "R0000001.JPG").write_bytes(first)
+    (dcim / "R0000002.JPG").write_bytes(plain)
+    (card,) = find_cards((volumes,))
+    assert run_import(lib, card).imported_shots == 2
+    (target,) = lib.root.rglob("R0000002.JPG")
+    target.write_bytes(second)
+    a, b = (hashlib.sha256(data).hexdigest() for data in (first, plain))
+    decision = hfp.evaluate_candidate(dcim / "R0000001.JPG", target, orientation_a=1, orientation_b=1)
+    assert decision is not None
+    lib._halfframe.put(b, True)
+    lib._pairs.put_pair(hfp.make_pair_record(a, b, decision))
+    assert {s["pair"]["role"] for s in lib.list_shots()} == {"first", "second"}
+    assert run_import(lib, card).completed_shots == 1
+    lib.close()
+    lib.open()
+    assert lib._halfframe.get(b) is False and lib._pairs.get_first_like(b) is False
+    assert lib._pairs.pair_for_first(a) is None and lib._pairs.pair_for_second(b) is None
+    assert all("pair" not in s for s in lib.list_shots())
+
+
+def test_changed_during_decode_is_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second, plain = _recovery_jpegs()
+    path = tmp_path / "frame.JPG"
+    source = hf.IndexedJpeg(path, hashlib.sha256(plain).hexdigest())
+    real_open = Image.open
+
+    def change(*args: Any, **kwargs: Any) -> Image.Image:
+        path.write_bytes(replacement)
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(Image, "open", change)
+    for detect, replacement in [(hf.detect_diptych, second), (hfp.detect_first_like, first)]:
+        path.write_bytes(plain)
+        assert detect(source) is None

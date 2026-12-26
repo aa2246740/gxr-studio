@@ -186,7 +186,8 @@ def _ensure_first_like(
     known = store.get_first_like(sha)
     if known is not None:
         return known
-    detected = hfp.detect_first_like(abspath(relpath))
+    path = abspath(relpath)
+    detected = hfp.detect_first_like(path if batch is not None else hf.IndexedJpeg(path, sha))
     if detected is not None:
         store.put_first_like(sha, detected, save=not coalesce and (detected or batch is None), coalesce=coalesce)
         if not detected and batch is not None:
@@ -217,8 +218,8 @@ def _match_second_candidate(
         if not is_first_like_fn(cand):
             continue
         dec, stable = hfp.evaluate_candidate_checked(
-            abspath(cand["relpath"]),
-            abspath(sec_item["relpath"]),
+            hf.IndexedJpeg(abspath(cand["relpath"]), str(a_sha)),
+            hf.IndexedJpeg(abspath(sec_item["relpath"]), sec_sha),
             orientation_a=sec_ori,
             orientation_b=sec_ori,
             a_first_like=True,
@@ -515,6 +516,29 @@ def ensure_pair_for_shot(
     _compute_missing_for_shot(shot, db, lock, verdict_store, pair_store, abspath, coalesce=False, batch=batch)
 
 
+def refresh_repaired_jpg(lib: Any, relpath: str, sha: str) -> None:
+    """修复原件不会再走新照片的导入路径。只重算修复的 JPG 和它的邻居。"""
+    row = lib.file_by_relpath(relpath)
+    if row is None or row["kind"] != "jpg" or row["sha256"] != sha:
+        return
+    shot = lib.get_shot(row["shot_id"], resolve=False)
+    if not shot or not hf.is_target_dims(shot.get("width"), shot.get("height")):
+        return
+    source = hf.IndexedJpeg(lib.abspath(relpath), sha)
+    diptych = hf.detect_diptych(source)
+    if diptych is None:
+        return
+    lib._halfframe.put(sha, diptych)
+    first_like = False if diptych else hfp.detect_first_like(source)
+    if first_like is None:
+        return
+    lib._pairs.reset_repaired(sha, first_like)
+    try:
+        lib.ensure_halfframe_pair(row["shot_id"])
+    finally:
+        lib._pairs.flush()
+
+
 def rebuild_pairs(
     items: list[dict[str, Any]],
     verdict_store: hf.VerdictStore,
@@ -536,7 +560,7 @@ def rebuild_pairs(
         elif verdict_store.get(sha) is True:
             fl_updates[sha] = False
         else:
-            detected = hfp.detect_first_like(abspath(item["relpath"]))
+            detected = hfp.detect_first_like(hf.IndexedJpeg(abspath(item["relpath"]), sha))
             if detected is not None:
                 fl_updates[sha] = detected
 
@@ -634,7 +658,7 @@ def backfill_pairs(
             if lib._halfframe.get(sha) is True:
                 fl_batch[sha] = False
             else:
-                detected = hfp.detect_first_like(lib.abspath(item["relpath"]))
+                detected = hfp.detect_first_like(hf.IndexedJpeg(lib.abspath(item["relpath"]), sha))
                 if detected is not None:
                     fl_batch[sha] = detected
         progress.advance(False)

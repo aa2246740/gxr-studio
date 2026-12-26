@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import logging
 import os
 import sqlite3
+import stat
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -117,11 +120,52 @@ def is_diptych_luma(luma: np.ndarray) -> bool:
     return seam_kind_luma(luma) is not None
 
 
+@dataclass(frozen=True)
+class IndexedJpeg(os.PathLike[str]):
+    """按索引 SHA 补算时携带预期内容。原始检测和刚校验过的新照片仍可直接传路径。"""
+
+    path: Path
+    sha256: str
+
+    def __fspath__(self) -> str:
+        return os.fspath(self.path)
+
+
+@contextmanager
+def open_jpeg(source: str | os.PathLike[str]) -> Iterator[Image.Image]:
+    if not isinstance(source, IndexedJpeg):
+        with Image.open(source) as im:
+            yield im
+        return
+
+    # 哈希和解码共用同一个句柄，防止文件被换掉。原地改写也按暂时读不到处理，不能记为拒配。
+    before = source.path.lstat()
+    if not stat.S_ISREG(before.st_mode):
+        raise OSError("图库副本不是普通文件")
+    with source.path.open("rb") as fh:
+        if not os.path.samestat(before, os.fstat(fh.fileno())):
+            raise OSError("图库副本有变动")
+        if hashlib.file_digest(fh, "sha256").hexdigest() != source.sha256:
+            raise OSError("图库副本与索引不一致")
+        fh.seek(0)
+        try:
+            with Image.open(fh) as im:
+                yield im
+        finally:
+            after = source.path.lstat()
+            if (
+                not os.path.samestat(before, after)
+                or before.st_size != after.st_size
+                or before.st_mtime_ns != after.st_mtime_ns
+                or before.st_ctime_ns != after.st_ctime_ns
+            ):
+                raise OSError("读取期间图库副本有变动")
+
+
 def decode_draft_luma(jpg_path: str | os.PathLike[str]) -> tuple[bool, np.ndarray | None]:
     """按 1/8 尺度解码 4288×2848 JPEG 灰度图：返回 `(可读, luma 或 None)`。"""
-    path = Path(jpg_path)
     try:
-        with Image.open(path) as im:
+        with open_jpeg(jpg_path) as im:
             if im.format not in ("JPEG", "MPO") or im.size != (FULL_WIDTH, FULL_HEIGHT):
                 return True, None
             im.draft("L", (DRAFT_WIDTH, DRAFT_HEIGHT))
@@ -240,7 +284,7 @@ class CoalescedStore:
         if due:
             self._flush(strict=strict)
 
-    def flush(self, *, strict: bool = False) -> None:
+    def flush(self, *, strict: bool = False, retry_no_space: bool = False) -> None:
         with self._lock:
             timer = self._timer
             self._timer = None
@@ -248,7 +292,7 @@ class CoalescedStore:
         if timer is not None:
             timer.cancel()
         if dirty:
-            self._flush(strict=strict)
+            self._flush(strict=strict, retry_no_space=retry_no_space)
 
     def close(self) -> None:
         with self._lock:
@@ -261,17 +305,17 @@ class CoalescedStore:
         if dirty:
             self._save_quietly()
 
-    def _flush(self, *, strict: bool = False) -> None:
+    def _flush(self, *, strict: bool = False, retry_no_space: bool = False) -> None:
         if strict:
             self.save()
         else:
-            self._save_quietly()
+            self._save_quietly(retry_no_space=retry_no_space)
 
     def flush_quietly(self) -> None:
         """Always write the current state (even when nothing is dirty), logging instead of raising."""
         self._save_quietly()
 
-    def _save_quietly(self) -> None:
+    def _save_quietly(self, *, retry_no_space: bool = False) -> None:
         from .library.store import LibraryPathRefused
 
         try:
@@ -283,6 +327,8 @@ class CoalescedStore:
                 self._save_warned = True
             if not already:
                 log.event(logging.WARNING, self._save_error_event, error=type(exc).__name__)
+            if retry_no_space and isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+                self._save_quietly()
 
     def save(self) -> None:
         with self._save_lock:
@@ -308,14 +354,14 @@ class ImportBatch:
         # 与启动回填一样，每 32 条存一次。只借用同步 flush，不启动单张请求用的定时器。
         count = self._pending.get(store, 0) + 1
         if count >= 32:
-            store.flush()
+            store.flush(retry_no_space=True)
             del self._pending[store]
         else:
             self._pending[store] = count
 
     def flush(self) -> None:
         for store in self._pending:
-            store.flush()
+            store.flush(retry_no_space=True)
         self._pending.clear()
 
 
@@ -480,7 +526,7 @@ def run_backfill(
         for relpath, sha in todo:
             if cancel.is_set():
                 break
-            verdict = detect_diptych(lib.abspath(relpath))
+            verdict = detect_diptych(IndexedJpeg(lib.abspath(relpath), sha))
             if verdict is None:
                 unreadable += 1
             else:
@@ -548,7 +594,8 @@ def annotate_shot(
         if stored is not None:
             diptych = stored
         elif allow_decode and jpg_info.get("relpath"):
-            detected = detect_diptych(abspath(jpg_info["relpath"]))
+            path = abspath(jpg_info["relpath"])
+            detected = detect_diptych(IndexedJpeg(path, jpg_sha) if jpg_sha else path)
             if detected is not None:
                 diptych = detected
                 if jpg_sha:
@@ -575,7 +622,8 @@ def resolve_shot(shot: dict[Any, Any], store: VerdictStore, abspath: Callable[[s
     if stored is not None:
         diptych = stored
     else:
-        detected = detect_diptych(abspath(jpg_info["relpath"]))
+        path = abspath(jpg_info["relpath"])
+        detected = detect_diptych(IndexedJpeg(path, jpg_sha) if jpg_sha else path)
         if detected is None:
             return shot
         diptych = detected
@@ -610,7 +658,8 @@ def ensure_verdict(
     stored = store.get(sha256)
     if stored is not None:
         return stored
-    verdict = detect_diptych(abspath(relpath))
+    path = abspath(relpath)
+    verdict = detect_diptych(path if batch is not None else IndexedJpeg(path, sha256))
     if verdict is None:
         return False
     store.put(sha256, verdict, save=verdict or batch is None)
@@ -633,7 +682,7 @@ def rebuild_verdicts(
         if known is not None:
             verdicts[sha] = known
             continue
-        verdict = detect_diptych(abspath(relpath))
+        verdict = detect_diptych(IndexedJpeg(abspath(relpath), sha))
         if verdict is not None:
             verdicts[sha] = verdict
     store.put_many(verdicts, save=False)
