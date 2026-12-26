@@ -29,6 +29,19 @@ def apply_base(rgb: np.ndarray, adjust: Adjust, curve: Curves | None) -> np.ndar
     """曝光、色温、色调、对比度、高光、阴影、曲线。给没有 RAW 的 JPEG 用。"""
     if adjust.exposure_ev == 0 and adjust.warm == 0 and adjust.tint == 0 and adjust.tone_is_identity and curve is None:
         return rgb
+    if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[-1] != 3:
+        return _adjust_channels(rgb, adjust, curve)
+
+    # 三个通道彼此独立。用原算法算完每个通道的全部码值，保留增益后和曲线后的两次量化。
+    codes = np.broadcast_to(np.arange(256, dtype=np.uint8)[:, None], (256, 3))
+    table = _adjust_channels(codes, adjust, curve)
+    out = np.empty(rgb.shape, dtype=np.uint8)
+    for channel in range(3):
+        out[..., channel] = table[:, channel][rgb[..., channel]]
+    return out
+
+
+def _adjust_channels(rgb: np.ndarray, adjust: Adjust, curve: Curves | None) -> np.ndarray:
     lin = _srgb_to_linear(rgb)
     gains = channel_gains(adjust)
     if gains is not None:
