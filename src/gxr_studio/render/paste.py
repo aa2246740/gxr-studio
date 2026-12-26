@@ -204,6 +204,8 @@ def _recipe_changes(shot: dict[Any, Any], source: dict[str, Any], env: Env, skip
                     skips.append(Skip("recipe", "needs_raw", "这个 LUT 需要 RAW 文件，这张照片只有 JPG，没有套用 LUT。", "lut"))
                 else:
                     changes["lut"] = lut
+                    if "lut_gr4_bridge" not in source:
+                        changes["lut_gr4_bridge"] = False
     if "lut_gr4_bridge" in source:
         want_bridge = parse_lut_gr4_bridge(source["lut_gr4_bridge"])
         target_unit = unit_of_lens(shot.get("lens"))

@@ -381,13 +381,29 @@ def test_api_gpu_edit_preview_and_paste_enforce_28mm_log_only(client) -> None:
     assert pv_28_on.status_code == 200 and pv_28_on.content != pv_28_off.content
     assert pv_50_on.status_code == 200 and pv_50_on.content == pv_50_off.content
 
-    # 6) 复制粘贴：从 28mm 粘贴到 50mm 不打开 lut_gr4_bridge，关闭开关后从 sidecar 清除
+    # 6) 复制粘贴：从 28mm 粘贴到 50mm 不打开 lut_gr4_bridge；桥关着的 28mm 粘贴到桥开着的 28mm 必须关掉桥且撤销可恢复
+    dng_28_b = _make_28mm_dng_bytes(neutral=(0.45, 1.0, 0.55), rgb_fill=(0.30, 0.50, 0.65), lens="GR LENS A12 28mm F2.5")
+    shot28_b = _seed_raw_photo(photo_lib, "2026/2026-12-26", "R9000029", dng_28_b)
+    assert client.put(f"/api/photos/{shot28_b['shot_id']}/edit", json={"lut": log_lut["cube_id"], "lut_gr4_bridge": False}).status_code == 200
     p_res = client.post(
         "/api/edits/paste",
         json={"source_id": shot28["shot_id"], "groups": ["recipe"], "targets": [{"id": shot50["shot_id"]}]},
     )
     assert p_res.status_code == 200
     assert client.get(f"/api/photos/{shot50['shot_id']}/edit").json()["lut_gr4_bridge"] is False
+
+    # 从桥关（shot28_b，省略 lut_gr4_bridge）粘贴到桥开（shot28），应清除目标桥开关；撤销后恢复为 True
+    p_clear = client.post(
+        "/api/edits/paste",
+        json={"source_id": shot28_b["shot_id"], "groups": ["recipe"], "targets": [{"id": shot28["shot_id"]}], "batch_id": "clear-bridge"},
+    )
+    assert p_clear.status_code == 200
+    assert client.get(f"/api/photos/{shot28['shot_id']}/edit").json()["lut_gr4_bridge"] is False
+    assert "lut_gr4_bridge" not in photo_lib.read_sidecar_or_default(shot28)[0]
+
+    u_res = client.post("/api/edits/paste/undo", json={"batch_id": "clear-bridge"})
+    assert u_res.status_code == 200
+    assert client.get(f"/api/photos/{shot28['shot_id']}/edit").json()["lut_gr4_bridge"] is True
 
     r_off = client.put(f"/api/photos/{shot28['shot_id']}/edit", json={"lut_gr4_bridge": False})
     assert r_off.status_code == 200 and r_off.json()["lut_gr4_bridge"] is False
