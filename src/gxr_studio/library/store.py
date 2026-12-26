@@ -450,7 +450,8 @@ class Library:
     ) -> None:
         self._pairs.put_batch(first_like, pairs, rejected=rejected, save=True, strict=True)
 
-    def list_shots(self, date: str | None = None, limit: int = 500, offset: int = 0) -> list[dict[Any, Any]]:
+    def list_shots(self, date: str | None = None, limit: int = 500, offset: int = 0, *, hdr_scan: bool = False) -> list[dict[Any, Any]]:
+        """HDR 扫描时，整页都没有 DNG 的普通照片只返回 shot_id 和 files。"""
         sql, args = "SELECT * FROM shots", []
         if date == "unknown":
             sql += " WHERE date IS NULL"
@@ -461,6 +462,10 @@ class Library:
         with self.lock:
             rows = self.db.execute(sql, [*args, limit, offset]).fetchall()
             files_by, edits = self._fetch_meta(rows) if rows else ({}, {})
+        # 先读完原字段，让 SQLite 解码错误照常上报。有配对或 JSON 时仍走完整解析。
+        if hdr_scan and not self._pairs.has_pairs() and not any("dng" in files for files in files_by.values()):
+            if not any(r["recipe_tag"] for r in rows) and not any(e["crop_json"] for e in edits.values()):
+                return [{"shot_id": sid, "files": files} for sid, files in files_by.items()]
         return self._rows_to_shots(rows, files_by, edits, allow_decode=False)
 
     def get_shot(self, shot_id: str, *, resolve: bool = True) -> dict[Any, Any] | None:

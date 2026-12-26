@@ -145,6 +145,7 @@ class HdrProgress:
     ready: int = 0
     unsupported: int = 0
     failed: int = 0
+    _rescan: bool = field(default=False, init=False, repr=False, compare=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def add(self, key: str) -> None:
@@ -159,6 +160,25 @@ class HdrProgress:
     def finish(self, state: str) -> None:
         with self._lock:
             self.state = state
+
+    def request_rescan(self) -> bool:
+        """和最后一次空扫的收尾互斥。已经交还执行权时，调用者另起任务。"""
+        with self._lock:
+            if self.state != "running":
+                return False
+            self._rescan = True
+            return True
+
+    def begin_scan(self) -> None:
+        with self._lock:
+            self._rescan = False  # 已提交的导入会出现在接下来这轮扫描里
+
+    def finish_if_idle(self) -> bool:
+        with self._lock:
+            if self._rescan:
+                return False
+            self.state = "done"
+            return True
 
 
 def _stale_single_status(lib: Library, shot: dict[str, Any]) -> bool:
@@ -193,7 +213,7 @@ def pending(lib: Library, shots: Iterable[dict[str, Any]]) -> list[dict[str, Any
 def _all_shots(lib: Library, cancel: threading.Event, page: int = 500) -> Iterator[dict[str, Any]]:
     offset = 0
     while not cancel.is_set():
-        batch = lib.list_shots(limit=page, offset=offset)
+        batch = lib.list_shots(limit=page, offset=offset, hdr_scan=True)
         if not batch:
             break
         for shot in batch:
@@ -205,16 +225,25 @@ def _all_shots(lib: Library, cancel: threading.Event, page: int = 500) -> Iterat
 
 def run_pending(lib: Library, progress: HdrProgress, cancel: threading.Event, params: Params | None = None) -> HdrProgress:
     """把图库里所有还没做的 RAW+JPG 照片做一遍，新的在前。做完一轮再看一次（这期间又有导入进来的）。"""
+    try:
+        return _run_pending(lib, progress, cancel, params)
+    except Exception as exc:
+        progress.finish("failed")
+        log.event(logging.ERROR, "hdr_enumeration_failed", error=type(exc).__name__)
+        raise  # 枚举和生成前再次解析的失败都交给任务表的 on_job_failed
+
+
+def _run_pending(lib: Library, progress: HdrProgress, cancel: threading.Event, params: Params | None) -> HdrProgress:
     tried: set[str] = set()
     while not cancel.is_set():
-        try:
-            todo = [s for s in pending(lib, _all_shots(lib, cancel)) if s["shot_id"] not in tried]
-        except Exception as exc:
-            progress.finish("failed")
-            log.event(logging.ERROR, "hdr_enumeration_failed", error=type(exc).__name__)
-            raise  # 整轮失败交给任务表的 on_job_failed，进度也必须收束
+        progress.begin_scan()
+        todo = [s for s in pending(lib, _all_shots(lib, cancel)) if s["shot_id"] not in tried]
         if not todo:
-            break
+            if cancel.is_set():
+                break
+            if progress.finish_if_idle():
+                return progress
+            continue
         for shot in reversed(todo):
             if cancel.is_set():
                 break
@@ -233,5 +262,5 @@ def run_pending(lib: Library, progress: HdrProgress, cancel: threading.Event, pa
                 log.event(logging.ERROR, "hdr_failed", shot_id=shot["shot_id"], error=type(exc).__name__)
                 progress.add("failed")
             log.event(logging.DEBUG, "hdr_timing", shot_id=shot["shot_id"], seconds=round(time.monotonic() - started, 2))
-    progress.finish("cancelled" if cancel.is_set() else "done")
+    progress.finish("cancelled")
     return progress
