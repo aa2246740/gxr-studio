@@ -213,12 +213,23 @@ class LutLibrary:
         return _token(cube_id, item)
 
     def add(self, raw: bytes, filename: str, group: str | None = None) -> dict[str, Any]:
+        item, _ = self._add(raw, filename, group)
+        return item
+
+    def add_and_load(self, raw: bytes, filename: str, group: str | None = None) -> tuple[dict[str, Any], Cube | None]:
+        """上传还要返回表的描述。照常重新打开目录，核实索引和落盘字节后才复用这次解析的表。"""
+        item, cube = self._add(raw, filename, group)
+        if cube is None:
+            return item, None
+        return item, self._load(item["cube_id"], persist=True, uploaded=cube)
+
+    def _add(self, raw: bytes, filename: str, group: str | None) -> tuple[dict[str, Any], Cube | None]:
         name, folder, skip = file_parts(filename)
         if skip:
-            return {"skipped": True, "filename": name}
+            return {"skipped": True, "filename": name}, None
         if Path(name).suffix.lower() != ".cube":
             raise LutError(422, "cube_unsupported", "不支持这种 LUT 格式")
-        record = self._record(raw, name)
+        record, cube = self._record_with_cube(raw, name)
         digest = record["cube_id"]
         with self.lock, self.private() as directory:
             doc = self._read(directory)
@@ -226,17 +237,22 @@ class LutLibrary:
             if digest in doc["items"]:
                 if not directory.exists(relative) or hashlib.sha256(directory.read(relative)).hexdigest() != digest:
                     directory.replace_file(relative, raw)
-                return {**doc["items"][digest], "duplicate": True}
+                return {**doc["items"][digest], "duplicate": True}, cube
             group_name = group if group is not None else folder
             if group_name:
                 record["group"] = self._group(doc, label(group_name, "分组名称"))["id"]
             directory.replace_file(relative, raw)
             doc["items"][digest] = record
             self._save(directory, doc)
-        return {**record, "duplicate": False}
+        return {**record, "duplicate": False}, cube
+
+    @classmethod
+    def _record(cls, raw: bytes, name: str) -> dict[str, Any]:
+        record, _ = cls._record_with_cube(raw, name)
+        return record
 
     @staticmethod
-    def _record(raw: bytes, name: str) -> dict[str, Any]:
+    def _record_with_cube(raw: bytes, name: str) -> tuple[dict[str, Any], Cube]:
         if len(raw) > MAX_BYTES:
             raise LutError(422, "cube_too_big", "无法读取 LUT。文件过大。")
         digest = hashlib.sha256(raw).hexdigest()
@@ -246,7 +262,7 @@ class LutLibrary:
         except (UnicodeDecodeError, ValueError, IndexError) as exc:
             raise LutError(422, "cube_unreadable", "无法读取 LUT。请改用 .cube 文件。") from exc
         metadata, comments = read_header(text)
-        return {
+        record = {
             "cube_id": digest,
             "name": label((cube.title or Path(name).stem)[:255]),
             "filename": name,
@@ -271,14 +287,21 @@ class LutLibrary:
             "size_1d": 0 if cube.table1 is None else len(cube.table1),
             "size_3d": 0 if cube.table3 is None else len(cube.table3),
         }
+        return record, cube
 
     def load(self, cube_id: str, *, persist: bool = True) -> Cube:
+        return self._load(cube_id, persist=persist)
+
+    def _load(self, cube_id: str, *, persist: bool, uploaded: Cube | None = None) -> Cube:
         with self.lock, self.private() as directory:
             self._item(self._read(directory, persist=persist), cube_id)
             raw = self._raw(directory, cube_id)
             cached = self._cubes.get(cube_id)
             if cached is None:
-                cached = Cube.parse(raw.decode("utf-8-sig"), cube_id)
+                if uploaded is not None and uploaded.source_sha256 == cube_id:
+                    cached = uploaded
+                else:
+                    cached = Cube.parse(raw.decode("utf-8-sig"), cube_id)
                 self._cubes[cube_id] = cached
             self._cubes.move_to_end(cube_id)
             while len(self._cubes) > 4:

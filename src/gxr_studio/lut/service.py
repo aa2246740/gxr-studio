@@ -116,10 +116,10 @@ class LutService:
 
     # ---- 调色文件 -------------------------------------------------------------
     def add_cube(self, raw: bytes, filename: str = "", group: str | None = None) -> dict[Any, Any]:
-        item = self.library.add(raw, filename or "LUT.cube", group)
-        if item.get("skipped"):
+        item, cube = self.library.add_and_load(raw, filename or "LUT.cube", group)
+        if cube is None:
             return item
-        return {**self._describe(self.library.load(item["cube_id"])), **item, **input_choice(item)}
+        return {**self._describe(cube), **item, **input_choice(item)}
 
     def _describe(self, cube: Cube) -> dict[Any, Any]:
         kinds = [k for k, t in (("1D", cube.table1), ("3D", cube.table3)) if t is not None]
