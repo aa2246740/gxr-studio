@@ -275,15 +275,20 @@ class LutLibrary:
     def load(self, cube_id: str, *, persist: bool = True) -> Cube:
         with self.lock, self.private() as directory:
             self._item(self._read(directory, persist=persist), cube_id)
-            raw = self._raw(directory, cube_id)
-            cached = self._cubes.get(cube_id)
-            if cached is None:
-                cached = Cube.parse(raw.decode("utf-8-sig"), cube_id)
-                self._cubes[cube_id] = cached
-            self._cubes.move_to_end(cube_id)
-            while len(self._cubes) > 4:
-                self._cubes.popitem(last=False)
-            return cached
+            cube, _ = self._load_verified(directory, cube_id)
+            return cube
+
+    def _load_verified(self, directory: PrivateDir, cube_id: str) -> tuple[Cube, bytes]:
+        """调用方持锁并已核对库记录。即使解析结果在缓存里，也要先验原件。"""
+        raw = self._raw(directory, cube_id)
+        cached = self._cubes.get(cube_id)
+        if cached is None:
+            cached = Cube.parse(raw.decode("utf-8-sig"), cube_id)
+            self._cubes[cube_id] = cached
+        self._cubes.move_to_end(cube_id)
+        while len(self._cubes) > 4:
+            self._cubes.popitem(last=False)
+        return cached, raw
 
     @staticmethod
     def _raw(directory: PrivateDir, cube_id: str) -> bytes:
@@ -420,16 +425,28 @@ class LutLibrary:
 
     def export(self, cube_id: str) -> dict[str, Any]:
         with self.lock, self.private() as directory:
-            record = self.get(cube_id)
-            data = export_cube(self.load(cube_id), record, original=self._raw(directory, cube_id))
-            # 固定在应用数据目录，用户提供的名称不参与落盘路径。
-            relative = f"luts/exports/{cube_id}.cube"
-            directory.replace_file(relative, data)
-            return {"cube_id": cube_id, "path": str(directory.real / relative), "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+            record = self._item(self._read(directory), cube_id)
+            with directory.child("luts") as luts:
+                return self._export_item(directory, luts, record)
 
     def export_group(self, group_id: str | None) -> list[dict[str, Any]]:
-        with self.lock:
-            listing = self.listing()
-            if group_id is not None and group_id not in [g["id"] for g in listing["groups"]]:
+        with self.lock, self.private() as directory:
+            doc = self._read(directory)
+            if group_id is not None and not any(g["id"] == group_id for g in doc["groups"]):
                 raise LutError(404, "lut_group_not_found", "找不到这个分组。请刷新页面后重试。")
-            return [self.export(item["cube_id"]) for item in listing["luts"] if item["group"] == group_id]
+            records = [item for item in doc["items"].values() if item["group"] == group_id]
+            if not records:
+                return []
+            with directory.child("luts") as luts:
+                return [self._export_item(directory, luts, record) for record in records]
+
+    def _export_item(self, directory: PrivateDir, luts: PrivateDir, record: dict[str, Any]) -> dict[str, Any]:
+        # 整组共用一次读验的索引和同一个 luts 句柄，目录被移走就停止。
+        luts.verify()
+        cube_id = record["cube_id"]
+        cube, raw = self._load_verified(directory, cube_id)
+        data = export_cube(cube, record, original=raw)
+        # 固定在应用数据目录，用户提供的名称不参与落盘路径。
+        relative = f"exports/{cube_id}.cube"
+        luts.replace_file(relative, data)
+        return {"cube_id": cube_id, "path": str(luts.real / relative), "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
