@@ -71,18 +71,18 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
 
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v10.4.2
         if: steps.cf-secrets.outputs.configured == 'true'
         with:
           enable-cache: true
           python-version: "3.14"
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: steps.cf-secrets.outputs.configured == 'true'
         with:
           version: 10.33.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.cf-secrets.outputs.configured == 'true'
         with:
           node-version: "22"
@@ -100,7 +100,7 @@ jobs:
         with:
           workspaces: core
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: steps.cf-secrets.outputs.configured == 'true'
         id: wasm-bindgen-cache
         with:

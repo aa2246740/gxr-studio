@@ -4,14 +4,22 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 2
     ignore:
-      # Rust core bit-exact numerical oracle is locked to numpy 2.4.3 (2.5.4 on win32) and scipy 1.17.1;
+      # Rust core bit-exact numerical oracle is locked to numpy 2.4.3 (2.5.4 on win32), scipy 1.17.1, and pillow 12.2.0;
       # see docs/dependencies.md, docs/mobile.md, and tests/test_core_parity_hdr_fft.py.
       - dependency-name: "numpy"
       - dependency-name: "scipy"
+      - dependency-name: "pillow"
+      # Major Python upgrades require dedicated compatibility audits (e.g. sentry-sdk 3.x breaks init_error_tracking).
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 2
