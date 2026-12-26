@@ -7,7 +7,7 @@ use crate::error::CoreError;
 use crate::json::Json;
 use crate::linalg::{Mat3, Vec3, matvec};
 use crate::pyrepr::py_int;
-use crate::scene::{ANCHOR_F, ANCHOR_U_M, SceneColour, SceneFailure, scene_colour};
+use crate::scene::{ANCHOR_F, ANCHOR_U_M, SceneColour, SceneFailure, scene_colour_with_bridge};
 
 /// The `layout` dict (`RawLayout` in `frontend/src/engine.ts`).
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +44,7 @@ pub struct RawSource {
     pub layout: Option<RawLayout>,
     pub reason: Option<String>,
     pub scene: Option<SceneAffine>,
+    pub scene_gr4: Option<SceneAffine>,
 }
 
 /// Port of gxr_studio/gpu/source.py:26 _black_table: the four black levels at (y%2, x%2) from
@@ -139,21 +140,43 @@ pub fn affine_of(colour: &SceneColour) -> Option<SceneAffine> {
     finite.then_some(SceneAffine { a, b })
 }
 
-/// Port of gxr_studio/gpu/source.py:90 scene_affine: codes → scene XYZ for log LUTs, or `None`
-/// when the DNG has no usable colour matrix. Errors Python would not catch are passed on.
-pub fn scene_affine(dng: &Dng<'_>) -> Result<Option<SceneAffine>, CoreError> {
-    match scene_colour(dng) {
+/// Port of gxr_studio/gpu/source.py:90 scene_affine with optional 28mm GR IV bridge.
+pub fn scene_affine_with_bridge(
+    dng: &Dng<'_>,
+    gr4_bridge: bool,
+    unit: Option<&str>,
+) -> Result<Option<SceneAffine>, CoreError> {
+    match scene_colour_with_bridge(dng, gr4_bridge, unit) {
         Ok(colour) => Ok(affine_of(&colour)),
         Err(SceneFailure::Scene(_)) => Ok(None),
         Err(SceneFailure::Unexpected(e)) => Err(e),
     }
 }
 
-/// Port of gxr_studio/gpu/source.py:98 describe.
-pub fn describe(dng: &Dng<'_>, with_scene: bool) -> Result<RawSource, CoreError> {
+/// Port of gxr_studio/gpu/source.py:90 scene_affine: codes → scene XYZ for log LUTs, or `None`
+/// when the DNG has no usable colour matrix. Errors Python would not catch are passed on.
+pub fn scene_affine(dng: &Dng<'_>) -> Result<Option<SceneAffine>, CoreError> {
+    scene_affine_with_bridge(dng, false, None)
+}
+
+/// Port of gxr_studio/gpu/source.py:99 describe with optional lens unit.
+pub fn describe_with_unit(
+    dng: &Dng<'_>,
+    with_scene: bool,
+    unit: Option<&str>,
+) -> Result<RawSource, CoreError> {
     let (layout, reason) = raw_layout(dng)?;
-    let scene = if with_scene && layout.is_some() {
-        scene_affine(dng)?
+    if !with_scene || layout.is_none() {
+        return Ok(RawSource {
+            layout,
+            reason,
+            scene: None,
+            scene_gr4: None,
+        });
+    }
+    let scene = scene_affine(dng)?;
+    let scene_gr4 = if unit == Some("qlaunch") {
+        scene_affine_with_bridge(dng, true, unit)?
     } else {
         None
     };
@@ -161,7 +184,13 @@ pub fn describe(dng: &Dng<'_>, with_scene: bool) -> Result<RawSource, CoreError>
         layout,
         reason,
         scene,
+        scene_gr4,
     })
+}
+
+/// Port of gxr_studio/gpu/source.py:99 describe (`unit=None`).
+pub fn describe(dng: &Dng<'_>, with_scene: bool) -> Result<RawSource, CoreError> {
+    describe_with_unit(dng, with_scene, None)
 }
 
 impl RawLayout {
@@ -204,7 +233,7 @@ impl SceneAffine {
 }
 
 impl RawSource {
-    /// `dataclasses.asdict(describe(...))` as JSON: `{"layout", "reason", "scene"}`.
+    /// `dataclasses.asdict(describe(...))` as JSON: `{"layout", "reason", "scene", "scene_gr4"}`.
     pub fn to_json(&self) -> Json {
         Json::object([
             (
@@ -215,6 +244,10 @@ impl RawSource {
             (
                 "scene",
                 Json::opt(self.scene.as_ref().map(SceneAffine::to_json)),
+            ),
+            (
+                "scene_gr4",
+                Json::opt(self.scene_gr4.as_ref().map(SceneAffine::to_json)),
             ),
         ])
     }
@@ -238,5 +271,38 @@ pub fn describe_json(data: &[u8], name: &str) -> (bool, String) {
     match result {
         Ok(src) => (true, src.to_json().render()),
         Err(e) => (false, error_json(&e).render()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_source_to_json_emits_scene_gr4_key() {
+        let empty = RawSource {
+            layout: None,
+            reason: Some("too_small".into()),
+            scene: None,
+            scene_gr4: None,
+        };
+        assert_eq!(
+            empty.to_json().render(),
+            r#"{"layout":null,"reason":"too_small","scene":null,"scene_gr4":null}"#
+        );
+
+        let affine = SceneAffine {
+            a: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            b: [0.0, 0.0, 0.0],
+        };
+        let with_bridge = RawSource {
+            layout: None,
+            reason: None,
+            scene: Some(affine.clone()),
+            scene_gr4: Some(affine),
+        };
+        assert!(with_bridge.to_json().render().contains(
+            r#""scene_gr4":{"A":[[1.0,0.0,0.0],[0.0,1.0,0.0],[0.0,0.0,1.0]],"b":[0.0,0.0,0.0]}"#
+        ));
     }
 }
