@@ -221,7 +221,18 @@ class LutLibrary:
         item, cube = self._add(raw, filename, group)
         if cube is None:
             return item, None
-        return item, self._load(item["cube_id"], persist=True, uploaded=cube)
+        cube_id = item["cube_id"]
+        if cube.source_sha256 != cube_id:
+            return item, self.load(cube_id)
+        with self.lock, self.private() as directory:
+            self._item(self._read(directory), cube_id)
+            self._raw(directory, cube_id)
+            # 与 load 共用四项 LRU。重复上传只更新顺序，保留已缓存的对象。
+            cached = self._cubes.setdefault(cube_id, cube)
+            self._cubes.move_to_end(cube_id)
+            while len(self._cubes) > 4:
+                self._cubes.popitem(last=False)
+            return item, cached
 
     def _add(self, raw: bytes, filename: str, group: str | None) -> tuple[dict[str, Any], Cube | None]:
         name, folder, skip = file_parts(filename)
@@ -290,18 +301,12 @@ class LutLibrary:
         return record, cube
 
     def load(self, cube_id: str, *, persist: bool = True) -> Cube:
-        return self._load(cube_id, persist=persist)
-
-    def _load(self, cube_id: str, *, persist: bool, uploaded: Cube | None = None) -> Cube:
         with self.lock, self.private() as directory:
             self._item(self._read(directory, persist=persist), cube_id)
             raw = self._raw(directory, cube_id)
             cached = self._cubes.get(cube_id)
             if cached is None:
-                if uploaded is not None and uploaded.source_sha256 == cube_id:
-                    cached = uploaded
-                else:
-                    cached = Cube.parse(raw.decode("utf-8-sig"), cube_id)
+                cached = Cube.parse(raw.decode("utf-8-sig"), cube_id)
                 self._cubes[cube_id] = cached
             self._cubes.move_to_end(cube_id)
             while len(self._cubes) > 4:

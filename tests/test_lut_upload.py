@@ -65,6 +65,38 @@ def test_upload_cache_eviction_reimport_and_delete(client):
     assert not upload(client, raws[0]).json()["duplicate"]
 
 
+def test_duplicate_only_refreshes_lru_after_verifying_repair(client, monkeypatch):
+    library = client.app.state.ctx.lut.library
+    raw = cube_bytes(size=2, title="first")
+    first = upload(client, raw).json()["cube_id"]
+    cached = library.load(first)
+    second = upload(client, cube_bytes(size=2, title="second")).json()["cube_id"]
+    (library.home / "luts" / f"{first}.cube").unlink()
+    replace = PrivateDir.replace_file
+
+    def corrupt_repair(self, relative, data):
+        replace(self, relative, b"changed" if relative == f"luts/{first}.cube" else data)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(PrivateDir, "replace_file", corrupt_repair)
+        response = upload(client, raw)
+    assert response.status_code == 409 and response.json()["error"] == "cube_changed"
+    assert list(library._cubes) == [first, second]
+    assert upload(client, raw).json()["duplicate"]
+    assert list(library._cubes) == [second, first] and library._cubes[first] is cached
+
+
+def test_mismatched_parse_result_is_never_cached(client):
+    library = client.app.state.ctx.lut.library
+    raw = cube_bytes(size=2, title="stored")
+    item = library.add(raw, "stored.cube")
+    wrong = Cube.parse(cube_bytes(size=2, title="other").decode())
+    with patch.object(library, "_add", return_value=(item, wrong)):
+        _, cube = library.add_and_load(raw, "stored.cube")
+    assert cube.title == "stored" and cube.source_sha256 == item["cube_id"]
+    assert library.load(item["cube_id"]) is cube
+
+
 @pytest.mark.parametrize(
     "damage,status,code",
     [
