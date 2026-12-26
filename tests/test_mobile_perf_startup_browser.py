@@ -276,6 +276,15 @@ def _run_lazy(modes: list[str], tmp_path: Path, timeout: int = 300) -> dict[str,
     return data
 
 
+def test_grid_import_finishes_without_animation_frames(tmp_path: Path) -> None:
+    """整个导入期间没有新动画帧，仍然当场画首图并在结束时补齐所有格子。"""
+    _prereq()
+    row = _run_lazy(["grid-no-frames"], tmp_path)["grid-no-frames"]
+    assert row["first"] and row["drawn"] == 12, row
+    # 校准恢复等独立事件也能刷新网格，但不能退回每张图都刷一遍。
+    assert 0 < row["progress"] < 12, row
+
+
 def test_grid_chunk_failure_shows_error_and_retry_recovers(tmp_path: Path) -> None:
     """网格分包失败时停在开始页并给出「重试」「刷新页面」；重试换地址重新请求并恢复，之后往返不再请求。"""
     _prereq()

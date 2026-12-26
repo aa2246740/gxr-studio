@@ -8,6 +8,7 @@ import { draftRestoreBar, restorableDraftCount } from './draft_bar';
 import { isComputer } from '../lib/save_mode';
 import { cardRemovedDialog, cardText, confirmClear, fillCell, needsClearConfirm, rovingTabs, unreadableSheet, zeroCellMap } from './grid_cell';
 import { GridContextMenu } from './grid_context_menu';
+import { GridImportProgress } from './grid_import';
 import { combinedView, setFormatFilterAndNotify, setPickFilter } from './cull_state'; import { createCullEmptyState, createGridCullBar, launchGridCull, launchGridEdit, type GridCullBarHandle } from './cull_ui'; import type { FormatFilter } from './grid_filter';
 import { arrowTarget, gridOrder, rangeBetween, rowBox } from './grid_nav';
 import { modKey, setGridMode, type GridMode } from './keys';
@@ -50,6 +51,7 @@ export class GridView {
   private lastWidth = 0;
   private readonly indexById = new Map<string, number>();
   private readonly laidOutMs = new Map<string, number>();
+  private readonly progress = new GridImportProgress((ids) => this.updateCells(ids));
   private cellNodes = new Map<string, HTMLButtonElement>();
   private groupCountTotal = 0;
   private ro: ResizeObserver | null = null;
@@ -79,6 +81,7 @@ export class GridView {
   visibleIds(): string[] { return [...this.cellNodes.keys()]; }
 
   destroy(): void {
+    this.progress.cancel();
     if (this.scroller?.isConnected) savedTop = this.scroller.scrollTop;
     setGridMode(null, this.mode);
     this.ctxMenu?.destroy();
@@ -146,33 +149,30 @@ export class GridView {
     if (!this.scroller) this.mount();
     this.relayout();
   }
+  afterRead(photo: Photo): void { this.progress.read(photo, this.api.loading()); }
+  update(id: string): void { this.progress.flush(id); }
 
-  /** 单张照片缩略图或状态就绪时的增量更新：时间未变只刷单格，拍摄时间到达时再重排并复用已有节点。 */
-  update(id: string): void {
-    if (!this.scroller || !this.inner) {
-      this.refresh();
-      return;
+  /** 时间未变只刷有变化的格子；任一张改变位置或分组就按当前所有照片重排一次。 */
+  private updateCells(ids: readonly string[]): void {
+    if (!this.scroller || !this.inner) return this.refresh();
+    const changed: Photo[] = [];
+    for (const id of ids) {
+      const photo = this.api.photo(id);
+      if (!photo || this.laidOutMs.get(id) !== photoMs(photo)) return this.relayout();
+      changed.push(photo);
     }
-    const photo = this.api.photo(id);
     const allPhotos = this.api.photos();
     const view = combinedView(allPhotos, this.api.session());
-    const photos = view.visible;
-    if (!photo || photos.length !== this.laidOutMs.size || this.fmtSig !== view.sig) {
-      this.relayout();
-      return;
-    }
-    const prevMs = this.laidOutMs.get(id);
-    if (prevMs === undefined || prevMs !== photoMs(photo)) {
-      this.relayout();
-      return;
-    }
+    if (view.visible.length !== this.laidOutMs.size || this.fmtSig !== view.sig || view.visible.some((p) => !this.laidOutMs.has(p.id))) return this.relayout();
     this.fmtBar?.sync(view, { selecting: this.selecting }); this.viewSeg?.setCanOpen({ cull: view.fmt.visible.some(openable), edit: view.fmt.visible.some(openable) });
-    this.subtitle(photos, this.groupCountTotal);
-    const cell = this.cellNodes.get(id);
-    if (cell) this.fill(cell, photo);
+    this.subtitle(view.visible, this.groupCountTotal);
+    for (const photo of changed) {
+      const cell = this.cellNodes.get(photo.id);
+      if (cell) { try { this.fill(cell, photo); } catch { /* 单格异常不影响同帧读好的其他格子 */ } }
+    }
     if (!this.selecting && (!this.pasteBarEl || this.pasteBarEl.dataset.state === 'draft-restore')) {
       const cur = this.pasteBarEl?.dataset.state === 'draft-restore' ? Number(this.pasteBarEl.dataset.count || 0) : 0;
-      if (restorableDraftCount(this.api.photos()) !== cur) this.paintPasteBar();
+      if (restorableDraftCount(allPhotos) !== cur) this.paintPasteBar();
     }
   }
 
@@ -304,6 +304,7 @@ export class GridView {
   }
 
   private relayout(): void {
+    this.progress.cancel();
     if (!this.scroller || !this.inner) return;
     const allPhotos = this.api.photos();
     const view = combinedView(allPhotos, this.api.session());

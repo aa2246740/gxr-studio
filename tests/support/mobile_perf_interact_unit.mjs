@@ -340,17 +340,8 @@ test('1. RecipeView: visible cards first, bounded concurrency, tap pre-empts que
   rv.destroy();
 });
 
-test('2. GridView: update(id) updates single cell keeping DOM identity, re-sorts on captureMs, skips closed bitmap', async () => {
-  const { getDrawCalls, resetDrawCalls } = setupEnv();
+async function mountGrid(photos) {
   const { GridView } = await import('../../mobile/src/app/grid.ts');
-
-  const baseMs = Date.UTC(2026, 10, 20, 10, 0, 0);
-  const photos = [
-    makePhoto('p1', baseMs + 1000),
-    makePhoto('p2', baseMs + 2000),
-    makePhoto('p3', baseMs + 3000),
-    makePhoto('p4', baseMs + 4000),
-  ];
   const byId = new Map(photos.map((p) => [p.id, p]));
   const api = {
     session: () => 1,
@@ -380,6 +371,19 @@ test('2. GridView: update(id) updates single cell keeping DOM identity, re-sorts
   document.body.append(host);
   const grid = new GridView(host, api);
   grid.show();
+  return { grid, host, api };
+}
+
+test('2. GridView: update(id) updates single cell keeping DOM identity, re-sorts on captureMs, skips closed bitmap', async () => {
+  const { getDrawCalls, resetDrawCalls } = setupEnv();
+  const baseMs = Date.UTC(2026, 10, 20, 10, 0, 0);
+  const photos = [
+    makePhoto('p1', baseMs + 1000),
+    makePhoto('p2', baseMs + 2000),
+    makePhoto('p3', baseMs + 3000),
+    makePhoto('p4', baseMs + 4000),
+  ];
+  const { grid, host } = await mountGrid(photos);
 
   assert.equal(typeof grid.update, 'function', 'GridView must expose update(id) for single-cell updates');
 
@@ -420,6 +424,77 @@ test('2. GridView: update(id) updates single cell keeping DOM identity, re-sorts
   assert.equal(getDrawCalls(), 0, 'closed ImageBitmap must not be drawn');
 
   grid.destroy();
+});
+
+test('Grid import merges only intermediate progress, flushes all changed cells and cancels stale frames', async () => {
+  const { getDrawCalls } = setupEnv();
+  const frames = new Map();
+  let next = 0;
+  globalThis.requestAnimationFrame = (fn) => { frames.set(next, fn); return next++; };
+  globalThis.cancelAnimationFrame = (id) => frames.delete(id);
+  const base = new Date(2026, 4, 6, 13).getTime();
+  const photos = Array.from({ length: 10 }, (_, i) => makePhoto(`p${i}`, base + i * 1000));
+  const { grid, host, api } = await mountGrid(photos);
+  const sub = () => host.querySelector('.nav .t small').textContent;
+  const cell = (id) => host.querySelector(`.cell[data-id="p${id}"]`);
+  const ready = (i, captureMs = null) => {
+    Object.assign(photos[i], { status: 'ready', bitmap: { width: 120, height: 80 }, captureMs });
+    grid.afterRead(photos[i]);
+  };
+  const initial = cell(1);
+  ready(0);
+  assert.match(sub(), /1\/10/);
+  assert.equal(getDrawCalls(), 1);
+  ready(1);
+  ready(2);
+  assert.equal(frames.size, 1);
+  assert.equal(getDrawCalls(), 1);
+  const [id, run] = frames.entries().next().value;
+  frames.delete(id);
+  run();
+  assert.equal(getDrawCalls(), 3);
+  assert.strictEqual(cell(1), initial);
+  assert.match(sub(), /3\/10/);
+
+  ready(3, base - 86_400_000);
+  ready(4);
+  grid.update('p0'); // an unrelated synchronous update cannot leave earlier EXIF changes behind
+  assert.equal(frames.size, 0);
+  assert.equal(host.querySelector('.cell').dataset.id, 'p3');
+  assert.equal(host.querySelectorAll('.day').length, 2);
+  assert.equal(getDrawCalls(), 5);
+  ready(5);
+  photos[6].status = 'bad';
+  grid.afterRead(photos[6]);
+  assert.equal(frames.size, 0);
+  assert.ok(cell(6).classList.contains('err'));
+  assert.match(sub(), /7\/10/);
+  document.hidden = true;
+  ready(7);
+  assert.equal(frames.size, 0);
+  assert.match(sub(), /8\/10/);
+  document.hidden = false;
+  ready(8, base + 3_600_000);
+  assert.equal(frames.size, 1);
+  ready(9); // no rAF delivery required for the last group, count or bitmap
+  assert.equal(frames.size, 0);
+  assert.equal(sub(), '10 张 · 3 组');
+  assert.equal(host.querySelectorAll('.cell').at(-1).dataset.id, 'p8');
+  assert.equal(getDrawCalls(), 9);
+
+  for (const photo of photos.slice(0, 4)) photo.status = 'pending';
+  ready(0); // first reply of a new batch, with six previous results still in the grid
+  assert.match(sub(), /7\/10/);
+  assert.equal(frames.size, 0);
+  ready(1);
+  assert.equal(frames.size, 1);
+  grid.refresh();
+  assert.equal(frames.size, 0);
+  ready(2);
+  assert.equal(frames.size, 1);
+  grid.destroy();
+  assert.equal(frames.size, 0);
+  assert.equal(api.loading().done, 9);
 });
 
 test('3. No forced layout reads when fitGpuCanvas uses cached ResizeObserver box', async () => {

@@ -724,7 +724,7 @@ class App implements AppApi {
     const reload = this.reload === photo && this.screen === 'editor' && this.editing === photo && this.editorMod !== null && openable(photo);
     if (this.reload === photo) this.reload = null;
     if (reload && this.editorMod) this.mountEditor(this.editorMod, photo);
-    if (this.screen === 'grid') this.grid?.update(photo.id);
+    if (this.screen === 'grid') this.grid?.afterRead(photo);
     if (photo.status === 'bad' && this.screen === 'grid') this.grid?.showUnreadable(photo.id);
     this.prewarmEditor(); this.checkAutoOpen();
   }
