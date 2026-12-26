@@ -172,7 +172,8 @@ def test_delete_preserves_legacy_recipe_bytes_without_dual_writing(library):
     assert (folder / "example.json").read_bytes() == before
 
 
-def test_interrupted_delete_finishes_from_durable_record(library, monkeypatch):
+@pytest.mark.parametrize("export", [False, True])
+def test_interrupted_delete_finishes_from_durable_record(library, monkeypatch, export):
     item = library.add(cube_bytes(), "sample.cube")
     (library.home / "my_recipes").mkdir()
     recipe_path = library.home / "my_recipes/generated.json"
@@ -190,7 +191,11 @@ def test_interrupted_delete_finishes_from_durable_record(library, monkeypatch):
     persisted = json.loads((library.home / "luts/library.json").read_text(encoding="utf-8"))
     assert item["cube_id"] not in persisted["items"] and persisted["pending_deletes"] == [item["cube_id"]]
     monkeypatch.setattr(PrivateDir, "remove", remove)
-    assert LutLibrary(library.home).listing()["luts"] == []
+    reopened = LutLibrary(library.home)
+    if export:
+        assert reopened.export_group(None) == []
+    else:
+        assert reopened.listing()["luts"] == []
     assert json.loads(recipe_path.read_text(encoding="utf-8"))["source"] == {"cube_sha256": item["cube_id"]}
     assert not (library.home / "luts" / item["file"]).exists()
     assert json.loads((library.home / "luts/library.json").read_text(encoding="utf-8"))["pending_deletes"] == []
@@ -329,6 +334,8 @@ def test_private_locations_reject_links_into_protected_directory(library, tmp_pa
     try:
         with pytest.raises((PrivatePathError, OSError)):
             library.export(item["cube_id"])
+        with pytest.raises((PrivatePathError, OSError)):
+            library.export_group(None)
     finally:
         audit.unprotect(protected)
     assert before == {p.name: p.read_bytes() for p in protected.iterdir() if p.is_file()}
@@ -383,13 +390,17 @@ def test_reimport_restores_missing_or_changed_bytes_and_keeps_metadata(library):
         assert path.read_bytes() == raw
 
 
-def test_legacy_sha_files_are_registered_on_first_open(library):
+@pytest.mark.parametrize("export", [False, True])
+def test_legacy_sha_files_are_registered_on_first_open(library, export):
     raw = cube_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     directory = library.home / "luts"
     directory.mkdir(parents=True)
     (directory / f"{digest}.cube").write_bytes(raw)
     (directory / f"{digest}.filename").write_text("old_srgb.cube\n", encoding="utf-8")
+    if export:
+        (exported,) = library.export_group(None)
+        assert Path(exported["path"]).read_bytes() == raw and (directory / "library.json").exists()
     listing = library.listing()
     assert len(listing["luts"]) == 1
     assert listing["luts"][0]["filename"] == "old_srgb.cube"
