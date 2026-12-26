@@ -77,7 +77,7 @@ jobs:
           enable-cache: true
           python-version: "3.14"
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: steps.cf-secrets.outputs.configured == 'true'
         with:
           version: 10.33.2
