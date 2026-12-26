@@ -181,6 +181,7 @@ def test_mobile_shell_autotest(tmp_path: Path) -> None:
     readback = report["readback"]
     assert readback is not None and readback["min"] != readback["max"]
     python = asdict(describe(Dng(sample), with_scene=True))
+    assert python.pop("scene_gr4") is None
     _same(python, {"layout": report["layout"], "reason": report["reason"], "scene": report["scene"]})
     assert "perf" in report
     bad = report["badFile"]
