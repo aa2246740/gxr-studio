@@ -356,6 +356,7 @@ async function mountGrid(photos) {
     book: () => ({ datError: null, datNote: null, pack: null, loadingDefault: false, generationId: () => 0 }),
     lutBook: () => ({ get: () => undefined, renderToken: () => null }),
     watch: () => {},
+    dropPending: () => {},
     open: () => {},
     remove: () => {},
     clear: () => {},
@@ -424,6 +425,80 @@ test('2. GridView: update(id) updates single cell keeping DOM identity, re-sorts
   assert.equal(getDrawCalls(), 0, 'closed ImageBitmap must not be drawn');
 
   grid.destroy();
+});
+
+for (const action of ['select', 'apply', 'menu']) {
+  test(`Grid import: ${action} uses current IDs when unseen photos swap groups without changing the header`, async (t) => {
+    setupEnv();
+    t.mock.getter(TestNode.prototype, 'clientWidth', () => 390);
+    const { pasteState } = await import('../../mobile/src/app/paste_state.ts');
+    const base = new Date(2026, 4, 6, 13).getTime();
+    const times = [...Array.from({ length: 49 }, (_, i) => i), 720, 721];
+    const photos = times.map((seconds, i) => makePhoto(`p${i}`, base + seconds * 1000, { status: i < 47 ? 'ready' : 'pending' }));
+    const { grid, host, api } = await mountGrid(photos);
+    const ready = (i, seconds) => {
+      Object.assign(photos[i], { status: 'ready', captureMs: base + seconds * 1000 });
+      grid.afterRead(photos[i]);
+    };
+    try {
+      ready(47, 47);
+      if (action === 'select') host.querySelector('.nb.bold').click();
+      else {
+        photos[0].knobs.exposure_ev = 1;
+        assert.ok(pasteState.copy(api, photos[0], ['adjust']).ok);
+      }
+      const button = host.querySelector('.gh .go');
+      const menu = action === 'menu' && grid.ctxMenu.buildRows('p1', false).rows.find((row) => row.act === 'grid-menu-apply-group');
+      if (action === 'menu') assert.ok(menu && !menu.disabled);
+      assert.ok(!grid.visibleIds().includes('p48') && !grid.visibleIds().includes('p49'));
+      ready(48, 720);
+      ready(49, 48);
+      if (!menu) ready(50, 721); // 菜单另测：在待刷的这一帧内就执行
+      const expected = [...photos.slice(0, 48), photos[49]].map((p) => p.id);
+      if (menu) menu.run();
+      else host.querySelector('.gh .go').click();
+      if (action === 'select') {
+        assert.strictEqual(host.querySelector('.gh .go'), button);
+        const exports = [];
+        api.exportPhotos = (ids) => exports.push(ids);
+        host.querySelector('[data-act="export"]').click();
+        assert.deepEqual(exports, [expected]);
+        button.click();
+        assert.ok(host.querySelector('[data-act="export"]').disabled);
+        assert.equal(host.querySelector('.gh .cnt').textContent, '49 张');
+      } else {
+        host.querySelector('[data-act="confirm"]').click();
+        for (let i = 0; i < 100 && pasteState.busy; i++) await tick(1);
+        assert.ok(!pasteState.busy);
+        assert.deepEqual(pasteState.lastOutcomes.map((r) => r.id), expected.slice(1));
+        assert.deepEqual(photos.filter((p) => p.knobs.exposure_ev === 1).map((p) => p.id), expected);
+      }
+    } finally {
+      grid.destroy();
+      pasteState.reset();
+    }
+  });
+}
+
+test('Grid import: Shift selection includes a pending EXIF reorder', async () => {
+  setupEnv();
+  const photos = [0, 1, 2, 3].map((i) => makePhoto(`p${i}`, 1000 * i));
+  const { grid, host, api } = await mountGrid(photos);
+  try {
+    const exports = [];
+    api.exportPhotos = (ids) => exports.push(ids);
+    photos[0].status = 'ready';
+    grid.afterRead(photos[0]);
+    host.querySelector('.nb.bold').click();
+    host.querySelector('.cell[data-id="p0"]').click();
+    Object.assign(photos[3], { status: 'ready', captureMs: 500 });
+    grid.afterRead(photos[3]); // p3 进入 p0 与 p1 之间，还没到下一帧
+    host.querySelector('.cell[data-id="p1"]').dispatchEvent(Object.assign(new Event('click'), { shiftKey: true }));
+    host.querySelector('[data-act="export"]').click();
+    assert.deepEqual(exports, [['p0', 'p3', 'p1']]);
+  } finally {
+    grid.destroy();
+  }
 });
 
 test('Grid import merges only intermediate progress, flushes all changed cells and cancels stale frames', async () => {

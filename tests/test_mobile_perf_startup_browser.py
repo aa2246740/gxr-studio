@@ -276,6 +276,15 @@ def _run_lazy(modes: list[str], tmp_path: Path, timeout: int = 300) -> dict[str,
     return data
 
 
+def test_grid_first_visible_thumb_prewarms_without_another_reply(tmp_path: Path) -> None:
+    """第八张才首次画出缩略图，后续读取卡住也要预取一次。"""
+    _prereq()
+    row = _run_lazy(["grid-first-visible"], tmp_path)["grid-first-visible"]
+    assert row["before"] == {"drawn": 0, "requests": 0}, row
+    assert row["atEight"] == {"drawn": 1, "requests": 1}, row
+    assert row["requests"] == 1, row
+
+
 def test_grid_import_finishes_without_animation_frames(tmp_path: Path) -> None:
     """整个导入期间没有新动画帧，仍然当场画首图并在结束时补齐所有格子。"""
     _prereq()

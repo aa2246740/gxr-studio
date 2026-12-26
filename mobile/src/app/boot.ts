@@ -71,6 +71,7 @@ class App implements AppApi {
   /** 切屏、换照片、清空都加一。在路上的分包回来时不是同一次，就什么也不做（不弹旧照片，不报旧错误）。 */
   private nav = 0;
   private rawWarm = 0;
+  private warmFrame: number | null = null;
   private restored: Promise<void> = Promise.resolve();
   private frameWatch: { stop: () => PerfStats } | null = null;
   private warm: { id: string; version: number; bytes: ArrayBuffer } | null = null;
@@ -395,7 +396,7 @@ class App implements AppApi {
   }
 
   private mountEditor(mod: typeof EditorChunk, photo: Photo): void {
-    this.cancelRawWarm(); this.editorMod?.cancelGridThumbPass();
+    this.cancelEditorWarm(); this.editorMod?.cancelGridThumbPass();
     this.grid?.destroy(); this.grid = null;
     this.closeEditor();
     this.resetPerf();
@@ -530,7 +531,7 @@ class App implements AppApi {
 
   private showStart(): void {
     this.navigate();
-    this.cancelRawWarm();
+    this.cancelEditorWarm();
     this.closeEditor();
     this.resetPerf();
     this.screen = 'start'; this.shell.dataset.screen = 'start'; this.historyNav.leaveToStart();
@@ -565,33 +566,40 @@ class App implements AppApi {
     syncSessionState(this.byId.size, exporting); guardUnload(this.byId.size > 0 || exporting);
   }
 
-  /**
-   * 第一批缩略图（最多 8 张）读完、画出至少一张以后，空出这一帧再预取编辑器分包。
-   * 只有 RAW、没有能画的缩略图时：全部读完、再静一会儿（1.5 秒加空闲）才预取。点开照片随时都会按需加载。
-   */
+  /** 第一批缩略图（最多 8 张）读完、画出至少一张才预取。只有 RAW 时等读完再静 1.5 秒加空闲。 */
   private prewarmEditor(): void {
     this.prebake.wake(); // 网格换了、又读完一张：预烘焙重新看一遍
     if (this.editorMod || this.editorLoad || this.screen !== 'grid') return;
     const { done, total } = this.loading();
     if (!total || done < Math.min(total, 8)) return;
-    if (this.view.querySelector('.cell canvas[data-drawn]')) {
-      this.cancelRawWarm();
-      afterFirstPaint(() => void this.loadEditor().catch(() => undefined));
+    const session = this.generation;
+    const warm = () => {
+      if (session === this.generation && this.screen === 'grid') void this.loadEditor().catch(() => undefined);
+    };
+    const drawn = () => this.view.querySelector('.cell canvas[data-drawn]');
+    if (drawn()) {
+      this.cancelEditorWarm();
+      return afterFirstPaint(warm);
+    }
+    if (done < total) {
+      // 首张可见图可能还在等本帧的合并刷新。画完再看一次，不等下一张文件读完。
+      this.cancelEditorWarm();
+      this.warmFrame = requestAnimationFrame(() => {
+        this.warmFrame = null;
+        if (drawn()) afterFirstPaint(warm);
+      });
       return;
     }
-    if (done < total || this.rawWarm || ![...this.byId.values()].some((photo) => openable(photo))) return;
-    const session = this.generation;
+    if (this.rawWarm || ![...this.byId.values()].some(openable)) return;
     this.rawWarm = window.setTimeout(() => {
       this.rawWarm = 0;
-      scheduleIdle(() => {
-        if (session === this.generation && this.screen === 'grid') void this.loadEditor().catch(() => undefined);
-      });
+      scheduleIdle(warm);
     }, 1500);
   }
 
-  private cancelRawWarm(): void {
-    window.clearTimeout(this.rawWarm);
-    this.rawWarm = 0;
+  private cancelEditorWarm(): void {
+    if (this.warmFrame !== null) { cancelAnimationFrame(this.warmFrame); this.warmFrame = null; }
+    window.clearTimeout(this.rawWarm); this.rawWarm = 0;
   }
 
   private resetPerf(): void {

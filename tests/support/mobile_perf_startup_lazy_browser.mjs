@@ -77,6 +77,50 @@ async function mockShare(page) {
 }
 
 const modes = {
+  /** 前七张在首窗外。第八张首次可见，后续 Worker 回复还没到也要预取。 */
+  async 'grid-first-visible'(page, url) {
+    const editor = await watchChunk(page, EDITOR, () => 'ok');
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined });
+      window.held = new Map();
+      window.Worker = class extends Worker {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener('message', (ev) => {
+            if (ev.data.kind !== 'thumb' || window.resume) return;
+            const n = Number(ev.data.name.slice(1, -4)) - 1000000;
+            if (n >= 48) return;
+            ev.stopImmediatePropagation();
+            window.held.set(n, () => this.onmessage(ev));
+          });
+        }
+      };
+    });
+    await start(page, url);
+    await picker(page).evaluate((input, data) => {
+      const bytes = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0));
+      const files = new DataTransfer();
+      for (let i = 0; i < 55; i++) {
+        const n = (i + 48) % 55;
+        const lastModified = new Date(2026, 4, 6, 13, 0, n).getTime();
+        files.items.add(new File([bytes], `R${1000000 + n}.JPG`, { type: 'image/jpeg', lastModified }));
+      }
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, fs.readFileSync(jpeg, 'base64'));
+    await page.waitForFunction(() => window.held.has(0) && document.querySelector('.nav small')?.textContent.endsWith('7/55'));
+    const before = { drawn: await drawnCells(page).count(), requests: editor.requests.length };
+    const requested = page.waitForResponse(EDITOR, { timeout: 5000 }).catch(() => {});
+    await page.evaluate(() => { window.held.get(0)(); window.held.delete(0); });
+    await page.waitForFunction(() => document.querySelector('.nav small')?.textContent.endsWith('8/55'));
+    await requested;
+    const atEight = { drawn: await drawnCells(page).count(), requests: editor.requests.length };
+    await page.evaluate(() => { window.resume = true; for (const send of window.held.values()) send(); });
+    await page.waitForFunction(() => document.querySelector('.nav small')?.textContent.includes('55 张 · 1 组'));
+    await nextFrames(page);
+    return { before, atEight, requests: editor.requests.length };
+  },
+
   /** 暂停页面的 rAF。首张要先画好，最后一张要补齐同帧里积着的所有格子。 */
   async 'grid-no-frames'(page, url) {
     await start(page, url);
