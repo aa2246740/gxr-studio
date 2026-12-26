@@ -17,6 +17,7 @@ import sys
 
 import pytest
 
+from support.speed import assert_fast
 from test_viewer_browser import drive, live  # noqa: F401  （live 是 pytest 的 fixture）
 
 BG = {
@@ -35,6 +36,21 @@ def cannot_present_nav(out: dict) -> bool:
     （test_viewer_browser.py 的 cannot_present 要求）。条件仍然窄：没有那条日志的失败（比如 macOS 上的真回归）不满足它。"""
     diag = out.get("gpuDiag") or {}
     return diag.get("engine") == "created" and out.get("gpuSharedImageError") is True
+
+
+@pytest.mark.parametrize(
+    ("diag", "logged", "want"),
+    [
+        ({"engine": "created", "pageEngine": None}, True, True),  # 引擎没了 + 日志里有共享图像的错
+        ({"engine": "created", "pageEngine": {"lost": False}}, True, True),  # 引擎还活着、画面上不了屏（CI 上的情形）
+        ({"engine": "created", "pageEngine": {"lost": False}}, False, False),  # macOS 上的真回归：日志里什么都没有，不能被跳过藏起来
+        ({"engine": "null", "pageEngine": None}, True, False),  # 连设备都建不起来：不是「建得了设备、上不了屏」
+        ({"navigatorGpu": False, "engine": None}, False, False),  # 页面里没有 WebGPU
+        ({}, True, False),
+    ],
+)
+def test_the_linux_skip_condition_stays_narrow(diag, logged, want):
+    assert cannot_present_nav({"gpuDiag": diag, "gpuSharedImageError": logged}) is want
 
 
 def check_step(step: dict, *, gpu: bool) -> None:
@@ -123,3 +139,16 @@ def test_the_stage_survives_navigation_with_the_webgpu_preview(live, tmp_path): 
             pytest.fail(f"GXR_REQUIRE_GPU_TEST=1，但大图没有走显卡预览：{detail}")
         pytest.skip(f"这台机器的 Chrome 没有走显卡预览：{detail}")
     check_walk(out, gpu=True)
+
+
+@pytest.mark.exclusive  # 没有显卡适配器时要在 30 秒内回来，而不是干等到超时
+def test_the_gpu_walk_reports_a_missing_gpu_instead_of_timing_out(live, tmp_path):  # noqa: F811
+    """显卡接不了手的机器（Linux 无头 Chrome 的软件显卡能建设备却不能上屏，页面退回服务器出图）上，
+    nav-gpu 模式原来在每一步等 20 秒，最后整段 evaluate 超时，轮不到测试去跳过。现在先等一次、马上交出「没走显卡」和诊断。
+    这里让页面没有 navigator.gpu，在任何机器上走一遍这条路：很快回来，诊断在。"""
+    out = drive(live, tmp_path, "nav-gpu", {"NAV_NO_WEBGPU": "1"})
+    assert len(out["nav"]) == 1 and out["nav"][0]["gpu"] is False, out["nav"]
+    assert out["nav"][0]["verdict"] == "no-adapter", out["nav"]
+    assert out["gpuDiag"]["navigatorGpu"] is False and out["gpuSharedImageError"] is False, out["gpuDiag"]
+    assert not cannot_present_nav(out)  # 页面没有 WebGPU 不等于「建得了设备、上不了屏」：Linux 跳过的条件不会被它满足
+    assert_fast(out["nav"][0]["waitMs"], 30000, "没有显卡适配器时交出结论（毫秒）")

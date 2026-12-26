@@ -264,6 +264,7 @@ FULL_ONLY_COMPUTE_NODEIDS: frozenset[str] = frozenset(
         "tests/test_gpu_harness.py::test_pending_engine_creation_reports_the_stalled_phase",
         "tests/test_gpu_parity.py::test_gpu_matches_python[raw12_tone]",
         "tests/test_gpu_warp_parity.py::test_gpu_warp_matches_python[land_vertical_pos]",
+        "tests/test_halfframe_p0.py::test_non_diptych_exports_match_baseline_hashes",
         "tests/test_halfframe_p0_store.py::test_pre_backfill_multi_row_no_decode_and_render_export_batch_hdr_lut",
         "tests/test_halfframe_p1a.py::test_pair_with_jpeg_only_photo1_exports_camera_jpg_and_rejects_raw_edits_with_409",
         "tests/test_halfframe_p1a_field.py::test_e2e_pair_raw_composite_modes_prefs_batch_and_hdr_refusal",

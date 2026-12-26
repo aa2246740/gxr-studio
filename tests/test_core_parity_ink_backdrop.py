@@ -183,9 +183,10 @@ def test_blurred_background_real_photos_all_ratios(tmp_path: Path) -> None:
         pytest.skip("no real samples under captures/")
     metrics = _METRICS
     all_ratios = ["original", *sorted(OUTPUT_RATIOS)]
-    # Synthetic test already checks all 8 ratios exhaustively; real 12MP photos cover natural/square/tall regimes.
+    # Synthetic test already checks all 8 ratios exhaustively; real 12MP photos cover natural/square/portrait/tall regimes
+    # with full strictly a superset of gate.
     ratios = (
-        [r for r in ("original", "1:1", "9:16") if r in all_ratios]
+        [r for r in ("original", "1:1", "4:5", "9:16") if r in all_ratios]
         if tiers.is_full()
         else [r for r in ("original", "1:1", "4:5") if r in all_ratios]
     )

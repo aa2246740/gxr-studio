@@ -238,22 +238,37 @@ jobs:
           alone = [line.split(" ", 2)[2] for line in col.splitlines() if line.startswith("NODEID alone ")]
           lanes, solo = plan_mod.lane_plan(browser, alone, total, Path("."), os.environ)
           mine = list(lanes[lane]) if lane < len(lanes) else []
-          if lane == 0:
-              mine.extend(solo)
-          if not mine:
-              sys.exit(0)
-          plan = f"/tmp/ci-browser-{lane}.txt"
-          open(plan, "w", encoding="utf-8").write("\n".join(mine) + "\n")
-          env = {**os.environ, "COVERAGE_FILE": f".coverage.browser{lane}"}
-          rc = subprocess.call(
-              [
-                  sys.executable, "-I", "scripts/run_tests.py", "--exec-plan", plan, "--",
-                  "-q", "--durations=20", "--force-reruns", "0",
-                  "--cov=gxr_studio", "--cov-report=", "--cov-fail-under=0",
-                  *sorted({nid.split("::", 1)[0] for nid in mine}),
-              ],
-              env=env,
-          )
+          rc = 0
+          if mine:
+              plan = f"/tmp/ci-browser-{lane}.txt"
+              open(plan, "w", encoding="utf-8").write("\n".join(mine) + "\n")
+              env = {**os.environ, "COVERAGE_FILE": f".coverage.browser{lane}"}
+              rc = subprocess.call(
+                  [
+                      sys.executable, "-I", "scripts/run_tests.py", "--exec-plan", plan, "--",
+                      "-q", "--durations=20", "--force-reruns", "0",
+                      "--cov=gxr_studio", "--cov-report=", "--cov-fail-under=0",
+                      *sorted({nid.split("::", 1)[0] for nid in mine}),
+                  ],
+                  env=env,
+              )
+          # Each matrix lane runs in an isolated VM (own mobile/dist copy); run browser_alone
+          # sequentially after lane 0 finishes so it never contends with intra-VM browser tests.
+          if lane == 0 and solo:
+              solo_plan = "/tmp/ci-browser-alone.txt"
+              open(solo_plan, "w", encoding="utf-8").write("\n".join(solo) + "\n")
+              solo_env = {**os.environ, "COVERAGE_FILE": ".coverage.browser_alone"}
+              solo_rc = subprocess.call(
+                  [
+                      sys.executable, "-I", "scripts/run_tests.py", "--exec-plan", solo_plan, "--",
+                      "-q", "--durations=20", "--force-reruns", "0",
+                      "--cov=gxr_studio", "--cov-report=", "--cov-fail-under=0",
+                      *sorted({nid.split("::", 1)[0] for nid in solo}),
+                  ],
+                  env=solo_env,
+              )
+              if rc == 0:
+                  rc = solo_rc
           sys.exit(rc)
           PY
       - name: DAST-style endpoint checks
@@ -264,7 +279,9 @@ jobs:
         with:
           name: cov-browser-${{ matrix.lane }}
           retention-days: 1
-          path: .coverage.browser${{ matrix.lane }}
+          path: |
+            .coverage.browser${{ matrix.lane }}
+            .coverage.browser_alone
           include-hidden-files: true
 
   coverage-gate:
@@ -316,13 +333,17 @@ jobs:
             tests/test_hdr_preview_canvas.py
             tests/test_halfframe_p1b_gpu.py
             tests/test_halfframe_p1b_gpu_field.py
+            tests/test_halfframe_p1a_editor_browser.py
             tests/test_unit_calibration_gpu.py
+            tests/test_lut_scene_bridge.py
+            tests/test_crop_handles_browser.py
             tests/test_viewer_browser.py
             tests/test_histogram_browser.py
             tests/test_warp_browser.py
             tests/test_look_cards_browser.py
             tests/test_frame_navigation_browser.py
             tests/test_custom_logo_browser.py
+            tests/test_g258.py
             tests/test_crop_property.py
             tests/test_raw_export.py
             tests/test_render.py

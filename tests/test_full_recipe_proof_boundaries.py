@@ -137,44 +137,63 @@ def _wait_worker_file(service, job_id: str, timeout: float = 240.0) -> Path:
 def _real_worker_seed(tmp_path_factory: pytest.TempPathFactory) -> dict:
     """模块内只跑一次真实 donor（passed）与 draft（needs_evidence）拟合 worker，供证明移植与仓库损坏两条回归复用。"""
     root = tmp_path_factory.mktemp("proof-boundaries-seed")
-    cfg = Settings(
-        library_dir=root / "library",
-        export_dir=root / "export",
-        home_dir=root / "home",
-        volumes_roots=(root / "volumes",),
-        port=PORT,
-        token="test-token-123",
-        min_free_bytes=0,
-    )
-    cfg.volumes_roots[0].mkdir()
-    environment = environment_at(cfg.home_dir)
-    raw_donor, _renderer = _lut_pack_matching_record(root / "donor-quality", environment)
-    _lut_pack_matching_record(root / "draft-quality", environment, missing_other=True)
-    base_url = f"http://127.0.0.1:{PORT}"
-    headers = {"X-GXR-Token": cfg.token}
+    env_home = root / "env-home"
+    env_home.mkdir()
+    mp = pytest.MonkeyPatch()
+    mp.setenv("HOME", str(env_home))
+    mp.setenv("GXR_MOBILE_DEFAULT_CALIB", "off")
+    for var in (
+        "GXR_STUDIO_HOME",
+        "GXR_STUDIO_LIBRARY",
+        "GXR_STUDIO_EXPORT",
+        "GXR_STUDIO_VOLUMES",
+        "GXR_STUDIO_TOKEN",
+        "GXR_STUDIO_SENTRY_DSN",
+        "GXR_STUDIO_SENTRY_ENVIRONMENT",
+        "GXR_STUDIO_SENTRY_RELEASE",
+    ):
+        mp.delenv(var, raising=False)
+    try:
+        cfg = Settings(
+            library_dir=root / "library",
+            export_dir=root / "export",
+            home_dir=root / "home",
+            volumes_roots=(root / "volumes",),
+            port=PORT,
+            token="test-token-123",
+            min_free_bytes=0,
+        )
+        cfg.volumes_roots[0].mkdir()
+        environment = environment_at(cfg.home_dir)
+        raw_donor, _renderer = _lut_pack_matching_record(root / "donor-quality", environment)
+        _lut_pack_matching_record(root / "draft-quality", environment, missing_other=True)
+        base_url = f"http://127.0.0.1:{PORT}"
+        headers = {"X-GXR-Token": cfg.token}
 
-    with TestClient(create_app(cfg), base_url=base_url, headers=headers) as client:
-        service = client.app.state.ctx.lut
-        donor_cube = upload(client, raw_donor, "donor.cube").json()["cube_id"]
-        donor_source = client.post("/api/lut/quality", json={"folder": str(root / "donor-quality")}).json()["id"]
-        donor_job = client.post("/api/lut/fit", json={"cube_id": donor_cube, "quality_source": donor_source}).json()["job_id"]
-        donor_dir = _wait_worker_file(service, donor_job)
-        donor_proof_bytes = (donor_dir / "quality.json").read_bytes()
-        donor_entry = (donor_dir / "candidate.record").read_bytes()
-        donor_terminal = wait(client, donor_job, limit=900)
-        assert donor_terminal["state"] == "done", donor_terminal
-        admitted = client.post("/api/my-recipes", json={"job_id": donor_job, "name": "当前算法正例"})
-        assert admitted.status_code == 200, admitted.text
-        admitted_json = admitted.json()
-        assert admitted_json["quality"]["state"] == "passed"
+        with TestClient(create_app(cfg), base_url=base_url, headers=headers) as client:
+            service = client.app.state.ctx.lut
+            donor_cube = upload(client, raw_donor, "donor.cube").json()["cube_id"]
+            donor_source = client.post("/api/lut/quality", json={"folder": str(root / "donor-quality")}).json()["id"]
+            donor_job = client.post("/api/lut/fit", json={"cube_id": donor_cube, "quality_source": donor_source}).json()["job_id"]
+            donor_dir = _wait_worker_file(service, donor_job)
+            donor_proof_bytes = (donor_dir / "quality.json").read_bytes()
+            donor_entry = (donor_dir / "candidate.record").read_bytes()
+            donor_terminal = wait(client, donor_job, limit=900)
+            assert donor_terminal["state"] == "done", donor_terminal
+            admitted = client.post("/api/my-recipes", json={"job_id": donor_job, "name": "当前算法正例"})
+            assert admitted.status_code == 200, admitted.text
+            admitted_json = admitted.json()
+            assert admitted_json["quality"]["state"] == "passed"
 
-        other_cube = upload(client, cube_bytes(lambda x: np.clip(x * 0.92 + 0.03, 0.0, 1.0), size=5), "draft.cube").json()["cube_id"]
-        draft_source = client.post("/api/lut/quality", json={"folder": str(root / "draft-quality")}).json()["id"]
-        draft_job = client.post("/api/lut/fit", json={"cube_id": other_cube, "quality_source": draft_source}).json()["job_id"]
-        assert wait(client, draft_job, limit=900)["state"] == "done"
-        other_saved = client.post("/api/my-recipes", json={"job_id": draft_job, "name": "缺项草稿"}).json()
-        assert other_saved["quality"]["state"] == "needs_evidence"
-        assert other_saved["record_sha256"] != admitted_json["record_sha256"]
+            other_cube = upload(client, cube_bytes(lambda x: np.clip(x * 0.92 + 0.03, 0.0, 1.0), size=5), "draft.cube").json()["cube_id"]
+            draft_source = client.post("/api/lut/quality", json={"folder": str(root / "draft-quality")}).json()["id"]
+            draft_job = client.post("/api/lut/fit", json={"cube_id": other_cube, "quality_source": draft_source}).json()["job_id"]
+            assert wait(client, draft_job, limit=900)["state"] == "done"
+            other_saved = client.post("/api/my-recipes", json={"job_id": draft_job, "name": "缺项草稿"}).json()
+            assert other_saved["quality"]["state"] == "needs_evidence"
+            assert other_saved["record_sha256"] != admitted_json["record_sha256"]
+    finally:
+        mp.undo()
 
     return {
         "home_dir": cfg.home_dir,
@@ -188,6 +207,8 @@ def _real_worker_seed(tmp_path_factory: pytest.TempPathFactory) -> dict:
 
 def test_real_worker_proof_transplant_and_check_flip_are_rejected_while_draft_remains_needs_evidence(settings, tmp_path, _real_worker_seed):
     shutil.copytree(_real_worker_seed["home_dir"], settings.home_dir, dirs_exist_ok=True)
+    donor_quality_copy = tmp_path / "donor-quality"
+    shutil.copytree(_real_worker_seed["donor_quality_dir"], donor_quality_copy)
     base_url = f"http://127.0.0.1:{PORT}"
     headers = {"X-GXR-Token": settings.token}
     donor_proof_bytes = _real_worker_seed["donor_proof_bytes"]
@@ -197,7 +218,7 @@ def test_real_worker_proof_transplant_and_check_flip_are_rejected_while_draft_re
 
     with TestClient(create_app(settings), base_url=base_url, headers=headers) as client:
         service = client.app.state.ctx.lut
-        donor_source = client.post("/api/lut/quality", json={"folder": str(_real_worker_seed["donor_quality_dir"])}).json()["id"]
+        donor_source = client.post("/api/lut/quality", json={"folder": str(donor_quality_copy)}).json()["id"]
 
         # 1. P1-01 反例A：真正生产 worker 跑恒等 LUT（stock_loss=0 无法严格优于原厂04，真实结论必为 rejected），归档前单独移植 donor proof
         rx_raw = cube_bytes(lambda x: x, size=5, title="identity receiver")
