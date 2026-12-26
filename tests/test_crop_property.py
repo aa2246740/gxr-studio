@@ -280,6 +280,35 @@ def test_nearest_window_is_the_nearest_of_every_position_not_a_sample():
 RATIOS = [(1, 1), (3, 2), (16, 9), (4, 5), (191, 100), (65, 24)]
 
 
+def test_maximum_ratio_box_needs_no_integral_when_it_fits(monkeypatch):
+    def unexpected_integral(valid):
+        pytest.fail("最大整数框已完全有效，不应再算整图积分")
+
+    monkeypatch.setattr(geometry_mod, "_valid_integral", unexpected_integral)
+    # 12×7 中取 9×6，左上角 (1.5, 0.5) 按原规则取整。框外全无效，蒙版也不连续。
+    valid = np.zeros((7, 24), bool)[:, ::2]
+    valid[:6, 2:11] = True
+    assert geometry_mod.fit_ratio_in_valid(valid, (0, 0, 1, 1), 3, 2) == (2, 0, 9, 6)
+
+
+def test_single_hole_in_ratio_box_keeps_the_nearest_window_tie_break():
+    valid = np.ones((10, 10), bool)
+    valid[4, 4] = False
+    # 目标 (3, 3, 4, 4) 内部有一个洞。往右、往下挪两格都能放下，按行优先取右边。
+    assert geometry_mod.fit_ratio_in_valid(valid, (0.3, 0.3, 0.4, 0.4), 1, 1) == (5, 3, 4, 4)
+
+
+def test_ratio_box_keeps_integer_coverage_for_other_masks():
+    counts = np.ones((4, 6), np.uint8)
+    counts[0, 0] = 2
+    masked = np.ma.array(np.ones((4, 6), bool), mask=False)
+    masked[0, 0] = False
+    masked.mask[0, 0] = True
+    for valid in (counts, masked):
+        assert valid.all()
+        assert geometry_mod.fit_ratio_in_valid(valid, (0, 0, 1, 1), 3, 2) == (2, 1, 3, 2)
+
+
 def test_a_fixed_ratio_box_is_the_largest_whole_multiple_that_fits_anywhere():
     """fit_ratio_in_valid 给出的是目标大小以内、整窗落在有效像素里的最大整数倍（穷举每个位置核对），不是随便一个更小的。"""
     r = random.Random(SEED + 1)

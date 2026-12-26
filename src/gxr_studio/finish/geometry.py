@@ -357,6 +357,11 @@ def fit_ratio_in_valid(
     limit_w = min(width, max(1, int(round(rw * width))))
     limit_h = min(height, max(1, int(round(rh * height))))
     max_k = min(limit_w // numer, limit_h // denom) if numer > 0 and denom > 0 else 0
+    # 普通布尔蒙版上，最大整数框全有效就不用算整图积分。其他输入保留原来的 int32 求和语义。
+    if max_k > 0 and type(valid) is np.ndarray and valid.dtype == np.bool_ and valid.size <= np.iinfo(np.int32).max:
+        box = _place_ratio(max_k, numer, denom, cx, cy, width, height)
+        if box is not None and window_full(valid, *box):
+            return box
     sheet = _valid_integral(valid)
     centred: tuple[int, int, int, int] | None = None
     centred_k = 0
