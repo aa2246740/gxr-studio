@@ -431,7 +431,10 @@ def start_hdr_job(c: Any) -> None:
     if not flag_enabled(c.settings, "hdr_on_import"):
         return
     with c.hdr_lock:
-        if c.hdr_stopping or c.jobs.active("hdr"):
+        if c.hdr_stopping:
+            return
+        # 旧线程可能刚交还执行权、还没退出。只有仍接受重扫的任务能接下这次导入。
+        if any(j.kind == "hdr" and j.running and j.progress.request_rescan() for j in c.jobs.all()):
             return
         progress = hdr_derived.HdrProgress()
         c.jobs.start("hdr", progress, lambda job: hdr_derived.run_pending(c.lib, progress, job.cancel))
