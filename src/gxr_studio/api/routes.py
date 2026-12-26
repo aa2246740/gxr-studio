@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import threading
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -150,13 +150,21 @@ def _shot_or_404(c: Any, shot_id: str, *, resolve: bool = True) -> dict[Any, Any
     return shot
 
 
+def _add_lut_token(photo: dict[Any, Any], token: str, versions: thumbs.LutLinkVersions) -> None:
+    version = versions.current(photo["id"])
+    suffix = f"l={token}" + (f"&lg={version}" if version else "")
+    for field in ("thumb_url", "preview_url"):
+        separator = "&" if "?" in photo[field] else "?"
+        photo[field] += separator + suffix
+
+
 def photo_json(
     shot: dict[Any, Any],
     data_version: str | None = None,
     render: Any = None,
     lib: Any = None,
     *,
-    lut_token_for: Callable[[str], str] | None = None,
+    pending_luts: list[tuple[dict[Any, Any], str]] | None = None,
 ) -> dict[Any, Any]:
     """`data_version`（相机数据 + 标定包的版本）只加在没有 JPG 的照片的图片链接上：它们的缩略图随相机数据重画，
     链接变了浏览器缓存的旧图才不会被继续用（未编辑的图片可长期缓存）。
@@ -177,13 +185,7 @@ def photo_json(
         vq = ""
     if token != _UNSET_DEFAULTS:
         vq = f"{vq}&d={token}" if vq else f"?d={token}"
-    if render is not None and lib is not None:
-        side, _problem = lib.read_sidecar_or_default(shot)
-        lut_id = side.get("lut")
-        if isinstance(lut_id, str):
-            lut_token = (lut_token_for or render.luts.render_token)(lut_id)
-            vq = f"{vq}&l={lut_token}" if vq else f"?l={lut_token}"
-    return {
+    photo = {
         "id": sid,
         "name": shot["name"],
         "date": shot["date"],
@@ -210,6 +212,15 @@ def photo_json(
         "crop": shot["crop"],
         "sidecar_rev": shot["sidecar_rev"],
     }
+    if render is not None and lib is not None:
+        side, _problem = lib.read_sidecar_or_default(shot)
+        lut_id = side.get("lut")
+        if isinstance(lut_id, str):
+            if pending_luts is None:
+                _add_lut_token(photo, render.luts.render_token(lut_id), render.lut_link_versions)
+            else:
+                pending_luts.append((photo, lut_id))
+    return photo
 
 
 def _crop_error(exc: CropError) -> ApiError:
@@ -480,8 +491,15 @@ def list_photos(request: Request, date: str | None = None, limit: int = 500, off
     c = ctx(request)
     limit = max(1, min(limit, 5000))
     version = c.render.data_version()
-    lut_token_for = c.render.luts.page_render_tokens()
-    return [photo_json(s, version, c.render, c.lib, lut_token_for=lut_token_for) for s in c.lib.list_shots(date, limit, max(0, offset))]
+    pending: list[tuple[dict[Any, Any], str]] = []
+    shots = c.lib.list_shots(date, limit, max(0, offset))
+    photos = [photo_json(s, version, c.render, c.lib, pending_luts=pending) for s in shots]
+    # 等本页的 sidecar 全读完再取快照。中途已删除或改色的 LUT 不能给回退图套用恢复后的链接。
+    if pending:
+        tokens = c.render.luts.page_render_tokens(lut_id for _, lut_id in pending)
+        for photo, lut_id in pending:
+            _add_lut_token(photo, tokens[lut_id], c.render.lut_link_versions)
+    return photos
 
 
 @router.get("/api/photos/{shot_id}", response_model=None)
@@ -496,8 +514,14 @@ def _image(request: Request, shot_id: str, size: int) -> Response:
     # 导入相机数据/标定包会 purge_variants 删缓存；ensure 返回路径后文件可能马上被删，所以立刻把字节读进内存
     # （不用 FileResponse：它到发送时才打开文件），读不到就重画一次。
     path = data = None
+    requested = request.query_params.get("l", "")
+    link = thumbs.LutLink(requested) if re.fullmatch(r"[0-9a-f]{16}", requested) else None
     for _ in range(4):
-        path = thumbs.ensure(c.lib, shot, size, c.render)
+        if link is None:
+            path = thumbs.ensure(c.lib, shot, size, c.render)
+        else:
+            link.actual = None
+            path = thumbs.ensure(c.lib, shot, size, c.render, link=link)
         if path is None:
             break
         try:
@@ -508,10 +532,13 @@ def _image(request: Request, shot_id: str, size: int) -> Response:
     if path is None or data is None:
         raise ApiError(404, "no_image", "无法读取这张照片。文件可能已损坏。")
     tail = path.stem.rsplit("-", 1)[-1]
+    edited = tail.startswith("e") and any(ch.isdigit() for ch in tail)
     if "l" in request.query_params:
-        # 列表生成后 LUT 可能被删除或改色，回退原图也不能占用恢复后会复用的链接。
-        cache_control = "private, no-store"
-    elif tail.startswith("e") and any(ch.isdigit() for ch in tail):
+        # 发出链接后才发生的改色和删除：同页新建的 img 也会复用旧链接上的像素。
+        if link is not None and link.actual is not None and link.actual != link.requested:
+            c.render.lut_link_versions.invalidate(shot_id, request.query_params.get("lg", ""))
+        cache_control = "private, no-cache" if edited and link is not None and link.actual == link.requested else "private, no-store"
+    elif edited:
         cache_control = "private, no-cache"
     else:
         cache_control = "private, max-age=31536000, immutable"

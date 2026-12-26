@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import os
 import tempfile
+import threading
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +29,36 @@ from .store import Library
 THUMB_SIZE = 256
 PREVIEW_SIZE = 1600
 _QUALITY = {THUMB_SIZE: 82, PREVIEW_SIZE: 88}
+
+
+@dataclass
+class LutLink:
+    """本次图片请求的 LUT 标识和实际使用的标识，包括出图失败时的原图回退。"""
+
+    requested: str
+    actual: str | None = None
+
+
+class LutLinkVersions:
+    """同页 img 会复用已解码的旧图。只有确实错配过的照片才需要新的浏览器链接。
+
+    只记录当前服务内每张受影响照片的代次，不保留 LUT 数据或标识，不参与磁盘缓存。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._versions: dict[str, int] = {}
+
+    def current(self, shot_id: str) -> str:
+        with self._lock:
+            return str(self._versions.get(shot_id, ""))
+
+    def invalidate(self, shot_id: str, version: str) -> None:
+        with self._lock:
+            # 两种尺寸可能同时取图，过期链接的再次请求不能让新链接反复失效。
+            if version == str(self._versions.get(shot_id, "")):
+                self._versions[shot_id] = self._versions.get(shot_id, 0) + 1
+
 
 _TRANSPOSE = {
     2: Image.Transpose.FLIP_LEFT_RIGHT,
@@ -128,7 +160,7 @@ def look_of(shot: dict[Any, Any], render: Any = None, lib: Library | None = None
     return {"kind": "neutral", "label": NEUTRAL_LABEL, "prediction": False}
 
 
-def _edited_cache(lib: Library, shot: dict[Any, Any], size: int, render: Any) -> Path | None:
+def _edited_cache(lib: Library, shot: dict[Any, Any], size: int, render: Any, link: LutLink | None = None) -> Path | None:
     """有编辑或默认装饰时缩略图走成片。缓存名带 sidecar、默认装饰和 LUT 空间版本。"""
     from ..finish.compose import has_visible_edit, resolved_frame, resolved_stamp
     from ..finish.serve import defaults_token, load_defaults
@@ -145,7 +177,12 @@ def _edited_cache(lib: Library, shot: dict[Any, Any], size: int, render: Any) ->
     stamp = resolved_stamp(edit.stamp, stamp_default)
     if not has_visible_edit(edit, side, frame, stamp):
         return None
-    lut_token = f"l{render.luts.render_token(edit.lut)}" if edit.lut else ""
+    lut_token = ""
+    if edit.lut:
+        actual = render.luts.render_token(edit.lut)
+        if link is not None:
+            link.actual = actual
+        lut_token = f"l{actual}"
     dest = cache_path(lib, shot["shot_id"], size, f"e{rev}d{token}{lut_token}")
     if edit.lut and not lib.is_local(dest):
         raise PrivatePathError("private_path_forbidden", "LUT 预览不在图库内")
@@ -182,9 +219,9 @@ def _private_lut_cache(lib: Library, dest: Path, data: bytes | None = None) -> N
         raise PrivatePathError("private_path_changed", str(exc)) from exc
 
 
-def ensure(lib: Library, shot: dict[Any, Any], size: int, render: Any = None) -> Path | None:
+def ensure(lib: Library, shot: dict[Any, Any], size: int, render: Any = None, *, link: LutLink | None = None) -> Path | None:
     """返回缓存文件路径；原图读不出来返回 None。`render` 是 RenderService（没有就只能画中性转换）。"""
-    edited = _edited_cache(lib, shot, size, render)
+    edited = _edited_cache(lib, shot, size, render, link)
     if edited is not None:
         return edited
     files = shot["files"]

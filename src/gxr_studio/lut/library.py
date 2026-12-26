@@ -8,8 +8,7 @@ import re
 import threading
 import uuid
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
-from functools import cache
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
@@ -215,27 +214,19 @@ class LutLibrary:
             return _token(cube_id, None)
         return _token(cube_id, item)
 
-    def page_render_tokens(self) -> Callable[[str], str]:
-        """每页新建一次。遇到第一个 LUT 才读取，锁和目录句柄都不跨照片。"""
-
-        @cache
-        def items() -> dict[str, Any]:
-            try:
-                with self.lock, self.private() as directory:
-                    doc = self._read(directory)
-            except LutError as exc:
-                # 升级旧记录时也可能缺少 cube。与逐张 render_token 一样返回删除标识。
-                if exc.code != "cube_not_found":
-                    raise
-                return {}
-            return cast(dict[str, Any], doc["items"])
-
-        @cache
-        def token(cube_id: str) -> str:
-            # _read 已校验全库的键，无效 ID 和已删除的 ID 都不会命中。
-            return _token(cube_id, items().get(cube_id))
-
-        return token
+    def page_render_tokens(self, cube_ids: Iterable[str]) -> dict[str, str]:
+        """只在本次分页读一次完整的库。锁和目录句柄都不跨照片。"""
+        keys = dict.fromkeys(cube_ids)
+        try:
+            with self.lock, self.private() as directory:
+                items = self._read(directory)["items"]
+        except LutError as exc:
+            # 升级旧记录时也可能缺少 cube。与逐张 render_token 一样返回删除标识。
+            if exc.code != "cube_not_found":
+                raise
+            items = {}
+        # _read 已校验全库的键，无效 ID 和已删除的 ID 都不会命中。
+        return {key: _token(key, items.get(key)) for key in keys}
 
     def add(self, raw: bytes, filename: str, group: str | None = None) -> dict[str, Any]:
         name, folder, skip = file_parts(filename)

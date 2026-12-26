@@ -13,6 +13,7 @@ from PIL import Image
 
 from gxr_studio import audit
 from gxr_studio.lut.errors import LutError
+from gxr_studio.lut.library import LutLibrary
 from test_api import import_all
 from test_lut_library import _photo_files, cube_bytes, upload
 from test_lut_library import client as client
@@ -161,35 +162,38 @@ def test_legacy_upgrade_missing_cube_and_pending_deletion(client, page):
     assert not cube.exists() and json.loads(path.read_bytes())["pending_deletes"] == []
 
 
-def test_concurrent_change_between_sidecars_is_visible_only_on_next_page(client, page, monkeypatch):
+@pytest.mark.parametrize("same_lut", [True, False])
+def test_page_uses_changes_to_shared_lut_library_until_last_sidecar(client, page, monkeypatch, same_lut):
     lib, luts, paths = page
     first = luts.add(cube_bytes(size=2), "first.cube")["cube_id"]
     second = luts.add(cube_bytes(title="second", size=2), "second.cube")["cube_id"]
-    apply_luts(paths, first, second)
+    apply_luts(paths, second if same_lut else first, second)
     before = single_responses(client, lib, 2)
     original = lib.read_sidecar_or_default
+    # 另一图库共用应用数据目录，有独立的库实例和锁。
+    writer = LutLibrary(luts.home)
 
     def change():
         assert luts.lock.acquire(blocking=False), "读下一张 sidecar 时还持有 LUT 锁"
-        try:
-            luts.patch(second, {"input_range": "legal"})
-        finally:
-            luts.lock.release()
+        luts.lock.release()
+        writer.patch(second, {"input_range": "legal"})
 
     def read(shot):
+        result = original(shot)
         if lib.sidecar_path_for(shot) == paths[1]:
-            pool.submit(change).result()
-        return original(shot)
+            pool.submit(change).result(timeout=10)
+        return result
 
-    with ThreadPoolExecutor(max_workers=1) as pool, monkeypatch.context() as mp:
+    with ThreadPoolExecutor(max_workers=1) as pool, monkeypatch.context() as mp, patch.object(luts, "_read", wraps=luts._read) as lookup:
         mp.setattr(lib, "read_sidecar_or_default", read)
-        assert client.get("/api/photos?limit=2").content == before
+        during = client.get("/api/photos?limit=2").raise_for_status().content
+        assert lookup.call_count == 1
     after = client.get("/api/photos?limit=2").content
-    assert after != before and after == single_responses(client, lib, 2)
+    assert after != before and during == after == single_responses(client, lib, 2)
 
 
-@pytest.mark.parametrize("change", ["delete", "slog3"])
-def test_inflight_lut_urls_revalidate_fallback_after_restore(client, volumes, change):
+@pytest.fixture
+def edited_pair(client, volumes):
     folder = volumes / "SYNTHETIC/DCIM/100RICOH"
     folder.mkdir(parents=True)
     for i in (1, 2):
@@ -206,11 +210,21 @@ def test_inflight_lut_urls_revalidate_fallback_after_restore(client, volumes, ch
 
     edit(first, cube_bytes(size=2, comments=header))
     key = edit(second, raw)
+    return first, second, key, raw
+
+
+def image_urls(row):
+    return row["thumb_url"], row["preview_url"]
+
+
+@pytest.mark.parametrize("change", ["delete", "slog3", "gamma24"])
+def test_inflight_lut_urls_separate_changed_and_restored_images(client, edited_pair, change):
+    _, second, key, raw = edited_pair
 
     def urls():
         rows = client.get("/api/photos?limit=2").raise_for_status().json()
         assert rows[1]["id"] == second["id"]
-        return rows[1]["thumb_url"], rows[1]["preview_url"]
+        return image_urls(rows[1])
 
     before = urls()
     lib = client.app.state.ctx.lib
@@ -231,24 +245,61 @@ def test_inflight_lut_urls_revalidate_fallback_after_restore(client, volumes, ch
             if change == "delete":
                 client.delete(endpoint).raise_for_status()
             else:
-                client.patch(endpoint, json={"input_space": "slog3"}).raise_for_status()
+                client.patch(endpoint, json={"input_space": change}).raise_for_status()
         finally:
             resume.set()
         during = future.result(timeout=10)
-    assert during == before and all(old != new for old, new in zip(before, urls(), strict=True))
-    # 这张 JPG 无法使用已删除或需要 RAW 的 LUT，两个尺寸都退回原图。
-    fallback = [client.get(url).raise_for_status() for url in during]
+    assert during == urls() and all(old != new for old, new in zip(before, during, strict=True))
+    # 即使响应标为 no-store，浏览器也会在同页复用同一链接上已解码的图片。
+    changed = [client.get(url).raise_for_status() for url in during]
     if change == "delete":
         assert upload(client, raw).raise_for_status().json()["cube_id"] == key
     else:
         client.patch(endpoint, json={"input_space": "srgb"}).raise_for_status()
-    assert urls() == during
-    for url, old in zip(during, fallback, strict=True):
+    assert urls() == before
+    for url, old in zip(before, changed, strict=True):
         restored = client.get(url).raise_for_status()
         with Image.open(io.BytesIO(old.content)) as original, Image.open(io.BytesIO(restored.content)) as edited:
-            assert original.getpixel((10, 10))[:2] == pytest.approx((5, 200), abs=3)
+            expected = (55, 160) if change == "gamma24" else (5, 200)
+            assert original.getpixel((10, 10))[:2] == pytest.approx(expected, abs=3)
             assert edited.getpixel((10, 10))[:2] == pytest.approx((48, 158), abs=3)
-        assert old.headers["cache-control"] == restored.headers["cache-control"] == "private, no-store"
+        assert old.headers["cache-control"] == ("private, no-cache" if change == "gamma24" else "private, no-store")
+        assert restored.headers["cache-control"] == "private, no-cache"
+
+
+@pytest.mark.parametrize("change", ["delete", "slog3", "gamma24"])
+def test_late_fetch_after_page_delivery_retires_only_the_mismatched_photo_links(client, edited_pair, change):
+    first, second, key, raw = edited_pair
+    endpoint = f"/api/luts/{key}"
+
+    def urls():
+        rows = client.get("/api/photos?limit=2").raise_for_status().json()
+        assert [row["id"] for row in rows] == [first["id"], second["id"]]
+        assert image_urls(rows[1]) == image_urls(client.get(f"/api/photos/{second['id']}").raise_for_status().json())
+        return list(map(image_urls, rows))
+
+    other, links = urls()
+    for _ in range(2):
+        if change == "delete":
+            client.delete(endpoint).raise_for_status()
+        else:
+            client.patch(endpoint, json={"input_space": change}).raise_for_status()
+        # 列表早已送到，浏览器这时才用旧链接取图。迟到的另一个尺寸和重试都不能再次改动链接。
+        stale = client.get(links[0]).raise_for_status()
+        assert stale.headers["cache-control"] == "private, no-store"
+        current = urls()
+        client.get(links[1]).raise_for_status()
+        client.get(links[0]).raise_for_status()
+        assert urls() == current
+        if change == "delete":
+            assert upload(client, raw).raise_for_status().json()["cube_id"] == key
+        else:
+            client.patch(endpoint, json={"input_space": "srgb"}).raise_for_status()
+        unchanged, restored = urls()
+        assert unchanged == other and all(old != new for old, new in zip(links, restored, strict=True))
+        assert client.get(restored[0]).raise_for_status().content != stale.content
+        assert urls() == [other, restored]
+        links = restored
 
 
 def test_only_lut_query_changes_original_image_caching(client, volumes):
