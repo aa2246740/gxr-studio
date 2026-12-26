@@ -14,6 +14,7 @@ from ..crop import MIN_SIDE_PX, PRESETS, RATIO_TOLERANCE, ratio_off, target_rati
 from .spec import Geometry
 
 FILL = (0x1B, 0x1C, 0x1F)
+_VALID_EDGE = 240
 
 
 def _slider_s(slider: float) -> float:
@@ -59,9 +60,13 @@ def _sample(image: np.ndarray, sx: np.ndarray, sy: np.ndarray) -> tuple[np.ndarr
 
 def _straighten_coords(width: int, height: int, angle: float) -> tuple[np.ndarray, np.ndarray]:
     """与 crop.affine_coeffs 同一套顺时针旋转，画布尺寸不变：输出像素在原图里的取样位置。"""
+    yy, xx = np.mgrid[0:height, 0:width]
+    return _straighten_source(width, height, angle, xx, yy)
+
+
+def _straighten_source(width: int, height: int, angle: float, xx: np.ndarray, yy: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     th = math.radians(angle)
     c, s = math.cos(th), math.sin(th)
-    yy, xx = np.mgrid[0:height, 0:width]
     cx, cy = (width - 1) / 2.0, (height - 1) / 2.0
     dx, dy = xx - cx, yy - cy
     return c * dx + s * dy + cx, -s * dx + c * dy + cy
@@ -111,14 +116,16 @@ def _expanded_bounds(width: int, height: int, geom: Geometry) -> tuple[int, int,
 
 
 def _expanded_coords(width: int, height: int, geom: Geometry) -> tuple[np.ndarray, np.ndarray]:
-    w, h = width, height
-    radial, sv, sh, c, s, half_diag = _lens(geom, w, h)
-    minx, miny, out_w, out_h = _expanded_bounds(w, h, geom)
+    minx, miny, out_w, out_h = _expanded_bounds(width, height, geom)
     cols = minx + np.arange(out_w) + 0.5
     rows = miny + np.arange(out_h) + 0.5
     grid_x = np.broadcast_to(cols, (out_h, out_w)).copy()
     grid_y = np.broadcast_to(rows[:, None], (out_h, out_w)).copy()
-    ox, oy = grid_x, grid_y
+    return _expanded_source(width, height, geom, grid_x, grid_y)
+
+
+def _expanded_source(w: int, h: int, geom: Geometry, ox: np.ndarray, oy: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    radial, sv, sh, c, s, half_diag = _lens(geom, w, h)
     rx = c * ox + s * oy
     ry = -s * ox + c * oy
     nx, ny = rx / (w / 2.0), ry / (h / 2.0)
@@ -145,13 +152,17 @@ def _warp_expanded(image: np.ndarray, geom: Geometry) -> tuple[np.ndarray, np.nd
     return _sample(image, sx, sy)
 
 
-def _rot_flip_mask(valid: np.ndarray, geom: Geometry) -> np.ndarray:
+def _oriented_view(valid: np.ndarray, geom: Geometry) -> np.ndarray:
     turns = geom.rotate90 % 4
     if turns:
         valid = np.rot90(valid, turns)
     if geom.flip:
         valid = np.fliplr(valid)
-    return np.ascontiguousarray(valid)
+    return valid
+
+
+def _rot_flip_mask(valid: np.ndarray, geom: Geometry) -> np.ndarray:
+    return np.ascontiguousarray(_oriented_view(valid, geom))
 
 
 def warp_valid(width: int, height: int, geom: Geometry) -> np.ndarray:
@@ -228,25 +239,57 @@ def normalized_valid_rect(valid: np.ndarray) -> tuple[float, float, float, float
     if bool(valid.all()):
         return (0.0, 0.0, 1.0, 1.0)
     # 大图先缩到长边 240 再找最大矩形。缩略图上的框映回原图后收进 1 像素，避免边缘填色漏出来。
-    long_edge = max(height, width)
-    if long_edge > 240:
-        scale = 240 / long_edge
-        sh = max(2, int(round(height * scale)))
-        sw = max(2, int(round(width * scale)))
-        ys = np.linspace(0, height - 1, sh).astype(np.int32)
-        xs = np.linspace(0, width - 1, sw).astype(np.int32)
-        x, y, rw, rh = max_area_rect(valid[ys][:, xs])
-        if rw <= 0 or rh <= 0:
-            return (0.0, 0.0, 1.0, 1.0)
-        x0 = int(x / sw * width) + 1
-        y0 = int(y / sh * height) + 1
-        x1 = max(x0 + 1, int((x + rw) / sw * width) - 1)
-        y1 = max(y0 + 1, int((y + rh) / sh * height) - 1)
-        return (x0 / width, y0 / height, (x1 - x0) / width, (y1 - y0) / height)
+    if max(height, width) > _VALID_EDGE:
+        return _rect_from_sample(valid[_sample_indices(width, height)], width, height)
     x, y, rw, rh = max_area_rect(valid)
     if rw <= 0 or rh <= 0:
         return (0.0, 0.0, 1.0, 1.0)
     return (x / width, y / height, rw / width, rh / height)
+
+
+def _sample_indices(width: int, height: int) -> tuple[np.ndarray, np.ndarray]:
+    scale = _VALID_EDGE / max(height, width)
+    sh = max(2, int(round(height * scale)))
+    sw = max(2, int(round(width * scale)))
+    ys = np.linspace(0, height - 1, sh).astype(np.int32)
+    xs = np.linspace(0, width - 1, sw).astype(np.int32)
+    return ys[:, None], xs
+
+
+def _rect_from_sample(sample: np.ndarray, width: int, height: int) -> tuple[float, float, float, float]:
+    sh, sw = sample.shape
+    x, y, rw, rh = max_area_rect(sample)
+    if rw <= 0 or rh <= 0:
+        return (0.0, 0.0, 1.0, 1.0)
+    x0 = int(x / sw * width) + 1
+    y0 = int(y / sh * height) + 1
+    x1 = max(x0 + 1, int((x + rw) / sw * width) - 1)
+    y1 = max(y0 + 1, int((y + rh) / sh * height) - 1)
+    return (x0 / width, y0 / height, (x1 - x0) / width, (y1 - y0) / height)
+
+
+def sampled_valid_rect(width: int, height: int, geom: Geometry) -> tuple[float, float, float, float] | None:
+    """只算 normalized_valid_rect 取到的点。返回 None 时调用方仍须计算完整蒙版。"""
+    if not needs_valid_crop(geom):
+        return None
+    minx, miny, ow, oh = _expanded_bounds(width, height, geom) if geom.expands() else (0, 0, width, height)
+    if max(ow, oh) <= _VALID_EDGE:
+        return None
+    # 广播、旋转和翻转都只生成视图。按转正后的画布取下标，再映回原图，不能在缩小的画布上做纠正。
+    cols = _oriented_view(np.broadcast_to(np.arange(ow), (oh, ow)), geom)
+    rows = _oriented_view(np.broadcast_to(np.arange(oh)[:, None], (oh, ow)), geom)
+    vh, vw = cols.shape
+    indices = _sample_indices(vw, vh)
+    xx, yy = cols[indices], rows[indices]
+    if geom.expands():
+        sx, sy = _expanded_source(width, height, geom, minx + xx + 0.5, miny + yy + 0.5)
+    else:
+        sx, sy = _straighten_source(width, height, geom.straighten, xx, yy)
+    sample = _coverage(width, height, sx, sy)
+    # 采样全真不能证明整图全真，而整图全真时旧算法不收进 1 像素。
+    if sample.all():
+        return None
+    return _rect_from_sample(sample, vw, vh)
 
 
 def output_size(width: int, height: int, geom: Geometry) -> tuple[int, int]:
@@ -533,11 +576,16 @@ def fitted_crop(
     """
     if not force and not needs_valid_crop(geom):
         return None
+    full = (0.0, 0.0, 1.0, 1.0)
     if width is not None and height is not None and width > 0 and height > 0:
+        # 写入原比例还要按画布宽高比收框，必须保留完整蒙版。
+        if preset in (None, "free") and (rect is None or rect == full):
+            sampled = sampled_valid_rect(width, height, geom)
+            if sampled is not None:
+                return sampled
         valid = warp_valid(width, height, geom)
     else:
         valid = warp_valid(120, 90, geom)
-    full = (0.0, 0.0, 1.0, 1.0)
     result = _fit_in_valid(valid, preset, full if rect is None else rect, rect)
     if rect is not None and rect != full and not _usable(valid, preset, result):
         # 位置不动地收下来，框小得没法用了（短边不到 16 像素，或者比例差出了 RATIO_TOLERANCE）：
