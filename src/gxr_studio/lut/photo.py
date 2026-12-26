@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import os
+from collections import deque
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import replace
+from threading import BoundedSemaphore
 from typing import Any, cast
 
 import numpy as np
@@ -15,9 +21,22 @@ from .errors import LutError
 from .scene import SceneError, scene_colour
 from .spaces import DISPLAY
 
+_BLOCK = 65536
+_EXPORT_WORKERS = min(3, os.cpu_count() or 1)
+_EXPORT_SLOTS = BoundedSemaphore(2)  # 最多两张图各多算两块；抢不到的仍在调用线程串行算。
+
 
 def color_image(
-    render: Any, lib: Any, shot: dict[str, Any], edit: EditState, *, max_edge: int | None, quality: int, base: str, full: bool
+    render: Any,
+    lib: Any,
+    shot: dict[str, Any],
+    edit: EditState,
+    *,
+    max_edge: int | None,
+    quality: int,
+    base: str,
+    full: bool,
+    parallel_lut: bool = False,
 ) -> tuple[np.ndarray, bool, dict[str, str]]:
     from ..finish.serve import _fit
     from ..finish.serve import color_image as base_image
@@ -42,7 +61,7 @@ def color_image(
                         rgb = render_full(with_dng) if full else render_half(with_dng)
                     finally:
                         with_dng.release()
-            rgb = _apply(target, rgb)
+            rgb = _apply(target, rgb, parallel=full and parallel_lut)
         elif has_pair_raw(shot):
             from ..halfframe_compose import render_pair_lut_scene
 
@@ -84,17 +103,44 @@ def color_image(
     )
 
 
-def _apply(target: Any, rgb: np.ndarray, xyz: np.ndarray | None = None) -> np.ndarray:
+def _parallel_blocks(starts: range, block: Callable[[int], None]) -> None:
+    # 独立于配方和显卡烘焙的池，避免在同一池里等子任务。按原顺序取结果，先报靠前块的错误。
+    pending: deque[Future[None]] = deque()
+    pool = ThreadPoolExecutor(_EXPORT_WORKERS, thread_name_prefix="gxr-lut-export")
+    try:
+        for start in starts:
+            if len(pending) == _EXPORT_WORKERS:
+                pending.popleft().result()
+            checkpoint()  # 只在调用线程检查取消；每块单独复制上下文，保留 NumPy 的 errstate。
+            pending.append(pool.submit(copy_context().run, block, start))
+        for future in pending:
+            future.result()
+            checkpoint()  # 最后一批可能已全部提交，仍要检查计算期间发出的取消。
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
+def _apply(target: Any, rgb: np.ndarray, xyz: np.ndarray | None = None, *, parallel: bool = False) -> np.ndarray:
     shape = rgb.shape
     flat = rgb.reshape(-1, 3)
     scene = None if xyz is None else xyz.reshape(-1, 3)
     result = np.empty(flat.shape, np.uint8)
-    # 整张照片也限制中间数组大小，和全尺寸 RAW 的条带接口兼容。
-    for start in range(0, len(flat), 65536):
-        checkpoint()  # 安全点（render.cancel）
-        end = start + 65536
+
+    def block(start: int) -> None:
+        end = start + _BLOCK
         out = target.render(flat[start:end], None if scene is None else scene[start:end])
         if not np.isfinite(out).all():
             raise EditError("lut_nonfinite", "无法套用 LUT。请检查输入色彩空间。")
         result[start:end] = np.floor(np.clip(out, 0, 255) + 0.5).astype(np.uint8)
+
+    starts = range(0, len(flat), _BLOCK)
+    if parallel and scene is None and len(starts) > 1 and _EXPORT_WORKERS > 1 and _EXPORT_SLOTS.acquire(blocking=False):
+        try:
+            _parallel_blocks(starts, block)
+        finally:
+            _EXPORT_SLOTS.release()
+    else:
+        for start in starts:
+            checkpoint()
+            block(start)
     return cast(np.ndarray, result.reshape(shape))
