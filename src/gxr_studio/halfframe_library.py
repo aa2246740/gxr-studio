@@ -181,13 +181,16 @@ def _ensure_first_like(
     abspath: Callable[[str], Path],
     *,
     coalesce: bool,
+    batch: hf.ImportBatch | None = None,
 ) -> bool | None:
     known = store.get_first_like(sha)
     if known is not None:
         return known
     detected = hfp.detect_first_like(abspath(relpath))
     if detected is not None:
-        store.put_first_like(sha, detected, save=not coalesce, coalesce=coalesce, strict=False)
+        store.put_first_like(sha, detected, save=not coalesce and (detected or batch is None), coalesce=coalesce)
+        if not detected and batch is not None:
+            batch.record_negative(store)
     return detected
 
 
@@ -276,6 +279,7 @@ def _compute_missing_for_shot(
     *,
     coalesce: bool,
     use_memo: bool = False,
+    batch: hf.ImportBatch | None = None,
 ) -> dict[str, dict[str, Any]]:
     """在 `lib.lock` 外为单张 4288×2848 照片补算缺失的 `first_like` 与相邻配对；已配对时走一次 `files_sha` 索引短路。
 
@@ -327,7 +331,7 @@ def _compute_missing_for_shot(
         _try_pair_for_second(sec_item, {num - 1: prev_list}, pair_store, abspath, coalesce=coalesce)
         return {}
 
-    fl = _ensure_first_like(str(jpg["relpath"]), sha, pair_store, abspath, coalesce=coalesce)
+    fl = _ensure_first_like(str(jpg["relpath"]), sha, pair_store, abspath, coalesce=coalesce, batch=batch)
     if not fl or num is None or ori not in hfp.VALID_ORIENTATIONS:
         return {}
     existing = pair_store.pair_for_first(sha)
@@ -504,9 +508,11 @@ def ensure_pair_for_shot(
     verdict_store: hf.VerdictStore,
     pair_store: hfp.PairStore,
     abspath: Callable[[str], Path],
+    *,
+    batch: hf.ImportBatch | None = None,
 ) -> None:
     """导入或补全完成后，为新照片计算 `first_like` 并检查它在整个图库里的相邻编号伙伴。"""
-    _compute_missing_for_shot(shot, db, lock, verdict_store, pair_store, abspath, coalesce=False)
+    _compute_missing_for_shot(shot, db, lock, verdict_store, pair_store, abspath, coalesce=False, batch=batch)
 
 
 def rebuild_pairs(

@@ -32,6 +32,7 @@ from typing import Any, Callable
 
 from .. import meta as metamod
 from ..config import MiB
+from ..halfframe import ImportBatch
 from ..library import sidecar as sc
 from ..library import thumbs
 from ..library.store import (
@@ -154,6 +155,7 @@ class _Run:
     """一次导入的上下文：卷身份，以及这次实际读过内容的文件（给最后的照片核对用）。"""
 
     ident: Identity
+    halfframe: ImportBatch = field(default_factory=ImportBatch)
     proofs: dict[str, Proof] = field(default_factory=dict)  # 绑定了读的时候文件状态的内容证明
     read: dict[str, tuple[int, int, str]] = field(default_factory=dict)  # 这次读过内容的文件：(长度, mtime, SHA)
 
@@ -394,7 +396,13 @@ def run_import(
     finally:
         progress.update(current=None)
         if layout_ok:  # 图库目录不合格时不清理、不记日志：这些也是写入
-            _finish_run(lib, card, opts, progress, run)
+            try:
+                lib.check_studio(".studio/staging/x")
+                lib.check_studio(".studio/import-log.jsonl")
+            except LibraryPathRefused:
+                progress.update(state="failed", message=LAYOUT_REFUSED)
+            else:
+                _finish_run(lib, card, opts, progress, run)
     return progress
 
 
@@ -422,6 +430,7 @@ def _finish_run(lib: Any, card: Any, opts: Any, progress: Any, run: _Run) -> Non
 
 def _run(lib: Any, card: Any, opts: Any, progress: Any, cancel: Any, reader: Any, shift: Any, run: _Run) -> None:
     progress.update(state="scanning", message="正在读取存储卡上的文件列表")
+    lib.check_studio()
     for rel in LAYOUT:  # 暂存区、索引、日志、缩略图：按真实路径都得在图库里
         lib.check_write(rel)
     lib.clean_staging()
@@ -443,21 +452,27 @@ def _run(lib: Any, card: Any, opts: Any, progress: Any, cancel: Any, reader: Any
             "undated_policy": opts.undated_policy,
         }
     )
-    for shot in shots:
-        if cancel.is_set():
-            raise Cancelled()
-        run.check()
-        progress.update(current=f"{shot.directory}/{shot.stem}", phase="checking")
-        try:
-            _import_shot(lib, card, shot, opts, progress, cancel, reader, shift, run)
-        except LibraryPathRefused:
-            progress.write_refused.extend(f.relpath for f in shot.files.values())
-            progress.add(failed_shots=1)
-        if progress.state == "paused_no_space":
-            return
-        progress.add(done_shots=1)
-        if opts.after_shot:
-            opts.after_shot(shot.key)
+    try:
+        for shot in shots:
+            if cancel.is_set():
+                raise Cancelled()
+            run.check()
+            lib.check_studio()
+            progress.update(current=f"{shot.directory}/{shot.stem}", phase="checking")
+            try:
+                _import_shot(lib, card, shot, opts, progress, cancel, reader, shift, run)
+            except LibraryPathRefused:
+                progress.write_refused.extend(f.relpath for f in shot.files.values())
+                progress.add(failed_shots=1)
+            if progress.state == "paused_no_space":
+                return
+            progress.add(done_shots=1)
+            if opts.after_shot:
+                opts.after_shot(shot.key)
+    finally:
+        # 包括暂停、拔卡、取消和异常。先同步保存，再处理录像、核对整卡或发布终态。
+        run.halfframe.flush()
+    lib.check_studio()
     for video in videos:
         if cancel.is_set():
             raise Cancelled()
@@ -491,10 +506,12 @@ def _confirm_placed(lib: Any, rel: str, s: Staged, progress: Any) -> None:
         progress.verify_failed.append(s.card_file.relpath)
 
 
-def _has_space(lib: Any, todo: list[CardFile], opts: Any, progress: Any) -> bool:
+def _has_space(lib: Any, todo: list[CardFile], opts: Any, progress: Any, *, batch: ImportBatch | None = None) -> bool:
     need = sum(f.size for f in todo)
     free = opts.free_space(lib.root)
     if free - need < opts.min_free_bytes:
+        if batch is not None:
+            batch.flush()  # 此处直接发布暂停状态，不经过 NoSpace 异常。
         progress.update(
             state="paused_no_space",
             needed_bytes=need,
@@ -555,7 +572,7 @@ def _import_shot(lib: Any, card: Any, shot: CardShot, opts: Any, progress: Any, 
     if not todo:
         progress.add(seen_shots=1)
         return
-    if not _has_space(lib, todo, opts, progress):
+    if not _has_space(lib, todo, opts, progress, batch=run.halfframe):
         return
 
     staged, failed = _read_files(lib, card, todo, known, opts, progress, cancel, reader, run)
@@ -689,7 +706,7 @@ def _import_shot(lib: Any, card: Any, shot: CardShot, opts: Any, progress: Any, 
         recipe_tag=tag_meta.recipe_tag if tag_meta else None,
     )
     if jpg_rec is not None:
-        lib.ensure_halfframe_verdict(jpg_rec.relpath, jpg_rec.sha256, (rec.width, rec.height))
+        lib.ensure_halfframe_verdict(jpg_rec.relpath, jpg_rec.sha256, (rec.width, rec.height), batch=run.halfframe)
     if opts.make_thumbs:
         try:
             thumbs.ensure(
@@ -706,7 +723,7 @@ def _import_shot(lib: Any, card: Any, shot: CardShot, opts: Any, progress: Any, 
     seen = _seen_rows(card, cfiles, all_shas)
     lib.commit_shot(rec, seen, run.seen2_rows(cfiles))
     if jpg_rec is not None:
-        lib.ensure_halfframe_pair(rec.shot_id)
+        lib.ensure_halfframe_pair(rec.shot_id, batch=run.halfframe)
     lib.log(_log_shot("imported", card, shot, staged, opts, rec, records, imported_info, run))
     progress.add(imported_shots=1)
 

@@ -130,15 +130,16 @@ class Library:
         self.root = Path(root)
         self.card_roots = [Path(p) for p in card_roots]
         self.studio = self.root / ".studio"
+        self._studio_stat: os.stat_result | None = None  # 保存缓存时拒绝已被替换的同名目录
         self.thumbs_dir = self.studio / "thumbs"
         self.staging_dir = self.studio / "staging"
         self.tmp_dir = self.studio / "tmp"  # sidecar 的临时文件；每次打开图库时清空
         self.log_path = self.studio / "import-log.jsonl"
         self.index_path = self.studio / "index.sqlite"
         self.halfframe_path = self.studio / hf.HALFFRAME_FILE
-        self._halfframe = hf.VerdictStore(self.halfframe_path, check_write=lambda: self.check_write(hf.HALFFRAME_REL))
+        self._halfframe = hf.VerdictStore(self.halfframe_path, check_write=lambda: self.check_studio(hf.HALFFRAME_REL))
         self.halfframe_pairs_path = self.studio / hfp.PAIRS_FILE
-        self._pairs = hfp.PairStore(self.halfframe_pairs_path, check_write=lambda: self.check_write(hfp.PAIRS_REL))
+        self._pairs = hfp.PairStore(self.halfframe_pairs_path, check_write=lambda: self.check_studio(hfp.PAIRS_REL))
         self.lock = threading.RLock()
         self._db: sqlite3.Connection | None = None
         self.query_log: list[str] | None = None
@@ -148,6 +149,7 @@ class Library:
         # 第一次写图库（建目录、清临时目录、打开索引）之前：核对图库和 .studio 的真实位置（复审 A1a R3-P1-01）
         check_library_location(self.root, self.card_roots)
         self.studio.mkdir(parents=True, exist_ok=True)
+        self._studio_stat = self.studio.stat()
         self.thumbs_dir.mkdir(exist_ok=True)
         self.staging_dir.mkdir(exist_ok=True)
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
@@ -228,6 +230,16 @@ class Library:
         进了卡根或者跑出了图库目录就拒绝（复审 A1a R2-P1-01）。"""
         if not self.is_local(self.abspath(relpath)):
             raise LibraryPathRefused(relpath)
+
+    def check_studio(self, relpath: str | None = None) -> None:
+        if relpath is not None:
+            self.check_write(relpath)
+        try:
+            if self._studio_stat is not None and os.path.samestat(self._studio_stat, self.studio.stat()):
+                return
+        except OSError as exc:
+            raise LibraryPathRefused(".studio") from exc
+        raise LibraryPathRefused(".studio")
 
     def current_sha(self, relpath: str) -> str | None:
         """图库里这个文件现在的内容 SHA（不是索引里记的）。不是图库里的普通文件、读不了、或者一直在变，返回 None（未知）。
@@ -423,13 +435,15 @@ class Library:
     def resolve_diptych(self, shot: dict[Any, Any]) -> dict[Any, Any]:
         return hfl.resolve_shot_pair(shot, self.db, self.lock, self._halfframe, self._pairs, self.abspath)
 
-    def ensure_halfframe_verdict(self, relpath: str, sha256: str | None, dims: tuple[int | None, int | None]) -> bool:
-        return hf.ensure_verdict(relpath, sha256, dims, self._halfframe, self.abspath)
+    def ensure_halfframe_verdict(
+        self, relpath: str, sha256: str | None, dims: tuple[int | None, int | None], *, batch: hf.ImportBatch | None = None
+    ) -> bool:
+        return hf.ensure_verdict(relpath, sha256, dims, self._halfframe, self.abspath, batch=batch)
 
-    def ensure_halfframe_pair(self, shot_id: str) -> None:
+    def ensure_halfframe_pair(self, shot_id: str, *, batch: hf.ImportBatch | None = None) -> None:
         shot = self.get_shot(shot_id, resolve=False)
         if shot is not None:
-            hfl.ensure_pair_for_shot(shot, self.db, self.lock, self._halfframe, self._pairs, self.abspath)
+            hfl.ensure_pair_for_shot(shot, self.db, self.lock, self._halfframe, self._pairs, self.abspath, batch=batch)
 
     def halfframe_pending(self) -> list[tuple[str, str]]:
         with self.lock:

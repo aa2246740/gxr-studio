@@ -298,6 +298,27 @@ class CoalescedStore:
                 self._save_warned = False
 
 
+class ImportBatch:
+    """一次导入只合并可补算的负判定。正判定和配对证据仍立即写，强退后不必等回填才能认出半格。"""
+
+    def __init__(self) -> None:
+        self._pending: dict[CoalescedStore, int] = {}
+
+    def record_negative(self, store: CoalescedStore) -> None:
+        # 与启动回填一样，每 32 条存一次。只借用同步 flush，不启动单张请求用的定时器。
+        count = self._pending.get(store, 0) + 1
+        if count >= 32:
+            store.flush()
+            del self._pending[store]
+        else:
+            self._pending[store] = count
+
+    def flush(self) -> None:
+        for store in self._pending:
+            store.flush()
+        self._pending.clear()
+
+
 class VerdictStore(CoalescedStore):
     """图库级半格双联判定缓存（`.studio/halfframe-v1.json`）及其无上限内存镜像。"""
 
@@ -580,8 +601,10 @@ def ensure_verdict(
     dims: tuple[int | None, int | None],
     store: VerdictStore,
     abspath: Callable[[str], Path],
+    *,
+    batch: ImportBatch | None = None,
 ) -> bool:
-    """导入或补全时计算一次 4288×2848 JPG 的双联判定并落盘。"""
+    """导入或补全时计算一次 4288×2848 JPG 的双联判定。"""
     if not sha256 or not is_target_dims(dims[0], dims[1]):
         return False
     stored = store.get(sha256)
@@ -590,7 +613,9 @@ def ensure_verdict(
     verdict = detect_diptych(abspath(relpath))
     if verdict is None:
         return False
-    store.put(sha256, verdict, save=True, strict=False)
+    store.put(sha256, verdict, save=verdict or batch is None)
+    if not verdict and batch is not None:
+        batch.record_negative(store)
     return verdict
 
 

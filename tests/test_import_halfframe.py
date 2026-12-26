@@ -1,0 +1,238 @@
+"""合成卡导入时，只合并普通照片可重算的半格负判定。"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import logging
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+from PIL import Image
+
+from gxr_studio import audit
+from gxr_studio import halfframe as hf
+from gxr_studio import halfframe_compose as hfc
+from gxr_studio.cards import importer
+from gxr_studio.cards.discovery import Card, find_cards
+from gxr_studio.cards.importer import ImportOptions, ImportProgress, run_import
+from gxr_studio.library.store import Library
+from test_halfframe_p1a import _make_g250_diptych_jpg, _make_g250_first_mpo, _textured_half
+
+
+def _ordinary(volumes: Path, count: int = 2, *, start: int = 1) -> Card:
+    dcim = volumes / "CARD/DCIM/100RICOH"
+    dcim.mkdir(parents=True, exist_ok=True)
+    buf = io.BytesIO()
+    Image.new("L", (hf.FULL_WIDTH, hf.FULL_HEIGHT), 128).save(buf, "JPEG")
+    for i in range(count):
+        (dcim / f"R{i + start:07}.JPG").write_bytes(buf.getvalue() + bytes([i]))
+    (card,) = find_cards((volumes,))
+    return card
+
+
+def _cached(lib: Library) -> tuple[dict[str, bool], dict[str, bool]]:
+    return json.loads(lib.halfframe_path.read_bytes())["verdicts"], json.loads(lib.halfframe_pairs_path.read_bytes())["first_like"]
+
+
+def test_batches_checkpoint_then_flush_before_coverage(lib: Library, volumes: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    card = _ordinary(volumes, 33)
+    old = {"a" * 64: False}
+    lib.record_halfframe_batch(old)
+    lib.record_halfframe_pairs_batch(old, {})
+    writes = []
+    write = hf.write_json_atomic
+    coverage = importer.coverage.photo_coverage
+
+    def record(path: Path, *args: Any, **kwargs: Any) -> None:
+        assert threading.current_thread() is threading.main_thread()
+        writes.append(path)
+        write(path, *args, **kwargs)
+
+    def check_coverage(*args: Any, **kwargs: Any) -> Any:
+        expected = {**old, **{row["sha256"]: False for row in lib.db.execute("SELECT sha256 FROM files")}}
+        assert _cached(lib) == (expected, expected)
+        return coverage(*args, **kwargs)
+
+    def check_progress(_key: str) -> None:
+        assert lib.halfframe_pending() == [] and lib.halfframe_pair_pending() == []
+        assert len(writes) == (0 if lib.count() < 32 else 2)
+
+    monkeypatch.setattr(hf, "write_json_atomic", record)
+    monkeypatch.setattr(importer.coverage, "photo_coverage", check_coverage)
+    monkeypatch.setattr(threading.Timer, "start", lambda _: pytest.fail("导入不应启动定时器"))
+    first = run_import(lib, card, ImportOptions(after_shot=check_progress))
+    assert first.state == "done" and first.imported_shots == 33
+    assert first.coverage and first.coverage["covered"] == 33
+    lib.close()
+    lib.open()
+    again = run_import(lib, card)
+    assert again.state == "done" and again.copied_files == 0 and again.duplicate_shots == 33
+    assert writes == [lib.halfframe_path, lib.halfframe_pairs_path] * 2
+
+
+@pytest.mark.parametrize("state", ["cancelled", "interrupted", "paused_no_space", "failed", "verify"])
+def test_partial_import_flushes_then_resumes(lib: Library, volumes: Path, state: str) -> None:
+    card = _ordinary(volumes)
+
+    class Progress(ImportProgress):
+        def update(self, **kw: Any) -> None:
+            if kw.get("state") in {"cancelled", "interrupted", "paused_no_space", "failed", "done"}:
+                assert all(len(entries) == 1 for entries in _cached(lib))
+            super().update(**kw)
+
+    progress = Progress()
+    cancel = threading.Event()
+
+    def after(_key: str) -> None:
+        if state == "cancelled":
+            cancel.set()
+        if state == "interrupted":
+            raise importer.CardRemoved
+        if state == "failed":
+            raise RuntimeError("stop")
+
+    def verify(path: Path, _file: Any) -> None:
+        if state == "verify" and lib.count():
+            path.write_bytes(b"broken")
+
+    opts = ImportOptions(
+        after_shot=after, before_verify=verify, free_space=lambda _: 0 if state == "paused_no_space" and lib.count() else 10**10
+    )
+    if state == "failed":
+        with pytest.raises(RuntimeError, match="stop"):
+            run_import(lib, card, opts, progress, cancel)
+    else:
+        run_import(lib, card, opts, progress, cancel)
+    if state == "verify":
+        assert progress.state == "done" and len(progress.verify_failed) == 1
+        assert progress.coverage and not progress.coverage["all_imported"]
+    else:
+        assert progress.state == state
+    assert progress.current is None and progress.imported_shots == 1
+    assert not list(lib.staging_dir.iterdir())
+    assert lib.read_log()[-1]["state"] == progress.state
+    (shot,) = lib.list_shots()
+    side = lib.sidecar_path_for(shot).read_bytes()
+    saved = {shot["files"]["jpg"]["sha256"]: False}
+    assert _cached(lib) == (saved, saved)  # close 之前
+    lib.close()
+    lib.open()
+    assert not lib.halfframe_pending() and not lib.halfframe_pair_pending()
+    resumed = run_import(lib, card)
+    assert resumed.state == "done" and resumed.copied_files == 1 and resumed.imported_shots == 1
+    assert resumed.coverage and resumed.coverage["all_imported"]
+    assert lib.sidecar_path_for(shot).read_bytes() == side
+    assert all(len(entries) == 2 for entries in _cached(lib))
+
+
+def test_abrupt_exit_keeps_pair_and_backfills_ordinary(volumes: Path, tmp_path: Path) -> None:
+    dcim = volumes / "CARD/DCIM/100RICOH"
+    dcim.mkdir(parents=True)
+    a, b = (_textured_half(hfc.FULL_HEIGHT, hfc.FULL_HALF_W, seed=i) for i in (8, 9))
+    first = _make_g250_first_mpo(dcim / "R0000002.JPG", a)
+    second = _make_g250_diptych_jpg(dcim / "R0000003.JPG", a, b)
+    card = _ordinary(volumes, 1, start=4)
+    library = tmp_path / "restart"
+    driver = """
+import os, sys
+from pathlib import Path
+from gxr_studio import audit
+from gxr_studio.cards.discovery import find_cards
+from gxr_studio.cards.importer import ImportOptions, run_import
+from gxr_studio.library.store import Library
+audit.forbid_network()
+audit.forbid_volumes()
+lib = Library(Path(sys.argv[1])).open()
+(card,) = find_cards((Path(sys.argv[2]),))
+def stop(key):
+    if lib.count() == 3:
+        os._exit(42)
+run_import(lib, card, ImportOptions(after_shot=stop))
+"""
+    child = subprocess.run([sys.executable, "-I", "-B", "-c", driver, str(library), str(volumes)], timeout=60)
+    assert child.returncode == 42
+    lib = Library(library).open()
+    try:
+        first_sha, second_sha = (hashlib.sha256(p.read_bytes()).hexdigest() for p in (first, second))
+        assert lib._halfframe.get(second_sha) is True
+        pair = lib._pairs.pair_for_second(second_sha)
+        assert pair and pair["first_sha"] == first_sha
+        assert {s["pair"]["role"] for s in lib.list_shots() if "pair" in s} == {"first", "second"}
+        todo, pairs = lib.halfframe_pending(), lib.halfframe_pair_pending()
+        assert len(todo) == len(pairs) == 1 and todo[0][1] == pairs[0]["sha256"]
+        hf.run_backfill(lib, todo, hf.HalfframeProgress(), threading.Event(), pair_todo=pairs)
+        assert not lib.halfframe_pending() and not lib.halfframe_pair_pending()
+        assert run_import(lib, card).copied_files == 0
+    finally:
+        lib.close()
+
+
+@pytest.mark.parametrize("replace", ["directory", "symlink"])
+def test_changed_studio_is_untouched_even_on_close(lib: Library, volumes: Path, tmp_path: Path, replace: str) -> None:
+    card = _ordinary(volumes)
+    target = lib.studio if replace == "directory" else tmp_path / "outside"
+
+    def swap(_key: str) -> None:
+        lib.studio.rename(tmp_path / "original")
+        target.mkdir()
+        if replace == "symlink":
+            lib.studio.symlink_to(target, target_is_directory=True)
+
+    with audit.AuditRecorder() as rec:
+        result = run_import(lib, card, ImportOptions(after_shot=swap))
+        lib.close()
+    assert result.state == "failed" and result.message == importer.LAYOUT_REFUSED
+    assert list(target.iterdir()) == [] and not rec.writes_under(card.root)
+
+
+def test_cache_write_warnings_are_private_and_independent(
+    lib: Library, volumes: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    card = _ordinary(volumes)
+    outside = tmp_path / "outside.json"
+    outside.write_text("keep", encoding="utf-8")
+    logger = logging.getLogger("gxr_studio")
+    monkeypatch.setattr(logger, "handlers", [caplog.handler])
+    monkeypatch.setattr(logger, "propagate", False)
+    caplog.set_level(logging.WARNING, logger="gxr_studio")
+
+    def block(_key: str) -> None:
+        if lib.count() == 2:
+            lib.halfframe_path.symlink_to(outside)
+            lib.halfframe_pairs_path.mkdir()
+
+    result = run_import(lib, card, ImportOptions(after_shot=block))
+    assert result.state == "done" and result.imported_shots == 2
+    assert result.coverage and result.coverage["all_imported"]
+    assert lib.read_log()[-1]["state"] == "done"
+    assert not lib.halfframe_pending() and not lib.halfframe_pair_pending()
+    assert len(caplog.records) == 2
+    lib.close()
+    assert lib.halfframe_path.is_symlink() and outside.read_text(encoding="utf-8") == "keep"
+    assert lib.halfframe_pairs_path.is_dir()
+    events = [json.loads(rec.message) for rec in caplog.records]
+    assert [(e["event"], e["error"]) for e in events] == [
+        ("halfframe_save_failed", "LibraryPathRefused"),
+        ("halfframe_pairs_save_failed", "IsADirectoryError"),
+    ]
+    assert str(tmp_path) not in caplog.text
+
+
+def test_import_never_overwrites_newer_cache_files(lib: Library, volumes: Path) -> None:
+    card = _ordinary(volumes)
+    lib.close()
+    future = b'{"version": 99, "other": [1, 2]}'
+    paths = (lib.halfframe_path, lib.halfframe_pairs_path)
+    for path in paths:
+        path.write_bytes(future)
+    lib.open()
+    assert run_import(lib, card).imported_shots == 2
+    assert not lib.halfframe_pending() and not lib.halfframe_pair_pending()
+    lib.close()
+    assert all(path.read_bytes() == future for path in paths)
