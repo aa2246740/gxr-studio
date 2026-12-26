@@ -14,6 +14,7 @@ from ..finish.geometry import (
     needs_valid_crop,
     normalized_valid_rect,
     output_size,
+    sampled_valid_rect,
     warp_valid,
 )
 from ..finish.spec import Geometry
@@ -29,6 +30,10 @@ def final_box(
     crop_preset: str | None,
 ) -> tuple[tuple[int, int, int, int], tuple[float, float, float, float]]:
     """(裁切框像素 x, y, w, h；有效区的归一化矩形)。width/height 是颜色层（未拉直）的尺寸。"""
+    if crop_preset in (None, "free", "original") and (crop_rect is None or crop_rect == FULL):
+        sampled = sampled_valid_rect(width, height, geom)
+        if sampled is not None:
+            return crop_box(*output_size(width, height, geom), sampled), sampled
     if geom.is_identity():
         valid = np.ones((height, width), dtype=bool)
     else:
