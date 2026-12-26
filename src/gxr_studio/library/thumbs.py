@@ -177,13 +177,13 @@ def _edited_cache(lib: Library, shot: dict[Any, Any], size: int, render: Any, li
     stamp = resolved_stamp(edit.stamp, stamp_default)
     if not has_visible_edit(edit, side, frame, stamp):
         return None
-    lut_token = ""
+    lut_suffix = ""
     if edit.lut:
         actual = render.luts.render_token(edit.lut)
         if link is not None:
             link.actual = actual
-        lut_token = f"l{actual}"
-    dest = cache_path(lib, shot["shot_id"], size, f"e{rev}d{token}{lut_token}")
+        lut_suffix = f"l{actual}"
+    dest = cache_path(lib, shot["shot_id"], size, f"e{rev}d{token}{lut_suffix}")
     if edit.lut and not lib.is_local(dest):
         raise PrivatePathError("private_path_forbidden", "LUT 预览不在图库内")
     if dest.exists():
