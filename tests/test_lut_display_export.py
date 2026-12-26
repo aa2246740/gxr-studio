@@ -1,7 +1,7 @@
 """全尺寸导出的显示 LUT。只用合成图和合成表，对照原来的逐块串行计算。"""
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier, Event, current_thread
+from threading import Event, Thread, current_thread
 
 import numpy as np
 import pytest
@@ -20,9 +20,8 @@ BLOCK = 65536
 
 
 @pytest.fixture(autouse=True)
-def _three_workers(monkeypatch):
-    # 在只报告一个 CPU 的测试环境里也覆盖并行分支。
-    monkeypatch.setattr(photo, "_EXPORT_WORKERS", 3)
+def _four_cores(monkeypatch):
+    monkeypatch.setattr(photo, "_cpu_count", lambda: 4)
 
 
 def _serial(target, rgb):
@@ -77,7 +76,7 @@ def test_only_full_export_parallelizes_and_keeps_file_bytes(lib, settings, tmp_p
     assert calls == {current_thread()}
     calls.clear()
     result = export_finish(*args, settings.export_dir, [], long_edge=None, quality=95, fmt=fmt)
-    assert calls and current_thread() not in calls
+    assert current_thread() in calls and len(calls) == 2
     assert result.path.read_bytes() == expected
     assert (result.render, result.render_kind, result.detail) == ("lut-prediction", "prediction", "")
     with Image.open(result.path) as im:
@@ -92,7 +91,7 @@ def _blocks(count):
     return np.broadcast_to(np.arange(count, dtype=np.uint8)[:, None, None], (count, BLOCK, 3)).copy()
 
 
-@pytest.mark.parametrize(("failure", "blocks"), [("nonfinite", 12), ("raise", 12), ("cancel", 12), ("cancel", 3)])
+@pytest.mark.parametrize(("failure", "blocks"), [("nonfinite", 12), ("raise", 12), ("cancel", 12), ("cancel", 2)])
 def test_exit_drains_workers_and_keeps_checkpoints_on_caller(failure, blocks):
     caller = current_thread()
     started = Event()
@@ -124,7 +123,7 @@ def test_exit_drains_workers_and_keeps_checkpoints_on_caller(failure, blocks):
 
     def gone():
         checkpoints.append(current_thread())
-        if failure == "cancel" and len(checkpoints) == photo._EXPORT_WORKERS + 1:
+        if failure == "cancel" and len(checkpoints) == 2:
             release.set()
             return True
         return False
@@ -138,8 +137,10 @@ def test_exit_drains_workers_and_keeps_checkpoints_on_caller(failure, blocks):
     if failure == "raise":
         assert str(exc.value) == "first block"
     assert set(checkpoints) == {caller}
-    assert len(checkpoints) == photo._EXPORT_WORKERS + (failure == "cancel")
-    assert finished.is_set() and threads and all(not t.is_alive() for t in threads)
+    assert len(checkpoints) == 1 + (failure == "cancel")
+    assert finished.is_set() and caller in threads and len(threads) == 2
+    assert all(not t.is_alive() for t in threads if t is not caller)
+    assert not photo._EXPORT_HELPER.locked()
 
 
 def test_pre_cancelled_export_never_starts_a_block():
@@ -169,32 +170,88 @@ def test_single_block_and_scene_stay_serial():
     assert np.array_equal(photo._apply(Probe(), rgb, rgb[::-1], parallel=True), rgb[::-1])
 
 
-def test_two_simultaneous_exports_leave_excess_and_nested_work_serial():
-    barrier = Barrier(3, timeout=10)
+@pytest.mark.parametrize("cores", [None, 1, 2, 3])
+def test_low_core_count_never_starts_a_helper(monkeypatch, cores):
+    monkeypatch.setattr(photo, "_cpu_count", lambda: cores)
+    monkeypatch.setattr(photo, "ThreadPoolExecutor", lambda *a, **kw: pytest.fail("不应创建线程池"))
     rgb = _blocks(4)
+    assert np.array_equal(photo._apply(_Identity(), rgb, parallel=True), rgb)
 
-    class Identity:
-        def __init__(self):
-            self.caller = current_thread()
 
+class _Identity:
+    def __init__(self):
+        self.caller = current_thread()
+
+    def render(self, block, xyz):
+        assert current_thread() is self.caller
+        return block.astype(float)
+
+
+@pytest.mark.parametrize("error", [RuntimeError, OSError])
+def test_thread_start_failure_falls_back_once_before_render(monkeypatch, error):
+    attempts = []
+    seen = []
+
+    def fail_start(thread):
+        attempts.append(thread)
+        raise error("thread unavailable")
+
+    class Record(_Identity):
         def render(self, block, xyz):
-            assert current_thread() is self.caller
+            seen.append(int(block[0, 0]))
+            return super().render(block, xyz)
+
+    monkeypatch.setattr(Thread, "start", fail_start)
+    rgb = _blocks(5)
+    assert np.array_equal(photo._apply(Record(), rgb, parallel=True), rgb)
+    assert len(attempts) == 1 and seen == list(range(5))
+    assert not photo._EXPORT_HELPER.locked()
+
+
+def test_helper_render_error_is_not_retried_as_a_start_failure():
+    calls = []
+
+    class Failing:
+        def render(self, block, xyz):
+            index = int(block[0, 0])
+            calls.append(index)
+            if index == 1:
+                raise RuntimeError("render failed")
             return block.astype(float)
+
+    with pytest.raises(RuntimeError, match="render failed"):
+        photo._apply(Failing(), _blocks(4), parallel=True)
+    assert sorted(calls) == [0, 1]
+    assert not photo._EXPORT_HELPER.locked()
+
+
+def test_busy_export_and_nested_work_do_not_wait_and_later_blocks_can_take_over():
+    busy, release = Event(), Event()
+    rgb = _blocks(4)
+    caller = current_thread()
+    seen = {}
 
     class Holding:
         def render(self, block, xyz):
-            if block[0, 0] == 0:
-                barrier.wait()
-                assert np.array_equal(photo._apply(Identity(), rgb, parallel=True), rgb)
-                barrier.wait()
+            if block[0, 0] == 1:
+                assert np.array_equal(photo._apply(_Identity(), rgb, parallel=True), rgb)
+                busy.set()
+                assert release.wait(5)
             return block.astype(float)
 
-    with ThreadPoolExecutor(2) as clients:
-        exports = [clients.submit(photo._apply, Holding(), rgb, parallel=True) for _ in range(2)]
-        barrier.wait()
-        try:
-            assert np.array_equal(photo._apply(Identity(), rgb, parallel=True), rgb)
-        finally:
-            barrier.wait()
-        for result in exports:
-            assert np.array_equal(result.result(), rgb)
+    class Following:
+        def render(self, block, xyz):
+            index = int(block[0, 0])
+            seen[index] = current_thread()
+            if index == 0:
+                assert current_thread() is caller
+                release.set()
+                assert np.array_equal(first.result(timeout=5), rgb)
+            return block.astype(float)
+
+    with ThreadPoolExecutor(1) as client:
+        first = client.submit(photo._apply, Holding(), rgb, parallel=True)
+        assert busy.wait(5)
+        assert np.array_equal(photo._apply(Following(), rgb, parallel=True), rgb)
+    assert seen[0] is seen[1] is seen[3] is caller
+    assert seen[2] is not caller and not seen[2].is_alive()

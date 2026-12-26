@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import os
-from collections import deque
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import replace
-from threading import BoundedSemaphore
+from threading import Lock
 from typing import Any, cast
 
 import numpy as np
@@ -22,8 +21,8 @@ from .scene import SceneError, scene_colour
 from .spaces import DISPLAY
 
 _BLOCK = 65536
-_EXPORT_WORKERS = min(3, os.cpu_count() or 1)
-_EXPORT_SLOTS = BoundedSemaphore(2)  # 最多两张图各多算两块；抢不到的仍在调用线程串行算。
+_cpu_count = getattr(os, "process_cpu_count", os.cpu_count)  # Python 3.12 没有 process_cpu_count
+_EXPORT_HELPER = Lock()  # 整个进程最多额外算一块。其他导出不等待，算完一块后可再试。
 
 
 def color_image(
@@ -103,19 +102,28 @@ def color_image(
     )
 
 
-def _parallel_blocks(starts: range, block: Callable[[int], None]) -> None:
-    # 独立于配方和显卡烘焙的池，避免在同一池里等子任务。按原顺序取结果，先报靠前块的错误。
-    pending: deque[Future[None]] = deque()
-    pool = ThreadPoolExecutor(_EXPORT_WORKERS, thread_name_prefix="gxr-lut-export")
+def _with_helper(starts: range, block: Callable[[int], None]) -> bool:
+    """调用线程算前一块，唯一的辅助线程算后一块。只有启动失败且尚未算图时才回退。"""
+    pool = ThreadPoolExecutor(1, thread_name_prefix="gxr-lut-export")
     try:
-        for start in starts:
-            if len(pending) == _EXPORT_WORKERS:
-                pending.popleft().result()
-            checkpoint()  # 只在调用线程检查取消；每块单独复制上下文，保留 NumPy 的 errstate。
-            pending.append(pool.submit(copy_context().run, block, start))
-        for future in pending:
-            future.result()
-            checkpoint()  # 最后一批可能已全部提交，仍要检查计算期间发出的取消。
+        try:
+            # submit 先入队才启动线程。先用空任务探测，线程资源不足时不会留下半算的块。
+            pool.submit(lambda: None).result()
+        except (RuntimeError, OSError):
+            return False
+        remaining = iter(starts)
+        for first in remaining:
+            second = next(remaining, None)
+            if second is None:
+                block(first)
+                checkpoint()
+                break
+            later = pool.submit(copy_context().run, block, second)
+            block(first)
+            checkpoint()  # 取消只在调用线程检查；两块都失败时先报前一块。
+            later.result()
+            checkpoint()
+        return True
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
 
@@ -134,13 +142,16 @@ def _apply(target: Any, rgb: np.ndarray, xyz: np.ndarray | None = None, *, paral
         result[start:end] = np.floor(np.clip(out, 0, 255) + 0.5).astype(np.uint8)
 
     starts = range(0, len(flat), _BLOCK)
-    if parallel and scene is None and len(starts) > 1 and _EXPORT_WORKERS > 1 and _EXPORT_SLOTS.acquire(blocking=False):
-        try:
-            _parallel_blocks(starts, block)
-        finally:
-            _EXPORT_SLOTS.release()
-    else:
-        for start in starts:
-            checkpoint()
-            block(start)
+    # 按同时导出两张图估算，少于四核或核数未知时不增加线程。
+    can_help = parallel and scene is None and (_cpu_count() or 1) >= 4
+    for i, start in enumerate(starts):
+        checkpoint()
+        if can_help and i + 1 < len(starts) and _EXPORT_HELPER.acquire(blocking=False):
+            try:
+                if _with_helper(starts[i:], block):
+                    break
+                can_help = False
+            finally:
+                _EXPORT_HELPER.release()
+        block(start)
     return cast(np.ndarray, result.reshape(shape))
