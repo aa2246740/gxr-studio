@@ -340,17 +340,8 @@ test('1. RecipeView: visible cards first, bounded concurrency, tap pre-empts que
   rv.destroy();
 });
 
-test('2. GridView: update(id) updates single cell keeping DOM identity, re-sorts on captureMs, skips closed bitmap', async () => {
-  const { getDrawCalls, resetDrawCalls } = setupEnv();
+async function mountGrid(photos) {
   const { GridView } = await import('../../mobile/src/app/grid.ts');
-
-  const baseMs = Date.UTC(2026, 10, 20, 10, 0, 0);
-  const photos = [
-    makePhoto('p1', baseMs + 1000),
-    makePhoto('p2', baseMs + 2000),
-    makePhoto('p3', baseMs + 3000),
-    makePhoto('p4', baseMs + 4000),
-  ];
   const byId = new Map(photos.map((p) => [p.id, p]));
   const api = {
     session: () => 1,
@@ -365,6 +356,7 @@ test('2. GridView: update(id) updates single cell keeping DOM identity, re-sorts
     book: () => ({ datError: null, datNote: null, pack: null, loadingDefault: false, generationId: () => 0 }),
     lutBook: () => ({ get: () => undefined, renderToken: () => null }),
     watch: () => {},
+    dropPending: () => {},
     open: () => {},
     remove: () => {},
     clear: () => {},
@@ -380,6 +372,19 @@ test('2. GridView: update(id) updates single cell keeping DOM identity, re-sorts
   document.body.append(host);
   const grid = new GridView(host, api);
   grid.show();
+  return { grid, host, api };
+}
+
+test('2. GridView: update(id) updates single cell keeping DOM identity, re-sorts on captureMs, skips closed bitmap', async () => {
+  const { getDrawCalls, resetDrawCalls } = setupEnv();
+  const baseMs = Date.UTC(2026, 10, 20, 10, 0, 0);
+  const photos = [
+    makePhoto('p1', baseMs + 1000),
+    makePhoto('p2', baseMs + 2000),
+    makePhoto('p3', baseMs + 3000),
+    makePhoto('p4', baseMs + 4000),
+  ];
+  const { grid, host } = await mountGrid(photos);
 
   assert.equal(typeof grid.update, 'function', 'GridView must expose update(id) for single-cell updates');
 
@@ -420,6 +425,171 @@ test('2. GridView: update(id) updates single cell keeping DOM identity, re-sorts
   assert.equal(getDrawCalls(), 0, 'closed ImageBitmap must not be drawn');
 
   grid.destroy();
+});
+
+for (const action of ['select', 'apply', 'menu']) {
+  test(`Grid import: ${action} uses current IDs when unseen photos swap groups without changing the header`, async (t) => {
+    setupEnv();
+    t.mock.getter(TestNode.prototype, 'clientWidth', () => 390);
+    const { pasteState } = await import('../../mobile/src/app/paste_state.ts');
+    const base = new Date(2026, 4, 6, 13).getTime();
+    const times = [...Array.from({ length: 49 }, (_, i) => i), 720, 721];
+    const photos = times.map((seconds, i) => makePhoto(`p${i}`, base + seconds * 1000, { status: i < 47 ? 'ready' : 'pending' }));
+    const { grid, host, api } = await mountGrid(photos);
+    const ready = (i, seconds) => {
+      Object.assign(photos[i], { status: 'ready', captureMs: base + seconds * 1000 });
+      grid.afterRead(photos[i]);
+    };
+    try {
+      ready(47, 47);
+      if (action === 'select') host.querySelector('.nb.bold').click();
+      else {
+        photos[0].knobs.exposure_ev = 1;
+        assert.ok(pasteState.copy(api, photos[0], ['adjust']).ok);
+      }
+      const button = host.querySelector('.gh .go');
+      const menu = action === 'menu' && grid.ctxMenu.buildRows('p1', false).rows.find((row) => row.act === 'grid-menu-apply-group');
+      if (action === 'menu') assert.ok(menu && !menu.disabled);
+      assert.ok(!grid.visibleIds().includes('p48') && !grid.visibleIds().includes('p49'));
+      ready(48, 720);
+      ready(49, 48);
+      if (!menu) ready(50, 721); // 菜单另测：在待刷的这一帧内就执行
+      const expected = [...photos.slice(0, 48), photos[49]].map((p) => p.id);
+      if (menu) menu.run();
+      else host.querySelector('.gh .go').click();
+      if (action === 'select') {
+        assert.strictEqual(host.querySelector('.gh .go'), button);
+        const exports = [];
+        api.exportPhotos = (ids) => exports.push(ids);
+        host.querySelector('[data-act="export"]').click();
+        assert.deepEqual(exports, [expected]);
+        button.click();
+        assert.ok(host.querySelector('[data-act="export"]').disabled);
+        assert.equal(host.querySelector('.gh .cnt').textContent, '49 张');
+      } else {
+        host.querySelector('[data-act="confirm"]').click();
+        for (let i = 0; i < 100 && pasteState.busy; i++) await tick(1);
+        assert.ok(!pasteState.busy);
+        assert.deepEqual(pasteState.lastOutcomes.map((r) => r.id), expected.slice(1));
+        assert.deepEqual(photos.filter((p) => p.knobs.exposure_ev === 1).map((p) => p.id), expected);
+      }
+    } finally {
+      grid.destroy();
+      pasteState.reset();
+    }
+  });
+}
+
+test('Grid import: group header does not jump to another group when its first photo moves', async () => {
+  setupEnv();
+  const base = Date.UTC(2026, 4, 6, 13, 0, 0);
+  const photos = [0, 1, 2, 600, 601].map((s, i) => makePhoto(`p${i}`, base + s * 1000));
+  const { grid, host, api } = await mountGrid(photos);
+  try {
+    const exports = [];
+    api.exportPhotos = (ids) => exports.push(ids);
+    photos[1].status = 'ready';
+    grid.afterRead(photos[1]);
+    host.querySelector('.nb.bold').click();
+    const go = host.querySelector('.gh[data-row="group:p0"] .go');
+    Object.assign(photos[0], { status: 'ready', captureMs: base + 599_000 });
+    grid.afterRead(photos[0]); // p0 移为 [p0, p3, p4] 的首图，仍暂存在本帧
+    go.click();
+    host.querySelector('[data-act="export"]').click();
+    assert.deepEqual(exports, [['p1', 'p2']]);
+  } finally { grid.destroy(); }
+});
+
+test('Grid import: Shift selection includes a pending EXIF reorder', async () => {
+  setupEnv();
+  const photos = [0, 1, 2, 3].map((i) => makePhoto(`p${i}`, 1000 * i));
+  const { grid, host, api } = await mountGrid(photos);
+  try {
+    const exports = [];
+    api.exportPhotos = (ids) => exports.push(ids);
+    photos[0].status = 'ready';
+    grid.afterRead(photos[0]);
+    host.querySelector('.nb.bold').click();
+    host.querySelector('.cell[data-id="p0"]').click();
+    Object.assign(photos[3], { status: 'ready', captureMs: 500 });
+    grid.afterRead(photos[3]); // p3 进入 p0 与 p1 之间，还没到下一帧
+    host.querySelector('.cell[data-id="p1"]').dispatchEvent(Object.assign(new Event('click'), { shiftKey: true }));
+    host.querySelector('[data-act="export"]').click();
+    assert.deepEqual(exports, [['p0', 'p3', 'p1']]);
+  } finally {
+    grid.destroy();
+  }
+});
+
+test('Grid import merges only intermediate progress, flushes all changed cells and cancels stale frames', async () => {
+  const { getDrawCalls } = setupEnv();
+  const frames = new Map();
+  let next = 0;
+  globalThis.requestAnimationFrame = (fn) => { frames.set(next, fn); return next++; };
+  globalThis.cancelAnimationFrame = (id) => frames.delete(id);
+  const base = new Date(2026, 4, 6, 13).getTime();
+  const photos = Array.from({ length: 10 }, (_, i) => makePhoto(`p${i}`, base + i * 1000));
+  const { grid, host, api } = await mountGrid(photos);
+  const sub = () => host.querySelector('.nav .t small').textContent;
+  const cell = (id) => host.querySelector(`.cell[data-id="p${id}"]`);
+  const ready = (i, captureMs = null) => {
+    Object.assign(photos[i], { status: 'ready', bitmap: { width: 120, height: 80 }, captureMs });
+    grid.afterRead(photos[i]);
+  };
+  const initial = cell(1);
+  ready(0);
+  assert.match(sub(), /1\/10/);
+  assert.equal(getDrawCalls(), 1);
+  ready(1);
+  ready(2);
+  assert.equal(frames.size, 1);
+  assert.equal(getDrawCalls(), 1);
+  const [id, run] = frames.entries().next().value;
+  frames.delete(id);
+  run();
+  assert.equal(getDrawCalls(), 3);
+  assert.strictEqual(cell(1), initial);
+  assert.match(sub(), /3\/10/);
+
+  ready(3, base - 86_400_000);
+  ready(4);
+  grid.update('p0'); // an unrelated synchronous update cannot leave earlier EXIF changes behind
+  assert.equal(frames.size, 0);
+  assert.equal(host.querySelector('.cell').dataset.id, 'p3');
+  assert.equal(host.querySelectorAll('.day').length, 2);
+  assert.equal(getDrawCalls(), 5);
+  ready(5);
+  photos[6].status = 'bad';
+  grid.afterRead(photos[6]);
+  assert.equal(frames.size, 0);
+  assert.ok(cell(6).classList.contains('err'));
+  assert.match(sub(), /7\/10/);
+  document.hidden = true;
+  ready(7);
+  assert.equal(frames.size, 0);
+  assert.match(sub(), /8\/10/);
+  document.hidden = false;
+  ready(8, base + 3_600_000);
+  assert.equal(frames.size, 1);
+  ready(9); // no rAF delivery required for the last group, count or bitmap
+  assert.equal(frames.size, 0);
+  assert.equal(sub(), '10 张 · 3 组');
+  assert.equal(host.querySelectorAll('.cell').at(-1).dataset.id, 'p8');
+  assert.equal(getDrawCalls(), 9);
+
+  for (const photo of photos.slice(0, 4)) photo.status = 'pending';
+  ready(0); // first reply of a new batch, with six previous results still in the grid
+  assert.match(sub(), /7\/10/);
+  assert.equal(frames.size, 0);
+  ready(1);
+  assert.equal(frames.size, 1);
+  grid.refresh();
+  assert.equal(frames.size, 0);
+  ready(2);
+  assert.equal(frames.size, 1);
+  grid.destroy();
+  assert.equal(frames.size, 0);
+  assert.equal(api.loading().done, 9);
 });
 
 test('3. No forced layout reads when fitGpuCanvas uses cached ResizeObserver box', async () => {

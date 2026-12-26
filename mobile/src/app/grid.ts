@@ -8,6 +8,7 @@ import { draftRestoreBar, restorableDraftCount } from './draft_bar';
 import { isComputer } from '../lib/save_mode';
 import { cardRemovedDialog, cardText, confirmClear, fillCell, needsClearConfirm, rovingTabs, unreadableSheet, zeroCellMap } from './grid_cell';
 import { GridContextMenu } from './grid_context_menu';
+import { GridImportProgress, resolveClickedGroup } from './grid_import';
 import { combinedView, setFormatFilterAndNotify, setPickFilter } from './cull_state'; import { createCullEmptyState, createGridCullBar, launchGridCull, launchGridEdit, type GridCullBarHandle } from './cull_ui'; import type { FormatFilter } from './grid_filter';
 import { arrowTarget, gridOrder, rangeBetween, rowBox } from './grid_nav';
 import { modKey, setGridMode, type GridMode } from './keys';
@@ -50,6 +51,7 @@ export class GridView {
   private lastWidth = 0;
   private readonly indexById = new Map<string, number>();
   private readonly laidOutMs = new Map<string, number>();
+  private readonly progress = new GridImportProgress((ids) => this.updateCells(ids));
   private cellNodes = new Map<string, HTMLButtonElement>();
   private groupCountTotal = 0;
   private ro: ResizeObserver | null = null;
@@ -79,6 +81,7 @@ export class GridView {
   visibleIds(): string[] { return [...this.cellNodes.keys()]; }
 
   destroy(): void {
+    this.progress.cancel();
     if (this.scroller?.isConnected) savedTop = this.scroller.scrollTop;
     setGridMode(null, this.mode);
     this.ctxMenu?.destroy();
@@ -93,7 +96,7 @@ export class GridView {
     this.offPaste = null;
     zeroCellMap(this.cellNodes);
     this.cellNodes.clear();
-    this.laidOutMs.clear();
+    this.laidOutMs.clear(); this.groupRows.clear();
   }
 
   /** `focus`：从编辑器回来，滚回原来的位置，焦点放在编辑器最后看的那张上（同一帧里，手机上不跳）。 */
@@ -146,33 +149,30 @@ export class GridView {
     if (!this.scroller) this.mount();
     this.relayout();
   }
+  afterRead(photo: Photo): void { this.progress.read(photo, this.api.loading()); }
+  update(id: string): void { this.progress.flush(id); }
 
-  /** 单张照片缩略图或状态就绪时的增量更新：时间未变只刷单格，拍摄时间到达时再重排并复用已有节点。 */
-  update(id: string): void {
-    if (!this.scroller || !this.inner) {
-      this.refresh();
-      return;
+  /** 时间未变只刷有变化的格子；任一张改变位置或分组就按当前所有照片重排一次。 */
+  private updateCells(ids: readonly string[]): void {
+    if (!this.scroller || !this.inner) return this.refresh();
+    const changed: Photo[] = [];
+    for (const id of ids) {
+      const photo = this.api.photo(id);
+      if (!photo || this.laidOutMs.get(id) !== photoMs(photo)) return this.relayout();
+      changed.push(photo);
     }
-    const photo = this.api.photo(id);
     const allPhotos = this.api.photos();
     const view = combinedView(allPhotos, this.api.session());
-    const photos = view.visible;
-    if (!photo || photos.length !== this.laidOutMs.size || this.fmtSig !== view.sig) {
-      this.relayout();
-      return;
-    }
-    const prevMs = this.laidOutMs.get(id);
-    if (prevMs === undefined || prevMs !== photoMs(photo)) {
-      this.relayout();
-      return;
-    }
+    if (view.visible.length !== this.laidOutMs.size || this.fmtSig !== view.sig || view.visible.some((p) => !this.laidOutMs.has(p.id))) return this.relayout();
     this.fmtBar?.sync(view, { selecting: this.selecting }); this.viewSeg?.setCanOpen({ cull: view.fmt.visible.some(openable), edit: view.fmt.visible.some(openable) });
-    this.subtitle(photos, this.groupCountTotal);
-    const cell = this.cellNodes.get(id);
-    if (cell) this.fill(cell, photo);
+    this.subtitle(view.visible, this.groupCountTotal);
+    for (const photo of changed) {
+      const cell = this.cellNodes.get(photo.id);
+      if (cell) { try { this.fill(cell, photo); } catch { /* 单格异常不影响同帧读好的其他格子 */ } }
+    }
     if (!this.selecting && (!this.pasteBarEl || this.pasteBarEl.dataset.state === 'draft-restore')) {
       const cur = this.pasteBarEl?.dataset.state === 'draft-restore' ? Number(this.pasteBarEl.dataset.count || 0) : 0;
-      if (restorableDraftCount(this.api.photos()) !== cur) this.paintPasteBar();
+      if (restorableDraftCount(allPhotos) !== cur) this.paintPasteBar();
     }
   }
 
@@ -257,7 +257,10 @@ export class GridView {
         const hit = document.activeElement instanceof Element ? document.activeElement.closest<HTMLElement>('.cell')?.dataset.id : undefined;
         return hit ?? (this.tabStop && this.indexById.has(this.tabStop) ? this.tabStop : null);
       },
-      groupOf: (id) => [...this.groupRows.values()].find((g) => g.ids.includes(id)),
+      groupOf: (id) => {
+        this.progress.flush();
+        return [...this.groupRows.values()].find((g) => g.ids.includes(id));
+      },
       openPhoto: (id) => this.api.open(id),
       enterSelectWith: (id) => this.selectToggleCell(id, true),
       toggleSpaceSelect: (id) => this.selectToggleCell(id, false),
@@ -304,6 +307,7 @@ export class GridView {
   }
 
   private relayout(): void {
+    this.progress.cancel();
     if (!this.scroller || !this.inner) return;
     const allPhotos = this.api.photos();
     const view = combinedView(allPhotos, this.api.session());
@@ -489,6 +493,7 @@ export class GridView {
     if (!photo) return;
     if (!this.selecting && ev && modKey(ev)) this.toggleSelect(true);
     if (this.selecting) {
+      if (ev?.shiftKey) this.progress.flush();
       const range = ev?.shiftKey && this.anchor ? rangeBetween(gridOrder(this.rows), this.anchor, id) : null;
       if (range) { this.selected.clear(); for (const one of range) this.selected.add(one); } // 和访达一样：Shift 点选换成锚点到这张这一段
       else if (this.selected.has(id)) this.selected.delete(id);
@@ -499,7 +504,7 @@ export class GridView {
     }
     if (photo.status === 'bad' || unread(photo)) this.api.dropPending(); // 点开了提示面板：还在等编辑器分包的点开作废
     if (photo.status === 'bad') this.showUnreadable(id);
-    else if (unread(photo)) this.showCard(this.readyCount(), this.goneCount());
+    else if (unread(photo)) this.showCard(this.api.photos().filter(openable).length, this.goneCount());
     else if (openable(photo)) this.api.open(id);
   }
 
@@ -551,8 +556,7 @@ export class GridView {
     const head = el('div', 'gh');
     head.dataset.kind = 'group';
     head.dataset.row = row.key;
-    const group = this.groupRows.get(row.key);
-    head.append(el('span', 'rng', group?.rangeLabel ?? row.label), el('span', 'cnt', ''));
+    head.append(el('span', 'rng', this.groupRows.get(row.key)?.rangeLabel ?? row.label), el('span', 'cnt', ''));
     this.paintHead(head);
     return head;
   }
@@ -562,8 +566,7 @@ export class GridView {
     const cnt = head.querySelector('.cnt');
     if (!group || !cnt) return;
     let go = head.querySelector<HTMLButtonElement>('.go');
-    const needGo = this.selecting || !!pasteState.clip;
-    if (!needGo) {
+    if (!this.selecting && !pasteState.clip) {
       go?.remove();
       cnt.textContent = `${group.ids.length} 张`;
       return;
@@ -571,8 +574,11 @@ export class GridView {
     if (!go) {
       go = button('go', '');
       go.addEventListener('click', () => {
-        if (this.selecting) this.toggleGroup(group);
-        else this.applyGroup(group);
+        // 离屏照片交换或首图移入别组时，先记住当前所见成员再刷，避免按旧 row key 错点到别组。
+        const current = resolveClickedGroup(head.dataset.row ?? '', () => this.groupRows, () => this.progress.flush());
+        if (!current) return;
+        if (this.selecting) this.toggleGroup(current);
+        else this.applyGroup(current);
       });
       head.append(go);
     }
@@ -707,13 +713,7 @@ export class GridView {
     this.paintHeads();
   }
 
-  private readyCount(): number {
-    return this.api.photos().filter((photo) => openable(photo)).length;
-  }
-
-  private goneCount(): number {
-    return this.api.photos().filter((photo) => unread(photo)).length;
-  }
+  private goneCount(): number { return this.api.photos().filter(unread).length; }
 
   private openSheet(node: HTMLElement): void {
     this.closeSheet();

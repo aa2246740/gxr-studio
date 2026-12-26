@@ -3,47 +3,18 @@
 // 每个模式一个新的浏览器上下文；HTTP 服务只绑 127.0.0.1 临时端口（避开禁用端口），结束时关掉浏览器和服务。
 
 import fs from 'node:fs';
-import http from 'node:http';
-import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { startServer } from './mobile_dist_server.mjs';
 
 const [runtimePath, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const { jpeg, jpeg2, bad, raw, raw2 } = manifest.photos;
 
-const FORBIDDEN_PORTS = new Set([60887, 18772, 18801, 18802, 18803, 5290]);
 const CHROMIUM_ARGS = ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader'];
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.zip': 'application/zip', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml' };
 const GRID = /\/assets\/grid-[^/?]+\.js(?:\?|$)/;
 const EDITOR = /\/assets\/editor_chunk-[^/?]+\.js(?:\?|$)/;
 const DIALOG = '[data-state="chunk-load-error"]';
 const EXPORT_SHEET = '.ms.export[data-state="export-sheet"]';
-
-function startServer(rootDir) {
-  const root = path.resolve(rootDir);
-  const server = http.createServer((req, res) => {
-    const clean = decodeURIComponent((req.url || '/').split('?')[0]);
-    const full = path.resolve(root, clean === '/' ? 'index.html' : clean.replace(/^\/+/, ''));
-    if (!full.startsWith(root + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
-      res.statusCode = 404;
-      res.end('not found');
-      return;
-    }
-    res.setHeader('Content-Type', MIME[path.extname(full).toLowerCase()] || 'application/octet-stream');
-    res.setHeader('Cache-Control', clean.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
-    res.end(fs.readFileSync(full));
-  });
-  return new Promise((resolve, reject) => {
-    const listen = () =>
-      server.listen(0, '127.0.0.1', () => {
-        const { port } = server.address();
-        if (FORBIDDEN_PORTS.has(port)) return server.close(listen);
-        resolve({ url: `http://127.0.0.1:${port}`, close: () => new Promise((done) => server.close(done)) });
-      });
-    server.on('error', reject);
-    listen();
-  });
-}
 
 const picker = (page) => page.locator('input.filepick:not(.calibpick)').first();
 const drawnCells = (page) => page.locator('.gscroll .cell:has(canvas[data-drawn])');
@@ -106,6 +77,76 @@ async function mockShare(page) {
 }
 
 const modes = {
+  /** 前七张在首窗外。第八张首次可见，后续 Worker 回复还没到也要预取。 */
+  async 'grid-first-visible'(page, url) {
+    const editor = await watchChunk(page, EDITOR, () => 'ok');
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined });
+      window.held = new Map();
+      window.Worker = class extends Worker {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener('message', (ev) => {
+            if (ev.data.kind !== 'thumb' || window.resume) return;
+            const n = Number(ev.data.name.slice(1, -4)) - 1000000;
+            if (n >= 48) return;
+            ev.stopImmediatePropagation();
+            window.held.set(n, () => this.onmessage(ev));
+          });
+        }
+      };
+    });
+    await start(page, url);
+    await picker(page).evaluate((input, data) => {
+      const bytes = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0));
+      const files = new DataTransfer();
+      for (let i = 0; i < 55; i++) {
+        const n = (i + 48) % 55;
+        const lastModified = new Date(2026, 4, 6, 13, 0, n).getTime();
+        files.items.add(new File([bytes], `R${1000000 + n}.JPG`, { type: 'image/jpeg', lastModified }));
+      }
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, fs.readFileSync(jpeg, 'base64'));
+    await page.waitForFunction(() => window.held.has(0) && document.querySelector('.nav small')?.textContent.endsWith('7/55'));
+    const before = { drawn: await drawnCells(page).count(), requests: editor.requests.length };
+    const requested = page.waitForResponse(EDITOR, { timeout: 5000 }).catch(() => {});
+    await page.evaluate(() => { window.held.get(0)(); window.held.delete(0); });
+    await page.waitForFunction(() => document.querySelector('.nav small')?.textContent.endsWith('8/55'));
+    await requested;
+    const atEight = { drawn: await drawnCells(page).count(), requests: editor.requests.length };
+    await page.evaluate(() => { window.resume = true; for (const send of window.held.values()) send(); });
+    await page.waitForFunction(() => document.querySelector('.nav small')?.textContent.includes('55 张 · 1 组'));
+    await nextFrames(page);
+    return { before, atEight, requests: editor.requests.length };
+  },
+
+  /** 暂停页面的 rAF。首张要先画好，最后一张要补齐同帧里积着的所有格子。 */
+  async 'grid-no-frames'(page, url) {
+    await start(page, url);
+    await page.evaluate(() => {
+      window.requestAnimationFrame = () => -1;
+      window.progress = new Set();
+      const observer = new MutationObserver(() => {
+        const sub = document.querySelector('.nav small')?.textContent;
+        if (sub?.includes('正在读取')) {
+          window.progress.add(sub);
+          if (sub.endsWith(' 1/12')) window.first = !!document.querySelector('.cell canvas[data-drawn]');
+        }
+      });
+      observer.observe(document.querySelector('.app'), { childList: true, subtree: true });
+    });
+    const buffer = fs.readFileSync(jpeg);
+    const files = Array.from({ length: 12 }, (_, i) => ({ name: `R${1000000 + i}.JPG`, mimeType: 'image/jpeg', buffer }));
+    await picker(page).setInputFiles(files);
+    await page.waitForFunction(() => document.querySelector('.nav small')?.textContent.includes('12 张 · 1 组'), null, { polling: 25 });
+    return page.evaluate(() => ({
+      first: window.first,
+      progress: window.progress.size,
+      drawn: document.querySelectorAll('.cell:not(.skel) canvas[data-drawn]').length,
+    }));
+  },
+
   /** 网格分包失败：停在开始页，给「重试」和「刷新页面」；没恢复前重选照片也只是再提示一次；恢复后往返不再请求。 */
   async 'grid-fail'(page, url) {
     let blocked = true;
