@@ -8,7 +8,7 @@ import { draftRestoreBar, restorableDraftCount } from './draft_bar';
 import { isComputer } from '../lib/save_mode';
 import { cardRemovedDialog, cardText, confirmClear, fillCell, needsClearConfirm, rovingTabs, unreadableSheet, zeroCellMap } from './grid_cell';
 import { GridContextMenu } from './grid_context_menu';
-import { GridImportProgress } from './grid_import';
+import { GridImportProgress, resolveClickedGroup } from './grid_import';
 import { combinedView, setFormatFilterAndNotify, setPickFilter } from './cull_state'; import { createCullEmptyState, createGridCullBar, launchGridCull, launchGridEdit, type GridCullBarHandle } from './cull_ui'; import type { FormatFilter } from './grid_filter';
 import { arrowTarget, gridOrder, rangeBetween, rowBox } from './grid_nav';
 import { modKey, setGridMode, type GridMode } from './keys';
@@ -574,10 +574,9 @@ export class GridView {
     if (!go) {
       go = button('go', '');
       go.addEventListener('click', () => {
-        // 离屏照片交换分组时，标题和张数都可能没变，复用的按钮不能沿用旧成员。
-        this.progress.flush();
-        const current = this.groupRows.get(head.dataset.row ?? '');
-        if (!current || current.ids.length < 2) return;
+        // 离屏照片交换或首图移入别组时，先记住当前所见成员再刷，避免按旧 row key 错点到别组。
+        const current = resolveClickedGroup(head.dataset.row ?? '', () => this.groupRows, () => this.progress.flush());
+        if (!current) return;
         if (this.selecting) this.toggleGroup(current);
         else this.applyGroup(current);
       });

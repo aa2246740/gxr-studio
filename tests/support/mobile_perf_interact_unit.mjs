@@ -480,6 +480,26 @@ for (const action of ['select', 'apply', 'menu']) {
   });
 }
 
+test('Grid import: group header does not jump to another group when its first photo moves', async () => {
+  setupEnv();
+  const base = Date.UTC(2026, 4, 6, 13, 0, 0);
+  const photos = [0, 1, 2, 600, 601].map((s, i) => makePhoto(`p${i}`, base + s * 1000));
+  const { grid, host, api } = await mountGrid(photos);
+  try {
+    const exports = [];
+    api.exportPhotos = (ids) => exports.push(ids);
+    photos[1].status = 'ready';
+    grid.afterRead(photos[1]);
+    host.querySelector('.nb.bold').click();
+    const go = host.querySelector('.gh[data-row="group:p0"] .go');
+    Object.assign(photos[0], { status: 'ready', captureMs: base + 599_000 });
+    grid.afterRead(photos[0]); // p0 移为 [p0, p3, p4] 的首图，仍暂存在本帧
+    go.click();
+    host.querySelector('[data-act="export"]').click();
+    assert.deepEqual(exports, [['p1', 'p2']]);
+  } finally { grid.destroy(); }
+});
+
 test('Grid import: Shift selection includes a pending EXIF reorder', async () => {
   setupEnv();
   const photos = [0, 1, 2, 3].map((i) => makePhoto(`p${i}`, 1000 * i));
