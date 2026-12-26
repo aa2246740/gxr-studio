@@ -339,26 +339,29 @@ pub fn apply_base(
     }
     let gains = channel_gains(&color_adjust).map(|g| [g[0] as f32, g[1] as f32, g[2] as f32]);
     let mut out = try_vec_u8(rgb_len, 0)?;
-    if let Some([gr, gg, gb]) = gains {
-        for (dst, src) in out.chunks_exact_mut(3).zip(rgb.chunks_exact(3)) {
-            dst[0] = linear_to_srgb_f32(srgb_to_linear_u8(src[0]) * gr);
-            dst[1] = linear_to_srgb_f32(srgb_to_linear_u8(src[1]) * gg);
-            dst[2] = linear_to_srgb_f32(srgb_to_linear_u8(src[2]) * gb);
-        }
-    } else {
-        for (dst, src) in out.chunks_exact_mut(3).zip(rgb.chunks_exact(3)) {
-            dst[0] = linear_to_srgb_f32(srgb_to_linear_u8(src[0]));
-            dst[1] = linear_to_srgb_f32(srgb_to_linear_u8(src[1]));
-            dst[2] = linear_to_srgb_f32(srgb_to_linear_u8(src[2]));
+    let display = display_table(&color_adjust, curves)?;
+    // Each channel depends only on its input byte. Keep the u8 rounding between
+    // the linear gain and the display curve, even when there is no gain.
+    let mut lut = [[0_u8; 256]; 3];
+    for value in 0..=u8::MAX {
+        let linear = srgb_to_linear_u8(value);
+        for (c, row) in lut.iter_mut().enumerate() {
+            let encoded = linear_to_srgb_f32(match gains {
+                Some(g) => linear * g[c],
+                None => linear,
+            });
+            row[usize::from(value)] = if let Some(table) = &display {
+                let flat = apply_table(f32::from(encoded), table, c);
+                (flat + 0.5_f32).clamp(0.0_f32, 255.0_f32) as u8
+            } else {
+                encoded
+            };
         }
     }
-    if let Some(table) = display_table(&color_adjust, curves)? {
-        for dst in out.chunks_exact_mut(3) {
-            for (c, slot) in dst.iter_mut().enumerate() {
-                let flat = apply_table(f32::from(*slot), &table, c);
-                *slot = (flat + 0.5_f32).clamp(0.0_f32, 255.0_f32) as u8;
-            }
-        }
+    for (dst, src) in out.chunks_exact_mut(3).zip(rgb.chunks_exact(3)) {
+        dst[0] = lut[0][usize::from(src[0])];
+        dst[1] = lut[1][usize::from(src[1])];
+        dst[2] = lut[2][usize::from(src[2])];
     }
     Ok(out)
 }
@@ -535,6 +538,75 @@ mod tests {
     const RGB: [u8; 18] = [
         36, 70, 52, 93, 84, 120, 175, 193, 210, 90, 108, 52, 132, 110, 117, 196, 177, 190,
     ];
+
+    // Reference the two full-image passes before the lookup optimization.
+    fn scalar_base(rgb: &[u8], adjust: &FinishAdjust, curves: Option<&Curves>) -> Vec<u8> {
+        let w = (rgb.len() / 3) as u64;
+        let color = adjust.to_color_adjust();
+        let mut linear = srgb_to_linear(rgb, w, 1).unwrap();
+        if let Some(gains) = channel_gains(&color) {
+            for (i, v) in linear.iter_mut().enumerate() {
+                *v *= gains[i % 3] as f32;
+            }
+        }
+        let mut out = linear_to_srgb(&linear, w, 1).unwrap();
+        if let Some(table) = display_table(&color, curves).unwrap() {
+            for (i, v) in out.iter_mut().enumerate() {
+                let flat = apply_table(f32::from(*v), &table, i % 3);
+                *v = (flat + 0.5_f32).clamp(0.0_f32, 255.0_f32) as u8;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn base_matches_both_passes_for_every_byte_in_each_channel() {
+        let rgb: Vec<u8> = (0..=u8::MAX)
+            .flat_map(|v| [v, 255 - v, v.wrapping_mul(73)])
+            .collect();
+        let curves = Curves {
+            master: Some(vec![(0., 7.), (98., 135.), (255., 248.)]),
+            r: Some(vec![(0., 15.), (255., 210.)]),
+            g: Some(vec![(0., 0.), (81., 49.), (255., 255.)]),
+            b: Some(vec![(0., 250.), (255., 12.)]),
+        };
+        for adjust in [
+            FinishAdjust::default(),
+            parse(r#"{"exposure_ev":0.3}"#).unwrap(),
+            parse(r#"{"contrast":20,"highlight":11,"shadow":-12}"#).unwrap(),
+            parse(r#"{"wb":{"warm":100,"tint":-100},"exposure_ev":-5}"#).unwrap(),
+            parse(r#"{"wb":{"warm":-100,"tint":100},"exposure_ev":5}"#).unwrap(),
+            parse(r#"{"wb":{"warm":33,"tint":17},"exposure_ev":-0.1729,"shadow":75}"#).unwrap(),
+        ] {
+            for curve in [None, Some(&curves)] {
+                assert_eq!(
+                    apply_base(&rgb, 16, 16, &adjust, curve).unwrap(),
+                    scalar_base(&rgb, &adjust, curve),
+                    "{adjust:?} {curve:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn base_checks_dimensions_before_identity_or_adjustment() {
+        let pixel = [10, 11, 255];
+        let identity = FinishAdjust::default();
+        assert_eq!(apply_base(&pixel, 1, 1, &identity, None).unwrap(), pixel);
+        let edit = parse(r#"{"exposure_ev":0.3,"contrast":-37}"#).unwrap();
+        assert_eq!(
+            apply_base(&pixel, 1, 1, &edit, None).unwrap(),
+            scalar_base(&pixel, &edit, None)
+        );
+        for adjust in [identity, edit] {
+            for (w, h) in [(0, 1), (1, 0), (1, 2), (u64::MAX, 2), (65536, 65536)] {
+                assert_eq!(
+                    apply_base(&pixel, w, h, &adjust, None).unwrap_err().kind,
+                    "bad_geometry"
+                );
+            }
+        }
+    }
 
     #[test]
     fn each_extra_is_optional_and_range_checked() {
