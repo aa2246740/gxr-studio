@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use gxr_raw::sha256::sha256_hex;
 use gxr_raw::{CoreError, Json};
 
-use crate::catalog_names::{camera_unit, catalog_generation, resolve_catalog_position};
+use crate::catalog_names::{
+    camera_unit, catalog_generation, is_isolated_catalog, resolve_catalog_position,
+};
 use crate::datcodec::{entries_from_dat, profile};
 use crate::knob_table::{MenuData, MenuItem, embedded_menu, read as read_knob_table};
 use crate::recipe_tags::{KNOB_ORDER, decoded_levels, knob_default, parse_recipe_tag};
@@ -117,6 +119,22 @@ pub fn recorded_recipe(
             "camera_recipe_catalog_missing",
             ERR_CATALOG_MISSING,
         ));
+    }
+    if let Some(lib_bytes) = library
+        && lib_bytes.len() >= 89
+    {
+        let loaded_id = format!(
+            "{:02x}{:02x}{:02x}{:02x}{:02x}",
+            lib_bytes[84], lib_bytes[85], lib_bytes[86], lib_bytes[87], lib_bytes[88]
+        );
+        if loaded_id != tag.catalog_identity
+            && (is_isolated_catalog(&tag.catalog_identity) || is_isolated_catalog(&loaded_id))
+        {
+            return Err(CoreError::new(
+                "camera_recipe_catalog_missing",
+                ERR_CATALOG_MISSING,
+            ));
+        }
     }
 
     let unit_str = camera_unit(&tag.unit).ok_or_else(|| CoreError::new("value", "unit/slot"))?;

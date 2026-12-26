@@ -37,6 +37,10 @@ test('camfiles: describeCamFilesMismatch distinguishes library gen, catalog id, 
   const forteTag = parseRecipeTag('GXR1 e401e454a6 50 71 AA9999999-');
   const drTag = parseRecipeTag('GXR1 6bc10fc11e 28 75 A99999999-');
   const dr2Tag = parseRecipeTag('GXR1 6bc10fc11e 50 86 AA9999999-');
+  const gen2SpctraTag = parseRecipeTag('GXR1 b3f1ae9a05 28 27 A99999999-');
+  const gen2Dr1Tag = parseRecipeTag('GXR1 b3f1ae9a05 28 72 AA9999999-');
+  const gen2Dr2Tag = parseRecipeTag('GXR1 b3f1ae9a05 MT 85 A99999999-');
+  const gen2OobTag = parseRecipeTag('GXR1 b3f1ae9a05 50 86 A99999999-');
   const g176Tag = parseRecipeTag('GXR1 d25d2f0a68 50 01');
   const futureTag = parseRecipeTag('GXR1 deadbeef01 50 06 A99999999-');
 
@@ -45,6 +49,11 @@ test('camfiles: describeCamFilesMismatch distinguishes library gen, catalog id, 
   assert.equal(drTag?.name, 'Forte DR1');
   assert.equal(dr2Tag?.name, 'Forte DR2');
   assert.equal(dr2Tag?.levels?.contrast, 1);
+  assert.equal(gen2SpctraTag?.name, 'Leica Spctra');
+  assert.equal(gen2Dr1Tag?.name, 'Forte DR1');
+  assert.equal(gen2Dr1Tag?.levels?.contrast, 1);
+  assert.equal(gen2Dr2Tag?.name, 'Forte DR2');
+  assert.equal(gen2OobTag?.name, null);
 
   // Same-library firmware update (g262 DAT + KUBIK lib serving g266 KUBIK photo): valid, not a mismatch.
   assert.equal(describeCamFilesMismatch(kubikTag, { generation: 262, libraryCatalogId: '0ccc86c19b' }), null);
@@ -52,6 +61,8 @@ test('camfiles: describeCamFilesMismatch distinguishes library gen, catalog id, 
   assert.equal(describeCamFilesMismatch(forteTag, { generation: 267, libraryCatalogId: 'e401e454a6' }), null);
   assert.equal(describeCamFilesMismatch(forteTag, { generation: 280, libraryCatalogId: 'e401e454a6' }), null);
   assert.equal(describeCamFilesMismatch(drTag, { generation: 280, libraryCatalogId: '6bc10fc11e' }), null);
+  assert.equal(describeCamFilesMismatch(gen2SpctraTag, { generation: 280, libraryCatalogId: 'b3f1ae9a05' }), null);
+  assert.equal(describeCamFilesMismatch(gen2Dr1Tag, { generation: 280, libraryCatalogId: 'b3f1ae9a05' }), null);
   // No tag on photo: never a mismatch.
   assert.equal(describeCamFilesMismatch(null, { generation: 158, libraryCatalogId: null }), null);
 
@@ -68,6 +79,9 @@ test('camfiles: describeCamFilesMismatch distinguishes library gen, catalog id, 
   assert.equal(describeCamFilesMismatch(kubikTag, { generation: 267, libraryCatalogId: 'e401e454a6' })?.reason, 'catalog_identity');
   assert.equal(describeCamFilesMismatch(drTag, { generation: 280, libraryCatalogId: 'e401e454a6' })?.reason, 'catalog_identity');
   assert.equal(describeCamFilesMismatch(forteTag, { generation: 280, libraryCatalogId: '6bc10fc11e' })?.reason, 'catalog_identity');
+  assert.equal(describeCamFilesMismatch(gen2Dr1Tag, { generation: 280, libraryCatalogId: '6bc10fc11e' })?.reason, 'catalog_identity');
+  assert.equal(describeCamFilesMismatch(drTag, { generation: 280, libraryCatalogId: 'b3f1ae9a05' })?.reason, 'catalog_identity');
+  assert.equal(describeCamFilesMismatch(g176Tag, { generation: 280, libraryCatalogId: 'b3f1ae9a05' })?.reason, 'library_generation');
 
   // Unknown / future catalog identity.
   assert.equal(describeCamFilesMismatch(futureTag, { generation: 266, libraryCatalogId: '0ccc86c19b' })?.reason, 'unknown_catalog');

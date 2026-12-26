@@ -22,7 +22,7 @@ const recMod = await import(modUrl('lib/recipes.ts'));
 
 if (mode === 'sweep') {
   const fx = JSON.parse(readFileSync(payloadPath, 'utf8'));
-  const dat = { generation: fx.generation, listing: { units: fx.listing } };
+  const dat = { generation: fx.generation, listing: { units: fx.listing }, libraryCatalogId: fx.libraryCatalogId ?? null };
   const out = {};
   for (const identity of fx.catalogs) {
     for (const unit of fx.units) {
@@ -50,6 +50,7 @@ if (mode === 'sweep') {
     `${JSON.stringify({
       hasRecipeTagsModule,
       tagCatalogGenerations: tagMod.TAG_CATALOG_GENERATIONS ?? null,
+      isolatedCatalogs: tagMod.ISOLATED_CATALOGS ? [...tagMod.ISOLATED_CATALOGS] : null,
       datLibraryGenerations: tagMod.DAT_LIBRARY_GENERATIONS ?? null,
       catalogDescriptors: descriptors,
       unregistered,

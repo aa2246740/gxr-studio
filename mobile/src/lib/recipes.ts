@@ -3,7 +3,7 @@
 // `color_resolve`，旋钮在那一步套上。纯函数，不碰界面和 WASM。
 
 import type { Unit } from './calib';
-import { DAT_LIBRARY_GENERATIONS, resolveCatalogPosition, TAG_CATALOG_GENERATIONS } from './recipe_tags.ts';
+import { DAT_LIBRARY_GENERATIONS, ISOLATED_CATALOGS, resolveCatalogPosition, TAG_CATALOG_GENERATIONS } from './recipe_tags.ts';
 
 export const UNIT_ORDER: Unit[] = ['jlaunch', 'qlaunch', 'l08firm'];
 
@@ -392,7 +392,7 @@ const TAG_UNIT_ID: Record<string, Unit> = { '50': 'jlaunch', '28': 'qlaunch', MT
 /** 照桌面 `camera_recipe.py:_catalog_recipe` 与 `_amount_levels`，从当前已加载 DAT 目录查标签对应配方的合法强度档位。 */
 export function tagAmountLevels(
   tag: { catalogIdentity: string; unit: string; position: number; name?: string | null } | null,
-  dat: { generation: number | null; listing: Listing } | null | undefined,
+  dat: { generation: number | null; listing: Listing; libraryCatalogId?: string | null } | null | undefined,
 ): number[] | null {
   if (!tag || !dat || dat.generation === null) return null;
   const target = resolveCatalogPosition(tag.catalogIdentity, tag.unit, tag.position);
@@ -400,6 +400,14 @@ export function tagAmountLevels(
   const wantLibGen = TAG_CATALOG_GENERATIONS[tag.catalogIdentity];
   const datLibGen = DAT_LIBRARY_GENERATIONS[dat.generation] ?? null;
   if (!wantLibGen || wantLibGen !== datLibGen) return null;
+  const loadedCatalog = dat.libraryCatalogId ?? null;
+  if (
+    loadedCatalog !== null &&
+    loadedCatalog !== tag.catalogIdentity &&
+    (ISOLATED_CATALOGS.has(tag.catalogIdentity) || ISOLATED_CATALOGS.has(loadedCatalog))
+  ) {
+    return null;
+  }
   const unit = TAG_UNIT_ID[tag.unit];
   if (!unit) return null;
   const cards = shelves(dat.listing, unit).builtin;
