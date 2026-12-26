@@ -140,18 +140,29 @@ async function controller() {
 }
 const datFile = (kind) => new File([new Uint8Array([kind, 0, 0])], 'GXRCE.DAT');
 const binFile = (first = 0) => new File([new Uint8Array([first, ...new Uint8Array(127)])], 'GXRFX.BIN');
-const settle = () => new Promise((r) => setTimeout(r, 20));
+const settle = async (ctl) => {
+  const deadline = Date.now() + 2000;
+  // Wait for queued async readFile/readDat (including single-file retry) to clear datBusy.
+  for (let i = 0; i < 4; i += 1) await new Promise((r) => setTimeout(r, 0));
+  while (ctl.datBusy && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  await new Promise((r) => setTimeout(r, 0));
+  while (ctl.datBusy && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+};
 
 test('camfiles: only GXRFX.BIN says the DAT is missing and replaces an old error', async () => {
   const { BIN_ONLY_ERROR } = await import('../../mobile/src/app/book_camfiles.ts');
   assert.equal(BIN_ONLY_ERROR, '还差 GXRCE.DAT，请把 GXRCE.DAT 和 GXRFX.BIN 一起选');
   const { ctl, changed } = await controller();
   ctl.ingest(datFile(9), 1, null);
-  await settle();
+  await settle(ctl);
   assert.equal(ctl.datError, '无法读取相机配方文件：不是 GXRCE.DAT');
   const before = changed();
   ctl.ingest(null, 0, binFile());
-  await settle();
+  await settle(ctl);
   assert.equal(ctl.datError, BIN_ONLY_ERROR, 'a broken DAT is not kept to pair with a later BIN');
   assert.ok(changed() > before, 'the screen is told to repaint');
   assert.equal(ctl.dat, null);
@@ -160,10 +171,10 @@ test('camfiles: only GXRFX.BIN says the DAT is missing and replaces an old error
 test('camfiles: DAT then BIN in two picks still pairs up', async () => {
   const { ctl } = await controller();
   ctl.ingest(datFile(2), 1, null);
-  await settle();
+  await settle(ctl);
   assert.ok(ctl.datError?.includes('缺少 GXRFX.BIN'), 'DAT alone: the core message names the missing BIN');
   ctl.ingest(null, 0, binFile());
-  await settle();
+  await settle(ctl);
   assert.equal(ctl.datError, null);
   assert.ok(ctl.dat?.library, 'the pending DAT was kept and paired with the BIN');
 });
@@ -172,12 +183,12 @@ test('camfiles: a rejected BIN between the two picks keeps the good DAT for the 
   const { BIN_ONLY_ERROR } = await import('../../mobile/src/app/book_camfiles.ts');
   const { ctl } = await controller();
   ctl.ingest(datFile(2), 1, null);
-  await settle();
+  await settle(ctl);
   ctl.ingest(null, 0, binFile(9));
-  await settle();
+  await settle(ctl);
   assert.ok(ctl.datError?.includes('不匹配'), 'the mismatched BIN is reported');
   ctl.ingest(null, 0, binFile());
-  await settle();
+  await settle(ctl);
   assert.notEqual(ctl.datError, BIN_ONLY_ERROR, 'the DAT was not dropped');
   assert.equal(ctl.datError, null);
   assert.ok(ctl.dat?.library, 'the kept DAT paired with the good BIN');
@@ -187,22 +198,22 @@ test('camfiles: a bad DAT picked together with a BIN is not kept for the next BI
   const { BIN_ONLY_ERROR } = await import('../../mobile/src/app/book_camfiles.ts');
   const { ctl } = await controller();
   ctl.ingest(datFile(9), 1, binFile());
-  await settle();
+  await settle(ctl);
   assert.equal(ctl.datError, '无法读取相机配方文件：不是 GXRCE.DAT');
   ctl.ingest(null, 0, binFile());
-  await settle();
+  await settle(ctl);
   assert.equal(ctl.datError, BIN_ONLY_ERROR, 'the bad DAT was dropped, so a lone BIN asks for the DAT');
 });
 
 test('camfiles: a GXRFX.BIN over the core library limit keeps the good DAT (review r3)', async () => {
   const { ctl } = await controller();
   ctl.ingest(datFile(2), 1, null);
-  await settle();
+  await settle(ctl);
   ctl.ingest(null, 0, new File([new Uint8Array(70_000)], 'GXRFX.BIN'));
-  await settle();
+  await settle(ctl);
   assert.ok(ctl.datError?.includes('GXRFX.BIN'), 'the oversize BIN is named');
   ctl.ingest(null, 0, binFile());
-  await settle();
+  await settle(ctl);
   assert.equal(ctl.datError, null);
   assert.ok(ctl.dat?.library, 'the kept DAT paired with the good BIN');
 });
@@ -210,8 +221,7 @@ test('camfiles: a GXRFX.BIN over the core library limit keeps the good DAT (revi
 test('camfiles: a single-file generation DAT picked with a BIN is read on its own (review r3)', async () => {
   const { ctl } = await controller();
   ctl.ingest(datFile(3), 1, binFile());
-  await settle();
-  await settle();
+  await settle(ctl);
   assert.equal(ctl.datError, null);
   assert.ok(ctl.dat, 'the DAT was taken without the BIN');
   assert.equal(ctl.dat.library, null);

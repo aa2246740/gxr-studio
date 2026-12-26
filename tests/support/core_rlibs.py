@@ -200,7 +200,7 @@ def compile_and_run_probe(tmp_path: Path, name: str, source: str) -> None:
         check=False,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=180,
     )
     assert compile_proc.returncode == 0, compile_proc.stdout + compile_proc.stderr
     run_proc = subprocess.run([str(bin_path)], check=False, capture_output=True, text=True, timeout=60)

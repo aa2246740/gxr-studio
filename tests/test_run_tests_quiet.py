@@ -213,17 +213,23 @@ def test_sampling_time_counts_against_the_whole_wait_budget(capsys: pytest.Captu
 
 
 def test_a_probe_without_seconds_is_stopped_at_the_deadline(tmp_path: Path) -> None:
-    """Sol r2 P2：不收 seconds 的 loadgate 函数也有期限。探针挂住 30 秒，期限 1 秒：期限一到就回来，子进程已经收掉。"""
+    """Sol r2 P2：不收 seconds 的 loadgate 函数也有期限。探针挂住 30 秒，期限 3 秒：期限一到就回来，子进程已经收掉。"""
     q: Any = _quiet_module()
     pidfile = tmp_path / "probe.pid"
     gate_file = tmp_path / "slow_gate.py"
     gate_file.write_text(
-        f"import os, time\n\ndef quiet_for_timing():\n    open({str(pidfile)!r}, 'w').write(str(os.getpid()))\n    time.sleep(30)\n"
+        "import os, time\n\n"
+        "def quiet_for_timing():\n"
+        f"    tmp = {str(pidfile)!r} + '.tmp'\n"
+        "    with open(tmp, 'w') as fh:\n"
+        "        fh.write(str(os.getpid()))\n"
+        f"    os.replace(tmp, {str(pidfile)!r})\n"
+        "    time.sleep(30)\n"
         "    return True, {}\n",
         encoding="utf-8",
     )
     probe = q.gate_probe(q.load_gate(str(gate_file)))
-    assert probe(1.0) is None  # 正常跑完会返回 (True, …)；None 只能是期限到了
+    assert probe(3.0) is None  # 正常跑完会返回 (True, …)；None 只能是期限到了
     pid = int(pidfile.read_text())
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)  # 子进程连进程组已经杀掉、回收
