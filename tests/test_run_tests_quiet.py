@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -111,6 +112,7 @@ def test_drop_junit_cases_keeps_the_suite_totals_consistent(tmp_path: Path) -> N
     assert suite is not None and (suite.attrib["tests"], suite.attrib["failures"]) == ("2", "0")
 
 
+@cache
 def _guards_module() -> Any:
     spec = importlib.util.spec_from_file_location("gxr_lint_static_guards_mod", ROOT / "scripts" / "lint_static_guards.py")
     assert spec is not None and spec.loader is not None
@@ -445,3 +447,24 @@ def _write_zero_slot(work: Path, prefix: str, ids: list[str], nodeid: str) -> in
         encoding="utf-8",
     )
     return 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def test_nested():\n    try: pass\n    except ValueError:\n        import time as t\n        assert t.time() - t.time() < 1\n",
+        "def test_case(value):\n    match value:\n        case 1:\n            from time import time as now\n"
+        "            assert now() - now() < 1\n",
+        "import ｔｉｍｅ as t\ndef test_clock():\n    assert t.monotonic() - t.monotonic() < 1\n",
+    ],
+)
+def test_speed_guard_keeps_nested_and_normalized_timer_imports(source: str) -> None:
+    users, issues = speed_guard_problems(source)
+    assert users == 0
+    assert len(issues) == 1 and "裸计时断言" in issues[0]
+
+
+def test_speed_guard_keeps_normalized_helper_names() -> None:
+    users, issues = speed_guard_problems("def test_budget():\n    ａｓｓｅｒｔ_fast(1, 2, 'budget')\n")
+    assert users == 1
+    assert len(issues) == 1 and "没标 exclusive" in issues[0]

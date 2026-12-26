@@ -25,6 +25,8 @@ import hashlib
 import json
 import re
 import sys
+import unicodedata
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -391,9 +393,17 @@ TIMERS = {"perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns", "time"
 Func = ast.FunctionDef | ast.AsyncFunctionDef
 
 
+def _statements(node: ast.AST) -> Iterator[ast.AST]:
+    # 导入语句可能藏在函数、异常处理或 match 分支中，但不可能在表达式内部。
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.stmt | ast.ExceptHandler | ast.match_case):
+            yield child
+            yield from _statements(child)
+
+
 def _aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str]]:
     helpers, time_modules, timers = set(SPEED_HELPERS), set(), set()
-    for node in ast.walk(tree):
+    for node in _statements(tree):
         if isinstance(node, ast.ImportFrom) and node.module is not None:
             for alias in node.names:
                 if node.module.split(".")[-1] == "speed" and alias.name in SPEED_HELPERS:
@@ -415,6 +425,11 @@ def _is_timer(node: ast.AST, time_modules: set[str], timers: set[str]) -> bool:
 
 
 def _bare_timing(func: Func, time_modules: set[str], timers: set[str]) -> list[int]:
+    if not time_modules and not timers:
+        return []
+    nodes = list(ast.walk(func))
+    if not any(_is_timer(n, time_modules, timers) for n in nodes):
+        return []
     clocked: set[str] = set()
     elapsed_names: set[str] = set()
 
@@ -427,7 +442,7 @@ def _bare_timing(func: Func, time_modules: set[str], timers: set[str]) -> list[i
             isinstance(n, ast.Name) and n.id in elapsed_names for n in ast.walk(expr)
         )
 
-    assigns = [n for n in ast.walk(func) if isinstance(n, ast.Assign | ast.AnnAssign) and n.value is not None]
+    assigns = [n for n in nodes if isinstance(n, ast.Assign | ast.AnnAssign) and n.value is not None]
     for node in sorted(assigns, key=lambda n: n.lineno):
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
         names = {n.id for target in targets for n in ast.walk(target) if isinstance(n, ast.Name)}
@@ -436,7 +451,7 @@ def _bare_timing(func: Func, time_modules: set[str], timers: set[str]) -> list[i
             elapsed_names |= names
         if clockish(node.value):
             clocked |= names
-    return sorted(node.lineno for node in ast.walk(func) if isinstance(node, ast.Assert) and elapsed(node.test))
+    return sorted(node.lineno for node in nodes if isinstance(node, ast.Assert) and elapsed(node.test))
 
 
 def _marked_exclusive(decorators: list[ast.expr]) -> bool:
@@ -452,10 +467,30 @@ def _pytestmark_exclusive(body: list[ast.stmt]) -> bool:
     )
 
 
+def _speed_users(funcs: list[tuple[str, Func, bool]], helpers: set[str]) -> set[str]:
+    refs: dict[str, set[str]] = {}
+    for name, func, _outer in funcs:
+        refs[name] = {n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(func) if isinstance(n, ast.Name | ast.Attribute)}
+    found = {name for name, names in refs.items() if names & helpers}
+    while True:
+        short_found = {name.rsplit(".", 1)[-1] for name in found}
+        grown = {name for name, names in refs.items() if name not in found and names & short_found}
+        if not grown:
+            return found
+        found |= grown
+
+
 def speed_guard_problems(source: str, filename: str = "<src>") -> tuple[int, list[str]]:
     """返回（用到速度预算的测试个数，问题列表）。"""
+    # Python 按 NFKC 解析标识符。计时调用必须有 time 导入，助手别名也必须先引用原名。
+    normalized = unicodedata.normalize("NFKC", source)
+    has_helpers = any(name in normalized for name in SPEED_HELPERS)
+    if not has_helpers and not re.search(r"\btime\b", normalized):
+        return 0, []
     tree = ast.parse(source)
     helpers, time_modules, timers = _aliases(tree)
+    if not has_helpers and not time_modules and not timers:
+        return 0, []
     funcs: list[tuple[str, Func, bool]] = []
     module_marked = _pytestmark_exclusive(tree.body)
     for node in tree.body:
@@ -464,17 +499,7 @@ def speed_guard_problems(source: str, filename: str = "<src>") -> tuple[int, lis
         elif isinstance(node, ast.ClassDef):
             class_marked = module_marked or _marked_exclusive(node.decorator_list) or _pytestmark_exclusive(node.body)
             funcs += [(f"{node.name}.{m.name}", m, class_marked) for m in node.body if isinstance(m, Func)]
-    refs = {
-        name: {n.id for n in ast.walk(f) if isinstance(n, ast.Name)} | {n.attr for n in ast.walk(f) if isinstance(n, ast.Attribute)}
-        for name, f, _outer in funcs
-    }
-    found = {name for name, names in refs.items() if names & helpers}
-    while True:
-        short_found = {name.rsplit(".", 1)[-1] for name in found}
-        grown = {name for name, names in refs.items() if name not in found and names & short_found}
-        if not grown:
-            break
-        found |= grown
+    found = _speed_users(funcs, helpers) if has_helpers else set()
     users = 0
     problems: list[str] = []
     for name, func, outer in funcs:
@@ -493,13 +518,10 @@ def check_g005(root: Path = ROOT) -> list[str]:
     tests_dir = root / "tests"
     users = 0
     errors: list[str] = []
-    markers = (*SPEED_HELPERS, *TIMERS)
     for path in sorted(tests_dir.glob("test_*.py")):
         if path.name == "test_run_tests_quiet.py":
             continue
         body = path.read_text(encoding="utf-8")
-        if not any(tok in body for tok in markers):
-            continue
         found, issues = speed_guard_problems(body, f"tests/{path.name}")
         users += found
         errors.extend(issues)
