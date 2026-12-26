@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -77,7 +78,7 @@ def test_pair_scan_matches_unfiltered_pages_with_an_unresolved_second(lib, monke
     stale = derived.status_path(lib, second.shot_id)
     stale.parent.mkdir(parents=True, exist_ok=True)
     stale.write_text('{"status":"unsupported"}')
-    monkeypatch.setattr(halfframe, "detect_diptych", lambda path: path.name == "R0000002.jpg")
+    monkeypatch.setattr(halfframe, "detect_diptych", lambda path: Path(path).name == "R0000002.jpg")
     scan = derived.pending(lib, derived._all_shots(lib, threading.Event(), page=1))
     assert lib._halfframe.get("jpg-2") is True
     reference = derived.pending(lib, lib.list_shots())
