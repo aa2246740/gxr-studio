@@ -362,14 +362,20 @@ class Library:
 
     def dates(self) -> list[dict[Any, Any]]:
         with self.lock:
+            # 封面按 shots_date 查找。只在未知组补进 NULL，和字面 'unknown' 一起排序；
+            # 在筛选列上套 COALESCE 会让每个日期都重扫整张表。
             rows = self.db.execute(
                 """WITH grouped AS (
                      SELECT COALESCE(date,'unknown') AS d, COUNT(*) AS n, SUM(has_raw) AS raws,
                             SUM(has_jpg) AS jpgs, MIN(shot_id) AS any_id
                      FROM shots GROUP BY d)
                    SELECT g.d AS d, g.n AS n, g.raws AS raws, g.jpgs AS jpgs, g.any_id AS any_id,
-                          COALESCE((SELECT s.shot_id FROM shots s WHERE COALESCE(s.date,'unknown')=g.d
-                            ORDER BY s.captured_at DESC, s.name, s.shot_id LIMIT 1), g.any_id) AS cover_id
+                          COALESCE((SELECT shot_id FROM (
+                              SELECT shot_id, captured_at, name FROM shots WHERE date=g.d
+                              UNION ALL
+                              SELECT shot_id, captured_at, name FROM shots WHERE g.d='unknown' AND date IS NULL
+                              ORDER BY captured_at DESC, name, shot_id LIMIT 1
+                          )), g.any_id) AS cover_id
                    FROM grouped g ORDER BY (g.d='unknown'), g.d DESC"""
             ).fetchall()
             unpaired_shas = self._halfframe.diptych_shas() - hfl.paired_raw_second_shas(self.db, self._pairs)
