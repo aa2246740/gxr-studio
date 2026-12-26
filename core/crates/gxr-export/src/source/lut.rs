@@ -5,7 +5,8 @@
 //! the phone passes the parsed cube and the item's spaces. Adjustments run after the LUT, in
 //! `finish_array`, so they are not applied here (`from_raw` is False).
 
-use gxr_lut::{Cube, RenderSpec, Target, apply_u8, scene_colour};
+use gxr_color::resolve::unit_of_lens;
+use gxr_lut::{Cube, RenderSpec, Target, apply_u8, scene_colour_with_bridge};
 use gxr_raw::render::neutral_display_sample;
 use gxr_raw::{CoreError, Image};
 
@@ -153,7 +154,9 @@ pub fn lut_image(src: &Sources<'_>, edit: &Edit, base: &str) -> Result<Picked, F
             return Err(Fail::edit("lut_needs_raw", "这个 LUT 需要 RAW 文件"));
         }
         let dng = open_dng(src)?;
-        let colour = scene_colour(&dng).map_err(render_error)?;
+        let unit = unit_of_lens(src.shot.lens.as_deref(), None);
+        let colour =
+            scene_colour_with_bridge(&dng, edit.lut_gr4_bridge, unit).map_err(render_error)?;
         let rgb = render_full_with(&dng, |strip, out| log_display(&target, &colour, strip, out))
             .map_err(render_error)?;
         (rgb, "lut-log")

@@ -17,7 +17,7 @@ from ..library.edits import RevisionConflict, clean_border, heal_frame, recovere
 from ..library.store import Library
 from ..recipes import RecipeError, RecipeRepository
 from .camera_recipe import editor_edit, photo_edit
-from .params import EditError, EditState, RecipeSel, parse_adjust, parse_curve, parse_edit, parse_lut, parse_recipe
+from .params import EditError, EditState, RecipeSel, parse_adjust, parse_curve, parse_edit, parse_lut, parse_lut_gr4_bridge, parse_recipe
 from .recipes import Menu, unit_of_lens
 
 _UNSET = object()
@@ -38,6 +38,7 @@ def describe(side: dict[Any, Any], edit: EditState) -> dict[Any, Any]:
         "recipe": edit.recipe.to_json() if edit.recipe else None,
         "recipe_from_camera": "recipe" not in side and edit.recipe is not None,
         "lut": edit.lut,
+        "lut_gr4_bridge": edit.lut_gr4_bridge,
         "memory": (recipe or {}).get("memory") or {},
         "adjust": edit.adjust.to_json(),
         "curve": edit.curve.to_json() if edit.curve else None,
@@ -134,6 +135,12 @@ def write(
             new.pop("lut", None)
         else:
             new["lut"] = lut
+    if "lut_gr4_bridge" in changes:
+        bridge = parse_lut_gr4_bridge(changes["lut_gr4_bridge"])
+        if bridge:
+            new["lut_gr4_bridge"] = True
+        else:
+            new.pop("lut_gr4_bridge", None)
     if "geometry" in changes:
         raw_geo = changes["geometry"]
         old_raw = side.get("geometry")

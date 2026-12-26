@@ -92,10 +92,10 @@ struct PairP {
       var linIn: vec3f;
       if (!useSecond) {
         codes = textureLoad(tex1, vec2i(i32(lx), i32(rr)), 0).xyz;
-        linIn = mat3x(codes, p.inM0, p.inM1, p.inM2);
+        linIn = mat3x(min(codes, vec3f(4095.0)), p.inM0, p.inM1, p.inM2);
       } else {
         codes = textureLoad(tex2, vec2i(i32(lx), i32(rr)), 0).xyz;
-        linIn = mat3x(codes, pp.inM0, pp.inM1, pp.inM2);
+        linIn = mat3x(min(codes, vec3f(4095.0)), pp.inM0, pp.inM1, pp.inM2);
       }
       let base = q8(enc3(clamp(codes / 4095.0, vec3f(0.0), vec3f(1.0)), 0u) * 255.0);
       let looked = lutRender(linIn);

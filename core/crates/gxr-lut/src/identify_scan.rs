@@ -584,6 +584,40 @@ pub fn match_alchemy_suffix(dest: &str) -> Option<&str> {
     best
 }
 
+/// Match `(?<![a-z0-9])software\s+leica\s+camera\s+lut(?![a-z0-9])` case-insensitively.
+pub fn is_leica_camera_llog(title: &str) -> bool {
+    let mut pos = 0;
+    while pos < title.len() {
+        if !title.is_char_boundary(pos) {
+            pos += 1;
+            continue;
+        }
+        let prev_ok = prev_char(title, pos).is_none_or(|c| !is_re_i_alnum(c));
+        if prev_ok
+            && let Some(p1) = consume_ci(title, pos, "software")
+            && {
+                let w1 = ws_end(title, p1);
+                w1 > p1
+                    && consume_ci(title, w1, "leica").is_some_and(|p2| {
+                        let w2 = ws_end(title, p2);
+                        w2 > p2
+                            && consume_ci(title, w2, "camera").is_some_and(|p3| {
+                                let w3 = ws_end(title, p3);
+                                w3 > p3
+                                    && consume_ci(title, w3, "lut").is_some_and(|end| {
+                                        next_char(title, end).is_none_or(|c| !is_re_i_alnum(c))
+                                    })
+                            })
+                    })
+            }
+        {
+            return true;
+        }
+        pos += title[pos..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
 pub fn has_space_hint(text: &str) -> bool {
     let mut pos = 0;
     while pos < text.len() {

@@ -42,6 +42,7 @@ pub struct RecipeSel {
 pub struct Edit {
     pub recipe: Option<RecipeSel>,
     pub lut: Option<String>,
+    pub lut_gr4_bridge: bool,
     pub adjust: Adjust,
     pub curves: Option<Curves>,
 }
@@ -52,6 +53,7 @@ impl Edit {
         Self {
             recipe: None,
             lut: None,
+            lut_gr4_bridge: false,
             adjust: Adjust::default(),
             curves: None,
         }
@@ -149,10 +151,16 @@ pub fn parse_edit(bytes: &[u8]) -> Result<Edit, CoreError> {
         Some(Value::Str(s)) => Some(s.clone()),
         Some(_) => return Err(bad("edit.lut must be a string or null")),
     };
+    let lut_gr4_bridge = match v.get("lut_gr4_bridge") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(bad("edit.lut_gr4_bridge must be a boolean or null")),
+    };
     let (adjust, curves) = checked_tones(tones_of(&v)?)?;
     Ok(Edit {
         recipe,
         lut,
+        lut_gr4_bridge,
         adjust,
         curves,
     })

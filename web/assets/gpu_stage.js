@@ -240,8 +240,8 @@ function ensureSource(id, info, base) {
         orientation: info.pair.orientation,
         window: info.pair.window,
         sources: [
-          { layout: s0.raw, scene: s0.scene },
-          { layout: s1.raw, scene: s1.scene },
+          { layout: s0.raw, scene: s0.scene, scene_gr4: s0.scene_gr4 ?? null },
+          { layout: s1.raw, scene: s1.scene, scene_gr4: s1.scene_gr4 ?? null },
         ],
       };
       if (typeof engine.checkPairLimits === 'function') engine.checkPairLimits(cfg);
@@ -251,7 +251,7 @@ function ensureSource(id, info, base) {
       }
     } else if (base === 'raw') {
       const { data } = await binary(info.raw.url).catch(retryable);
-      if (current()) await engine.addRaw(key, info.raw, data, info.scene);
+      if (current()) await engine.addRaw(key, info.raw, data, info.scene, info.scene_gr4 ?? null);
     } else {
       // 浏览器按 EXIF 方向解码（不做色彩转换）：实测与服务器 PIL 的 load_jpeg 逐字节相同
       const res = await fetch(info.jpg.url, { credentials: 'same-origin' });
@@ -401,6 +401,7 @@ export function route(view, ctx, rerun) {
     ...(isPair ? { recipe2: bake2 ? bake2.key : null } : {}),
     lut: plan.lut ? lutMeta.get(plan.lut).key : null,
     lutStrength: 1,
+    lutGr4Bridge: !!ed.lutGr4Bridge,
     adjust: ctx.adjust,
     curve: ctx.curve,
   });
@@ -442,6 +443,7 @@ export function route(view, ctx, rerun) {
     bake?.key,
     ...(isPair ? [bake2?.key] : []),
     plan.lut ? lutMeta.get(plan.lut).key : null,
+    !!ed.lutGr4Bridge,
     ctx.adjust,
     ctx.curve,
     g,

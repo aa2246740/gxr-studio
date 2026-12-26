@@ -322,7 +322,14 @@ const PATTERNS: ReadonlyArray<readonly [string, SpaceId]> = [
 
 const FIELD_RE = /(?:^|;)\s*(input|output)(?:[ _-]*(?:colou?r[ _-]*space|space|transfer(?:[ _-]*function)?|gamma))?\b\s*[:=]?\s*/gi;
 const SPACE_HINT_RE = /(?<![a-z0-9])(?:(?:apple|red|[afvslcd])[-_ ]?)?(?:log[a-z0-9]*|linear[a-z0-9]*|gamma[a-z0-9]*)/i;
+const LEICA_CAMERA_LUT_RE = /(?<![a-z0-9])software\s+leica\s+camera\s+lut(?![a-z0-9])/i;
+const LEICA_LLOG_WORD = 'Software Leica Camera LUT';
+const LEICA_LLOG_REASON = '徕卡官方 LUT 标题（L-Log / Rec.2020 输入，Gamma 2.4 输出）';
 const ATTR_PREFIX_RE = /^(?:source|author|license|来源|作者|许可)\s*:/i;
+
+export function isLeicaCameraLlog(title: string): boolean {
+  return LEICA_CAMERA_LUT_RE.test(title);
+}
 
 function stemOf(filename: string): string {
   const base = filename.split(/[\\/]/).pop() ?? filename;
@@ -376,7 +383,9 @@ function namedInput(name: string, title: string): Record<string, string> {
   for (const [space, word] of Object.entries(found)) {
     if (!isDisplaySpace(space)) logs[space] = word;
   }
-  return Object.keys(logs).length ? logs : found;
+  if (Object.keys(logs).length) return logs;
+  if (isLeicaCameraLlog(title)) return { llog: LEICA_LLOG_WORD };
+  return found;
 }
 
 export function guessSpace(name: string, title = ''): [SpaceId | null, string | null] {
@@ -384,6 +393,7 @@ export function guessSpace(name: string, title = ''): [SpaceId | null, string | 
   const keys = Object.keys(found);
   if (keys.length === 1) {
     const space = keys[0] as SpaceId;
+    if (space === 'llog' && found[space] === LEICA_LLOG_WORD) return [space, LEICA_LLOG_REASON];
     return [space, `文件名/标题里有“${found[space]}”`];
   }
   return [null, null];
@@ -437,10 +447,15 @@ export function computeInputChoice(item: ChoiceInput): InputChoice {
     };
   }
   if (space) {
+    const title = item.title || '';
+    const note =
+      space === 'llog' && isLeicaCameraLlog(title) && 'gamma24' in findSpaces(title)
+        ? '徕卡官方 LUT：按 L-Log / Rec.2020 输入，Gamma 2.4 输出推测，请核对 LUT 的说明。'
+        : '根据文件名、标题或注释推测，请核对 LUT 的说明。';
     return {
       default_input_space: space,
       default_input_source: 'guessed',
-      default_input_note: '根据文件名、标题或注释推测，请核对 LUT 的说明。',
+      default_input_note: note,
     };
   }
   return undeclaredChoice(item, evidence, declarations);

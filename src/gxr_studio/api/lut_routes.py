@@ -143,6 +143,7 @@ def lut_preview(
     output_gamut: str | None = None,
     input_range: str = "full",
     output_range: str = "full",
+    gr4_bridge: bool = False,
 ) -> Any:
     c = ctx(request)
     if not 64 <= max_edge <= 1600:
@@ -157,7 +158,7 @@ def lut_preview(
         output_range=output_range,
     ).spec()
     try:
-        jpeg, info = c.lut.preview(cube_id, which, spec, shot, max_edge)
+        jpeg, info = c.lut.preview(cube_id, which, spec, shot, max_edge, gr4_bridge=gr4_bridge)
     except LutError as exc:
         raise _api(exc) from exc
     label = {

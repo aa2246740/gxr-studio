@@ -289,6 +289,7 @@ pub(crate) fn color_image_checked(
         Edit {
             recipe: None,
             lut: None,
+            lut_gr4_bridge: false,
             adjust: edit.adjust,
             curves: edit.curves.clone(),
         }

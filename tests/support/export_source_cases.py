@@ -104,7 +104,13 @@ def edit_json(edit: EditState) -> dict[str, Any]:
     curves = None
     if edit.curve is not None:
         curves = {k: (None if getattr(edit.curve, k) is None else [list(p) for p in getattr(edit.curve, k)]) for k in ("master", "r", "g", "b")}
-    return {"recipe": edit.recipe.to_json() if edit.recipe else None, "lut": edit.lut, "adjust": adjust, "curves": curves}
+    return {
+        "recipe": edit.recipe.to_json() if edit.recipe else None,
+        "lut": edit.lut,
+        **({"lut_gr4_bridge": True} if edit.lut_gr4_bridge else {}),
+        "adjust": adjust,
+        "curves": curves,
+    }
 
 
 def adjust_json(adjust: Adjust, curves: Curves | None) -> dict[str, Any]:

@@ -46,7 +46,7 @@ from .routes import _shot_or_404, ctx
 router = APIRouter()
 
 LONG_CACHE = "private, max-age=31536000, immutable"
-_layouts: OrderedDict[str, RawSource] = OrderedDict()
+_layouts: OrderedDict[tuple[str, bool], RawSource] = OrderedDict()
 _layouts_lock = threading.Lock()
 LAYOUT_CACHE = 256
 # 显示类 LUT 的精确表每张 64 MB，算一次约 4 秒：按 (cube_id, 版本) 留最近两张；同一张同时只算一次
@@ -74,13 +74,14 @@ def _version(sha: str) -> str:
     return sha[:16]
 
 
-def _raw_source_meta(c: Any, meta: dict[str, Any]) -> RawSource:
-    """DNG 的布局按 SHA-256 缓存：同一个文件只解析一次 TIFF。"""
-    sha = str(meta["sha256"])
+def _raw_source_meta(c: Any, meta: dict[str, Any], *, unit: str | None = None) -> RawSource:
+    """DNG 的布局按 (SHA-256, 是否 28mm) 缓存：同一个文件只解析一次 TIFF，仅 28mm 额外提供 GR IV 试验场景矩阵。"""
+    is_28 = unit == "qlaunch"
+    key = (str(meta["sha256"]), is_28)
     with _layouts_lock:
-        hit = _layouts.get(sha)
+        hit = _layouts.get(key)
         if hit is not None:
-            _layouts.move_to_end(sha)
+            _layouts.move_to_end(key)
             return hit
     try:
         fd = open_media(c.lib, meta["relpath"])
@@ -97,20 +98,20 @@ def _raw_source_meta(c: Any, meta: dict[str, Any]) -> RawSource:
     except (RawDecodeError, ValueError, NotImplementedError) as exc:
         return RawSource(None, f"unreadable:{type(exc).__name__}", None)
     try:
-        src = describe(dng, with_scene=True)  # Log 类 LUT 现在所有单元的 RAW 都能用（lut/photo.py）
+        src = describe(dng, with_scene=True, unit="qlaunch" if is_28 else None)  # Log 类 LUT 现在所有单元的 RAW 都能用（lut/photo.py）
     except RawDecodeError:
         src = RawSource(None, "no_white_balance", None)
     finally:
         dng.release()
     with _layouts_lock:
-        _layouts[sha] = src
+        _layouts[key] = src
         while len(_layouts) > LAYOUT_CACHE:
             _layouts.popitem(last=False)
     return src
 
 
-def _raw_source(c: Any, shot: dict[str, Any]) -> RawSource:
-    return _raw_source_meta(c, shot["files"]["dng"])
+def _raw_source(c: Any, shot: dict[str, Any], *, unit: str | None = None) -> RawSource:
+    return _raw_source_meta(c, shot["files"]["dng"], unit=unit)
 
 
 def _pair_window_layout(layout: dict[str, Any], geo: PairGeometry) -> dict[str, Any]:
@@ -141,6 +142,7 @@ def _pair_unavailable(unit: str | None, reason: str, render_available: bool) -> 
         "raw_reason": reason,
         "jpg": None,
         "scene": None,
+        "scene_gr4": None,
         "render_available": render_available,
         "pair": None,
     }
@@ -157,8 +159,8 @@ def _pair_gpu_info(c: Any, shot_id: str, shot: dict[str, Any]) -> dict[str, Any]
     render_available = c.render.available(u1 or "jlaunch") and c.render.available(u2 or "jlaunch")
     c.render.warm_preview_bakes(s1)
     c.render.warm_preview_bakes(s2)
-    src1 = _raw_source_meta(c, s1["files"]["dng"])
-    src2 = _raw_source_meta(c, s2["files"]["dng"])
+    src1 = _raw_source_meta(c, s1["files"]["dng"], unit=u1)
+    src2 = _raw_source_meta(c, s2["files"]["dng"], unit=u2)
     if src1.layout is None or src2.layout is None:
         reason = src1.reason if src1.layout is None else src2.reason
         return _pair_unavailable(unit, reason or "pair_raw_unavailable", render_available)
@@ -185,6 +187,7 @@ def _pair_gpu_info(c: Any, shot_id: str, shot: dict[str, Any]) -> dict[str, Any]
                 "raw": {**win, "url": f"/api/photos/{shot_id}/raw?half={idx}&v={_version(str(dng_meta['sha256']))}"},
                 "raw_reason": src.reason,
                 "scene": src.scene,
+                "scene_gr4": src.scene_gr4,
             }
         )
     files = shot["files"]
@@ -226,20 +229,23 @@ def gpu_info(shot_id: str, request: Request) -> dict[str, Any]:
         return {"enabled": False}
     if has_pair_raw(shot):
         return _pair_gpu_info(c, shot_id, shot)
+    unit = c.render.photo_unit(shot)
     out: dict[str, Any] = {
         "enabled": True,
-        "unit": c.render.photo_unit(shot),
+        "unit": unit,
         "raw": None,
         "raw_reason": None if "dng" in files else "no_raw",
         "jpg": None,
         "scene": None,
-        "render_available": c.render.available(c.render.photo_unit(shot) or "jlaunch"),
+        "scene_gr4": None,
+        "render_available": c.render.available(unit or "jlaunch"),
     }
     if "dng" in files:
         c.render.warm_preview_bakes(shot)
-        src = _raw_source(c, shot)
+        src = _raw_source(c, shot, unit=unit)
         out["raw_reason"] = src.reason
         out["scene"] = src.scene
+        out["scene_gr4"] = src.scene_gr4
         if src.layout is not None:
             out["raw"] = {**src.layout, "url": f"/api/photos/{shot_id}/raw?v={_version(files['dng']['sha256'])}"}
     if "jpg" in files:

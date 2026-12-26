@@ -58,7 +58,9 @@ function groupSource(view, id) {
   const { ed, crop } = view;
   switch (id) {
     case 'recipe':
-      return ed.recipe || ed.lut ? { recipe: recipeBody(view, { memory: true }), lut: ed.lut || null } : null;
+      return ed.recipe || ed.lut
+        ? { recipe: recipeBody(view, { memory: true }), lut: ed.lut || null, ...(ed.lutGr4Bridge ? { lut_gr4_bridge: true } : {}) }
+        : null;
     case 'adjust':
       return Object.values(ed.adj).some((x) => Number(x) !== 0) || ed.curve ? { adjust: adjustBody(ed), curve: curveBody(ed) } : null;
     case 'geometry': {

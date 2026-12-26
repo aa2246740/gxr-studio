@@ -21,6 +21,7 @@ class RawSource:
     layout: dict[str, Any] | None
     reason: str | None
     scene: dict[str, Any] | None
+    scene_gr4: dict[str, Any] | None = None
 
 
 def _black_table(dng: Dng) -> list[float] | None:
@@ -87,14 +88,18 @@ def affine_of(colour: SceneColour) -> dict[str, Any] | None:
     return {"A": a.tolist(), "b": b.tolist()}
 
 
-def scene_affine(dng: Dng) -> dict[str, Any] | None:
+def scene_affine(dng: Dng, *, gr4_bridge: bool = False, unit: str | None = None) -> dict[str, Any] | None:
     """Log 类 LUT 要的 码值 → 场景 XYZ。DNG 没有可用的色彩矩阵时返回 None（前端退回服务器出图）。"""
     try:
-        return affine_of(scene_colour(dng))
+        return affine_of(scene_colour(dng, gr4_bridge=gr4_bridge, unit=unit))
     except SceneError:
         return None
 
 
-def describe(dng: Dng, *, with_scene: bool) -> RawSource:
+def describe(dng: Dng, *, with_scene: bool, unit: str | None = None) -> RawSource:
     layout, reason = raw_layout(dng)
-    return RawSource(layout, reason, scene_affine(dng) if with_scene and layout is not None else None)
+    if not with_scene or layout is None:
+        return RawSource(layout, reason, None, None)
+    scene = scene_affine(dng)
+    scene_gr4 = scene_affine(dng, gr4_bridge=True, unit=unit) if unit == "qlaunch" else None
+    return RawSource(layout, reason, scene, scene_gr4)

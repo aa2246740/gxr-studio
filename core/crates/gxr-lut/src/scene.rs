@@ -7,7 +7,9 @@
 use gxr_raw::Dng;
 use gxr_raw::error::CoreError;
 pub use gxr_raw::gpu_source::{SceneAffine, affine_of, scene_affine};
-pub use gxr_raw::scene::{ANCHOR_F, ANCHOR_U_M, SceneColour, SceneError, SceneFailure};
+pub use gxr_raw::scene::{
+    ANCHOR_F, ANCHOR_U_M, SceneColour, SceneError, SceneFailure, gr4_bridge_weight,
+};
 
 use crate::bounds::try_vec_cap;
 use crate::photo::apply_u8;
@@ -18,13 +20,22 @@ pub fn scene_error_to_core(err: SceneError) -> CoreError {
     CoreError::new(err.code, err.message)
 }
 
-/// Port of gxr_studio/lut/scene.py:57 scene_colour (exact `SceneError.code` as `CoreError.kind`).
-pub fn scene_colour(dng: &Dng<'_>) -> Result<SceneColour, CoreError> {
-    match gxr_raw::scene::scene_colour(dng) {
+/// Port of gxr_studio/lut/scene.py:scene_colour with optional 28mm GR IV bridge.
+pub fn scene_colour_with_bridge(
+    dng: &Dng<'_>,
+    gr4_bridge: bool,
+    unit: Option<&str>,
+) -> Result<SceneColour, CoreError> {
+    match gxr_raw::scene::scene_colour_with_bridge(dng, gr4_bridge, unit) {
         Ok(col) => Ok(col),
         Err(SceneFailure::Scene(e)) => Err(scene_error_to_core(e)),
         Err(SceneFailure::Unexpected(e)) => Err(e),
     }
+}
+
+/// Port of gxr_studio/lut/scene.py:57 scene_colour (exact `SceneError.code` as `CoreError.kind`).
+pub fn scene_colour(dng: &Dng<'_>) -> Result<SceneColour, CoreError> {
+    scene_colour_with_bridge(dng, false, None)
 }
 
 /// Port of gxr_studio/lut/scene.py:45 SceneColour.xyz over a slice of `(n, 3)` sensor codes.

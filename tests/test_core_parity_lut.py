@@ -738,9 +738,10 @@ def test_scene_xyz_synthetic_and_errors(tmp_path: Path) -> None:
         dng_path.write_bytes(write_dng(image, **kwargs))
         _check_scene_xyz(dng_path, codes, tmp_path / f"{name}-xyz.npy")
 
-    # bad_colour: overflow to Inf when codes are 1e308
-    bad_codes = np.array([[1e308, 1e308, 1e308]], dtype=np.float64)
-    _check_scene_xyz(tmp_path / "valid.dng", bad_codes, tmp_path / "bad-colour.npy")
+    # 过曝码值封顶到 4095 且非有限输入报 bad_colour
+    _check_scene_xyz(tmp_path / "valid.dng", np.array([[6500.0, 4095.0, 8200.0], [4095.0, 4095.0, 4095.0]]), tmp_path / "cap.npy")
+    for tag, bad in (("ninf", -np.inf), ("pinf", np.inf), ("nan", np.nan)):
+        _check_scene_xyz(tmp_path / "valid.dng", np.array([[bad, 100.0, 100.0]], dtype=np.float64), tmp_path / f"bad-{tag}.npy")
 
 
 @pytest.mark.parametrize("path", samples.real_params(REAL, f"no DNGs under {CAPTURES}"), ids=_real_id if REAL else None)

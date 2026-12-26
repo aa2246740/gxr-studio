@@ -760,6 +760,7 @@ def check_scene_xyz(dng_path: Path, codes: np.ndarray, out_path: Path) -> None:
         assert payload["affine"] is not None
         assert_rel(np.asarray(py_aff["A"], np.float64), np.asarray(payload["affine"]["A"], np.float64), label="affine.A")
         assert_rel(np.asarray(py_aff["b"], np.float64), np.asarray(payload["affine"]["b"], np.float64), label="affine.b")
-        # Also verify affine_of matches xyz within 1e-12 relative (measured up to 44 ULP)
-        aff_xyz = codes @ np.asarray(payload["affine"]["A"], np.float64).T + np.asarray(payload["affine"]["b"], np.float64)
+        # Also verify affine_of matches xyz within 1e-12 relative (measured up to 44 ULP), matching GPU 4095 highlight cap.
+        capped = np.minimum(codes, 4095.0)
+        aff_xyz = capped @ np.asarray(payload["affine"]["A"], np.float64).T + np.asarray(payload["affine"]["b"], np.float64)
         assert_rel(rs_xyz, aff_xyz, label="affine_of vs xyz")

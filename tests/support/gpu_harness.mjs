@@ -30,7 +30,7 @@ try {
       }
       await progress('source', c.id, engine.info);
       if (!engine.hasSource(c.source)) {
-        if (c.raw) await engine.addRaw(c.source, c.raw.layout, await bin(c.raw.url), c.raw.scene || null);
+        if (c.raw) await engine.addRaw(c.source, c.raw.layout, await bin(c.raw.url), c.raw.scene || null, c.raw.scene_gr4 || null);
         else {
           const blob = await (await fetch(c.jpg)).blob();
           const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image', colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
