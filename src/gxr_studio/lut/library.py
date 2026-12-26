@@ -8,7 +8,8 @@ import re
 import threading
 import uuid
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
@@ -59,7 +60,9 @@ _RENDER_SPEC = (
 )
 
 
-def _token(cube_id: str, item: dict[str, Any]) -> str:
+def _token(cube_id: str, item: dict[str, Any] | None) -> str:
+    if item is None:
+        return hashlib.sha256(f"{cube_id}:deleted".encode()).hexdigest()[:16]
     spec = {key: item.get(key, default) for key, default in _RENDER_SPEC}
     doc = json.dumps({"cube": cube_id, "spec": spec}, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(doc.encode()).hexdigest()[:16]
@@ -209,8 +212,30 @@ class LutLibrary:
         except LutError as exc:
             if exc.code != "cube_not_found":
                 raise
-            return hashlib.sha256(f"{cube_id}:deleted".encode()).hexdigest()[:16]
+            return _token(cube_id, None)
         return _token(cube_id, item)
+
+    def page_render_tokens(self) -> Callable[[str], str]:
+        """每页新建一次。遇到第一个 LUT 才读取，锁和目录句柄都不跨照片。"""
+
+        @cache
+        def items() -> dict[str, Any]:
+            try:
+                with self.lock, self.private() as directory:
+                    doc = self._read(directory)
+            except LutError as exc:
+                # 升级旧记录时也可能缺少 cube。与逐张 render_token 一样返回删除标识。
+                if exc.code != "cube_not_found":
+                    raise
+                return {}
+            return cast(dict[str, Any], doc["items"])
+
+        @cache
+        def token(cube_id: str) -> str:
+            # _read 已校验全库的键，无效 ID 和已删除的 ID 都不会命中。
+            return _token(cube_id, items().get(cube_id))
+
+        return token
 
     def add(self, raw: bytes, filename: str, group: str | None = None) -> dict[str, Any]:
         name, folder, skip = file_parts(filename)

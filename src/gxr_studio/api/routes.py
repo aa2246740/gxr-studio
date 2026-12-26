@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import threading
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -149,7 +150,14 @@ def _shot_or_404(c: Any, shot_id: str, *, resolve: bool = True) -> dict[Any, Any
     return shot
 
 
-def photo_json(shot: dict[Any, Any], data_version: str | None = None, render: Any = None, lib: Any = None) -> dict[Any, Any]:
+def photo_json(
+    shot: dict[Any, Any],
+    data_version: str | None = None,
+    render: Any = None,
+    lib: Any = None,
+    *,
+    lut_token_for: Callable[[str], str] | None = None,
+) -> dict[Any, Any]:
     """`data_version`（相机数据 + 标定包的版本）只加在没有 JPG 的照片的图片链接上：它们的缩略图随相机数据重画，
     链接变了浏览器缓存的旧图才不会被继续用（图片响应是 immutable 缓存）。
     `preview_look` 说明默认画面是什么（相机 JPG / 原厂 04 电脑模拟=电脑预测 / 中性转换），界面据此标注。"""
@@ -173,7 +181,7 @@ def photo_json(shot: dict[Any, Any], data_version: str | None = None, render: An
         side, _problem = lib.read_sidecar_or_default(shot)
         lut_id = side.get("lut")
         if isinstance(lut_id, str):
-            lut_token = render.luts.render_token(lut_id)
+            lut_token = (lut_token_for or render.luts.render_token)(lut_id)
             vq = f"{vq}&l={lut_token}" if vq else f"?l={lut_token}"
     return {
         "id": sid,
@@ -472,7 +480,8 @@ def list_photos(request: Request, date: str | None = None, limit: int = 500, off
     c = ctx(request)
     limit = max(1, min(limit, 5000))
     version = c.render.data_version()
-    return [photo_json(s, version, c.render, c.lib) for s in c.lib.list_shots(date, limit, max(0, offset))]
+    lut_token_for = c.render.luts.page_render_tokens()
+    return [photo_json(s, version, c.render, c.lib, lut_token_for=lut_token_for) for s in c.lib.list_shots(date, limit, max(0, offset))]
 
 
 @router.get("/api/photos/{shot_id}", response_model=None)
