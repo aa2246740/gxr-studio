@@ -162,20 +162,41 @@ class Cube:
         base = np.minimum(pos.astype(int), n - 2)
         f = pos - base
         order = np.argsort(-f, axis=1, kind="stable")
-        idx = np.arange(len(x))
-        b = base.copy()
+        # Flatten only ordinary, contiguous cubes. Keep per-axis indexing for
+        # strided tables, negative coordinates and nonstandard direct calls.
+        if (
+            type(table3) is np.ndarray
+            and table3.shape == (n, n, n, 3)
+            and table3.flags.c_contiguous
+            and table3.dtype.isnative
+            and type(base) is np.ndarray
+            and base.shape[1:] == (3,)
+            and base.min(initial=0) >= 0
+        ):
+            # R varies fastest. The two middle vertices are one step from
+            # the low and high corners along the first and last sorted axes.
+            flat = table3.reshape(-1, 3)
+            steps = np.array([1, n, n * n])
+            low = (base[:, 2] * n + base[:, 1]) * n + base[:, 0]
+            high = low + (n * n + n + 1)
+            v0 = flat.take(low, axis=0)
+            v1 = flat.take(low + steps[order[:, 0]], axis=0)
+            v2 = flat.take(high - steps[order[:, 2]], axis=0)
+            v3 = flat.take(high, axis=0)
+        else:
+            idx = np.arange(len(x))
+            b = base.copy()
 
-        def at(coords: Any) -> Any:
-            # .cube writes R fastest, then G, then B.
-            return table3[coords[:, 2], coords[:, 1], coords[:, 0]]
+            def at(coords: Any) -> Any:
+                return table3[coords[:, 2], coords[:, 1], coords[:, 0]]
 
-        v0 = at(b)
-        b[idx, order[:, 0]] += 1
-        v1 = at(b)
-        b[idx, order[:, 1]] += 1
-        v2 = at(b)
-        b[idx, order[:, 2]] += 1
-        v3 = at(b)
+            v0 = at(b)
+            b[idx, order[:, 0]] += 1
+            v1 = at(b)
+            b[idx, order[:, 1]] += 1
+            v2 = at(b)
+            b[idx, order[:, 2]] += 1
+            v3 = at(b)
         u = np.take_along_axis(f, order, axis=1)
         return cast(np.ndarray, v0 + u[:, 0, None] * (v1 - v0) + u[:, 1, None] * (v2 - v1) + u[:, 2, None] * (v3 - v2))
 
