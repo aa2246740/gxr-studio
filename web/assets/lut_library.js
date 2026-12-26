@@ -183,6 +183,7 @@ export function photoLutField(view, { beginChange, persist, endChange, scheduleP
   const bridgeInput = h('input', {
     type: 'checkbox',
     checked: !!view.ed.lutGr4Bridge,
+    disabled: true,
     onchange: () => {
       beginChange(view);
       view.ed.lutGr4Bridge = bridgeInput.checked;
@@ -197,6 +198,7 @@ export function photoLutField(view, { beginChange, persist, endChange, scheduleP
     const cur = list.luts.find((l) => l.cube_id === (view.ed.lut || ''));
     const show = is28Raw && !!cur && !!cur.input_space && !DISPLAY_SPACES.has(cur.input_space);
     bridgeRow.hidden = !show;
+    bridgeInput.disabled = !show;
     bridgeInput.checked = !!view.ed.lutGr4Bridge;
   }
   const select = h('select', { 'aria-label': 'LUT', onchange: () => {
