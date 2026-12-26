@@ -446,7 +446,10 @@ export class GridContextMenu {
         act: 'grid-menu-apply-group',
         label: '套用到这一组…',
         disabled: !clip || groupTargets.length === 0 || pasteState.busy,
-        run: () => this.hooks.applyGroup(group),
+        run: () => {
+          const current = this.hooks.groupOf(clickedId);
+          if (current) this.hooks.applyGroup(current);
+        },
       });
     }
     rows.push({ kind: 'sep' });
