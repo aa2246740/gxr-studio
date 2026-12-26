@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import io
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import pytest
+from PIL import Image
 
 from gxr_studio import audit
 from gxr_studio.lut.errors import LutError
 from test_api import import_all
+from test_lut_library import _photo_files, cube_bytes, upload
 from test_lut_library import client as client
-from test_lut_library import cube_bytes
 
 
 @pytest.fixture
@@ -183,3 +186,81 @@ def test_concurrent_change_between_sidecars_is_visible_only_on_next_page(client,
         assert client.get("/api/photos?limit=2").content == before
     after = client.get("/api/photos?limit=2").content
     assert after != before and after == single_responses(client, lib, 2)
+
+
+@pytest.mark.parametrize("change", ["delete", "slog3"])
+def test_inflight_lut_urls_revalidate_fallback_after_restore(client, volumes, change):
+    folder = volumes / "SYNTHETIC/DCIM/100RICOH"
+    folder.mkdir(parents=True)
+    for i in (1, 2):
+        Image.new("RGB", (64, 40), (5, 200, 40 + 10 * i)).save(folder / f"R{i:07}.JPG", quality=95)
+    import_all(client)
+    first, second = client.get("/api/photos").raise_for_status().json()
+    header = "# Input: sRGB\n# Output: sRGB\n"
+    raw = cube_bytes(lambda x: x * [0.5, 0.6, 0.5] + [0.18, 0.15, 0.12], size=2, comments=header)
+
+    def edit(row, data):
+        key = upload(client, data).raise_for_status().json()["cube_id"]
+        client.put(f"/api/photos/{row['id']}/edit", json={"lut": key}).raise_for_status()
+        return key
+
+    edit(first, cube_bytes(size=2, comments=header))
+    key = edit(second, raw)
+
+    def urls():
+        rows = client.get("/api/photos?limit=2").raise_for_status().json()
+        assert rows[1]["id"] == second["id"]
+        return rows[1]["thumb_url"], rows[1]["preview_url"]
+
+    before = urls()
+    lib = client.app.state.ctx.lib
+    read = lib.read_sidecar_or_default
+    paused, resume = threading.Event(), threading.Event()
+
+    def pause_before_second(shot):
+        if shot["shot_id"] == second["id"]:
+            paused.set()
+            assert resume.wait(timeout=10)
+        return read(shot)
+
+    endpoint = f"/api/luts/{key}"
+    with ThreadPoolExecutor(max_workers=1) as pool, patch.object(lib, "read_sidecar_or_default", side_effect=pause_before_second):
+        future = pool.submit(urls)
+        try:
+            assert paused.wait(timeout=10)
+            if change == "delete":
+                client.delete(endpoint).raise_for_status()
+            else:
+                client.patch(endpoint, json={"input_space": "slog3"}).raise_for_status()
+        finally:
+            resume.set()
+        during = future.result(timeout=10)
+    assert during == before and all(old != new for old, new in zip(before, urls(), strict=True))
+    # 这张 JPG 无法使用已删除或需要 RAW 的 LUT，两个尺寸都退回原图。
+    fallback = [client.get(url).raise_for_status() for url in during]
+    if change == "delete":
+        assert upload(client, raw).raise_for_status().json()["cube_id"] == key
+    else:
+        client.patch(endpoint, json={"input_space": "srgb"}).raise_for_status()
+    assert urls() == during
+    for url, old in zip(during, fallback, strict=True):
+        restored = client.get(url).raise_for_status()
+        with Image.open(io.BytesIO(old.content)) as original, Image.open(io.BytesIO(restored.content)) as edited:
+            assert original.getpixel((10, 10))[:2] == pytest.approx((5, 200), abs=3)
+            assert edited.getpixel((10, 10))[:2] == pytest.approx((48, 158), abs=3)
+        assert old.headers["cache-control"] == restored.headers["cache-control"] == "private, no-store"
+
+
+def test_only_lut_query_changes_original_image_caching(client, volumes):
+    _photo_files(volumes)
+    import_all(client)
+    (photo,) = client.get("/api/photos").raise_for_status().json()
+    for field in ("thumb_url", "preview_url"):
+        url = photo[field]
+        original = client.get(url).raise_for_status()
+        assert original.headers["cache-control"] == "private, max-age=31536000, immutable"
+        assert client.get(url, params={"v": "1"}).headers["cache-control"] == original.headers["cache-control"]
+        for params in ({"l": ""}, {"l": "stale"}):
+            response = client.get(url, params=params).raise_for_status()
+            assert response.content == original.content
+            assert response.headers["cache-control"] == "private, no-store"

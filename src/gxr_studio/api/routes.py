@@ -159,7 +159,7 @@ def photo_json(
     lut_token_for: Callable[[str], str] | None = None,
 ) -> dict[Any, Any]:
     """`data_version`（相机数据 + 标定包的版本）只加在没有 JPG 的照片的图片链接上：它们的缩略图随相机数据重画，
-    链接变了浏览器缓存的旧图才不会被继续用（图片响应是 immutable 缓存）。
+    链接变了浏览器缓存的旧图才不会被继续用（未编辑的图片可长期缓存）。
     `preview_look` 说明默认画面是什么（相机 JPG / 原厂 04 电脑模拟=电脑预测 / 中性转换），界面据此标注。"""
     sid = shot["shot_id"]
     tag = shot.get("recipe_tag")
@@ -508,8 +508,14 @@ def _image(request: Request, shot_id: str, size: int) -> Response:
     if path is None or data is None:
         raise ApiError(404, "no_image", "无法读取这张照片。文件可能已损坏。")
     tail = path.stem.rsplit("-", 1)[-1]
-    mutable = tail.startswith("e") and any(ch.isdigit() for ch in tail)
-    headers = {"Cache-Control": "private, no-cache" if mutable else "private, max-age=31536000, immutable"}
+    if "l" in request.query_params:
+        # 列表生成后 LUT 可能被删除或改色，回退原图也不能占用恢复后会复用的链接。
+        cache_control = "private, no-store"
+    elif tail.startswith("e") and any(ch.isdigit() for ch in tail):
+        cache_control = "private, no-cache"
+    else:
+        cache_control = "private, max-age=31536000, immutable"
+    headers = {"Cache-Control": cache_control}
     if path.stem.endswith("-" + thumbs.EMBEDDED_VARIANT):
         headers.update({"X-GXR-Look": "embedded", "X-GXR-Label": quote(thumbs.EMBEDDED_LABEL)})
     else:
