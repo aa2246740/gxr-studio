@@ -38,6 +38,7 @@ from ..camdata import calib, datcodec, store
 from ..camdata.store import CamdataError
 from ..camdata.unit_model import UnitModel
 from ..export import crop_image, srgb_icc
+from ..library.thumbs import LutLinkVersions
 from ..lut.library import LutLibrary
 from ..raw import Renderer, half_res_codes, open_dng, orient_array
 from ..recipes import RecipeError, RecipeRepository
@@ -192,6 +193,7 @@ class RenderService:
         self.home = Path(home)
         self.lib = library
         self.luts = LutLibrary(self.home, (*forbidden, library.root))
+        self.lut_link_versions = LutLinkVersions()
         self.recipes = RecipeRepository(self.home, (*forbidden, library.root))
         from ..finish.logo_store import LogoStore
 

@@ -7,7 +7,6 @@ import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal, cast
-from urllib.parse import quote
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
@@ -33,6 +32,7 @@ from ..render.camera_recipe import recipe_tag_payload
 from ..render.params import FINISH_ADJUSTMENTS, EditError, EditState
 from ..render.service import NoRaw, RenderUnavailable
 from .errors import ApiError
+from .photo_image import image_response
 
 router = APIRouter()
 TEMP_HOME = Path(__file__).with_name("temp_home.html")
@@ -149,9 +149,24 @@ def _shot_or_404(c: Any, shot_id: str, *, resolve: bool = True) -> dict[Any, Any
     return shot
 
 
-def photo_json(shot: dict[Any, Any], data_version: str | None = None, render: Any = None, lib: Any = None) -> dict[Any, Any]:
+def _add_lut_token(photo: dict[Any, Any], token: str, versions: thumbs.LutLinkVersions) -> None:
+    version = versions.current(photo["id"])
+    suffix = f"l={token}" + (f"&lg={version}" if version else "")
+    for field in ("thumb_url", "preview_url"):
+        separator = "&" if "?" in photo[field] else "?"
+        photo[field] += separator + suffix
+
+
+def photo_json(
+    shot: dict[Any, Any],
+    data_version: str | None = None,
+    render: Any = None,
+    lib: Any = None,
+    *,
+    pending_luts: list[tuple[dict[Any, Any], str]] | None = None,
+) -> dict[Any, Any]:
     """`data_version`（相机数据 + 标定包的版本）只加在没有 JPG 的照片的图片链接上：它们的缩略图随相机数据重画，
-    链接变了浏览器缓存的旧图才不会被继续用（图片响应是 immutable 缓存）。
+    链接变了浏览器缓存的旧图才不会被继续用（未编辑的图片可长期缓存）。
     `preview_look` 说明默认画面是什么（相机 JPG / 原厂 04 电脑模拟=电脑预测 / 中性转换），界面据此标注。"""
     sid = shot["shot_id"]
     tag = shot.get("recipe_tag")
@@ -169,13 +184,7 @@ def photo_json(shot: dict[Any, Any], data_version: str | None = None, render: An
         vq = ""
     if token != _UNSET_DEFAULTS:
         vq = f"{vq}&d={token}" if vq else f"?d={token}"
-    if render is not None and lib is not None:
-        side, _problem = lib.read_sidecar_or_default(shot)
-        lut_id = side.get("lut")
-        if isinstance(lut_id, str):
-            lut_token = render.luts.render_token(lut_id)
-            vq = f"{vq}&l={lut_token}" if vq else f"?l={lut_token}"
-    return {
+    photo = {
         "id": sid,
         "name": shot["name"],
         "date": shot["date"],
@@ -202,6 +211,15 @@ def photo_json(shot: dict[Any, Any], data_version: str | None = None, render: An
         "crop": shot["crop"],
         "sidecar_rev": shot["sidecar_rev"],
     }
+    if render is not None and lib is not None:
+        side, _problem = lib.read_sidecar_or_default(shot)
+        lut_id = side.get("lut")
+        if isinstance(lut_id, str):
+            if pending_luts is None:
+                _add_lut_token(photo, render.luts.render_token(lut_id), render.lut_link_versions)
+            else:
+                pending_luts.append((photo, lut_id))
+    return photo
 
 
 def _crop_error(exc: CropError) -> ApiError:
@@ -475,7 +493,15 @@ def list_photos(request: Request, date: str | None = None, limit: int = 500, off
     c = ctx(request)
     limit = max(1, min(limit, 5000))
     version = c.render.data_version()
-    return [photo_json(s, version, c.render, c.lib) for s in c.lib.list_shots(date, limit, max(0, offset))]
+    pending: list[tuple[dict[Any, Any], str]] = []
+    shots = c.lib.list_shots(date, limit, max(0, offset))
+    photos = [photo_json(s, version, c.render, c.lib, pending_luts=pending) for s in shots]
+    # 等本页的 sidecar 全读完再取快照。中途已删除或改色的 LUT 不能给回退图套用恢复后的链接。
+    if pending:
+        tokens = c.render.luts.page_render_tokens(lut_id for _, lut_id in pending)
+        for photo, lut_id in pending:
+            _add_lut_token(photo, tokens[lut_id], c.render.lut_link_versions)
+    return photos
 
 
 @router.get("/api/photos/{shot_id}", response_model=None)
@@ -487,32 +513,7 @@ def get_photo(shot_id: str, request: Request) -> Any:
 def _image(request: Request, shot_id: str, size: int) -> Response:
     c = ctx(request)
     shot = _shot_or_404(c, shot_id, resolve=False)
-    # 导入相机数据/标定包会 purge_variants 删缓存；ensure 返回路径后文件可能马上被删，所以立刻把字节读进内存
-    # （不用 FileResponse：它到发送时才打开文件），读不到就重画一次。
-    path = data = None
-    for _ in range(4):
-        path = thumbs.ensure(c.lib, shot, size, c.render)
-        if path is None:
-            break
-        try:
-            data = path.read_bytes()
-            break
-        except FileNotFoundError:
-            continue
-    if path is None or data is None:
-        raise ApiError(404, "no_image", "无法读取这张照片。文件可能已损坏。")
-    tail = path.stem.rsplit("-", 1)[-1]
-    mutable = tail.startswith("e") and any(ch.isdigit() for ch in tail)
-    headers = {"Cache-Control": "private, no-cache" if mutable else "private, max-age=31536000, immutable"}
-    if path.stem.endswith("-" + thumbs.EMBEDDED_VARIANT):
-        headers.update({"X-GXR-Look": "embedded", "X-GXR-Label": quote(thumbs.EMBEDDED_LABEL)})
-    else:
-        look = thumbs.look_of(shot, c.render)  # 这张图不是内嵌的，所以不传 lib
-        if look["kind"] != "camera-jpg":
-            headers.update({"X-GXR-Look": look["kind"], "X-GXR-Label": quote(look["label"])})
-        if look["prediction"]:
-            headers["X-GXR-Prediction"] = "1"
-    return Response(data, media_type="image/jpeg", headers=headers)
+    return image_response(request, shot_id, size, c=c, shot=shot)
 
 
 @router.get("/api/photos/{shot_id}/thumb", response_model=None)

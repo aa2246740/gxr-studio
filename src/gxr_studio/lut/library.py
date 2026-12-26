@@ -72,7 +72,9 @@ _RENDER_SPEC = (
 )
 
 
-def _token(cube_id: str, item: dict[str, Any]) -> str:
+def _token(cube_id: str, item: dict[str, Any] | None) -> str:
+    if item is None:
+        return hashlib.sha256(f"{cube_id}:deleted".encode()).hexdigest()[:16]
     spec = {key: item.get(key, default) for key, default in _RENDER_SPEC}
     doc = json.dumps({"cube": cube_id, "spec": spec}, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(doc.encode()).hexdigest()[:16]
@@ -222,8 +224,22 @@ class LutLibrary:
         except LutError as exc:
             if exc.code != "cube_not_found":
                 raise
-            return hashlib.sha256(f"{cube_id}:deleted".encode()).hexdigest()[:16]
+            return _token(cube_id, None)
         return _token(cube_id, item)
+
+    def page_render_tokens(self, cube_ids: Iterable[str]) -> dict[str, str]:
+        """只在本次分页读一次完整的库。锁和目录句柄都不跨照片。"""
+        keys = dict.fromkeys(cube_ids)
+        try:
+            with self.lock, self.private() as directory:
+                items = self._read(directory)["items"]
+        except LutError as exc:
+            # 升级旧记录时也可能缺少 cube。与逐张 render_token 一样返回删除标识。
+            if exc.code != "cube_not_found":
+                raise
+            items = {}
+        # _read 已校验全库的键，无效 ID 和已删除的 ID 都不会命中。
+        return {key: _token(key, items.get(key)) for key in keys}
 
     def add(self, raw: bytes, filename: str, group: str | None = None) -> dict[str, Any]:
         item, _ = self._add(raw, filename, group)
