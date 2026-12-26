@@ -15,10 +15,11 @@
 from __future__ import annotations
 
 import os
+import stat
 from pathlib import Path
 from typing import Any, Iterable
 
-from .. import audit
+from .. import audit, osplat
 
 # 图库自己（不算照片）会写的位置
 STUDIO_PATHS = (
@@ -53,6 +54,27 @@ def _real(path: str | os.PathLike[Any]) -> Path:
 
 def _within(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
+
+
+def file_key(path: Path) -> tuple[int, int, int, int] | None:
+    try:
+        st = osplat.lstat(path)
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode) or osplat.is_link(st):
+        return None
+    return (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def is_library_file(path: str | os.PathLike[str], root: Path, cards: Iterable[Path]) -> bool:
+    """按实际路径核对图库副本，排除卡根和所有受保护目录。"""
+    real = Path(os.path.realpath(path))
+    if not _within(real, Path(os.path.realpath(root))):
+        return False
+    for card in [*cards, *audit.protected_roots()]:
+        if _within(real, Path(os.path.realpath(str(card)))):
+            return False
+    return True
 
 
 def card_roots(volumes_roots: Iterable[str | os.PathLike[Any]]) -> list[Path]:

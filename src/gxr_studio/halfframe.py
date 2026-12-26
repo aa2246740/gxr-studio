@@ -228,6 +228,7 @@ class CoalescedStore:
         self._save_lock = threading.Lock()
         self._dirty = False
         self._readonly = False
+        self._read_failed = False
         self._save_warned = False
         self._future_warned = False
         self._closed = False
@@ -240,13 +241,23 @@ class CoalescedStore:
     def _unchanged_locked(self, snapshot: Any) -> bool:
         raise NotImplementedError
 
-    def _finish_load_locked(self, future_version: int | None) -> tuple[threading.Timer | None, bool]:
+    def _read_document(self) -> tuple[Any, bool]:
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8")), False
+        except (FileNotFoundError, ValueError):
+            return None, False
+        except OSError:
+            # 暂时读不到不代表旧证据已消失，不能据此清除索引中的待办。
+            return None, True
+
+    def _finish_load_locked(self, future_version: int | None, read_failed: bool) -> tuple[threading.Timer | None, bool]:
         timer = self._timer
         self._timer = None
         self._closed = False
         self._dirty = False
         self._last_flush = None
         self._readonly = future_version is not None
+        self._read_failed = read_failed
         self._save_warned = False
         already_future = self._future_warned
         if future_version is not None:
@@ -294,6 +305,12 @@ class CoalescedStore:
         if dirty:
             self._flush(strict=strict, retry_no_space=retry_no_space)
 
+    def flush_invalidation(self) -> bool:
+        """两份缓存各自尽力保存。仍有未写入的变更时，调用方需在索引中保留待清除的 SHA。"""
+        self.flush(retry_no_space=True)
+        with self._lock:
+            return not self._dirty and not self._read_failed
+
     def close(self) -> None:
         with self._lock:
             self._closed = True
@@ -338,6 +355,7 @@ class CoalescedStore:
                 doc, snapshot = self._serialize_locked()
             write_json_atomic(self.path, doc, check_write=self._check_write)
             with self._lock:
+                self._read_failed = False
                 if self._unchanged_locked(snapshot):
                     self._dirty = False
                 self._last_flush = time.monotonic()
@@ -395,11 +413,7 @@ class VerdictStore(CoalescedStore):
         loaded: dict[str, bool] = {}
         future_version: int | None = None
         dropped_stale = False
-        try:
-            raw = self.path.read_text(encoding="utf-8")
-            data = json.loads(raw)
-        except (OSError, ValueError):
-            data = None
+        data, read_failed = self._read_document()
         if isinstance(data, dict):
             ver = data.get("version")
             if isinstance(ver, int) and not isinstance(ver, bool) and ver > HALFFRAME_VERSION:
@@ -418,7 +432,7 @@ class VerdictStore(CoalescedStore):
             self._verdicts = loaded
             if dropped_stale:
                 self._positive_rev += 1
-            timer, already_future = self._finish_load_locked(future_version)
+            timer, already_future = self._finish_load_locked(future_version, read_failed)
         if timer is not None:
             timer.cancel()
         if future_version is not None and not already_future:
@@ -439,6 +453,11 @@ class VerdictStore(CoalescedStore):
     def diptych_shas(self) -> set[str]:
         with self._lock:
             return {sha for sha, flag in self._verdicts.items() if flag}
+
+    def discard(self, sha: str) -> None:
+        with self._lock:
+            if self._verdicts.pop(sha, None) is not None:
+                self._dirty = True
 
     def put(self, sha: str, value: bool, *, save: bool = True, coalesce: bool = False, strict: bool = False) -> None:
         with self._lock:

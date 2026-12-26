@@ -22,6 +22,7 @@ CREATE INDEX IF NOT EXISTS videos_sha ON videos(sha256);
 CREATE TABLE IF NOT EXISTS filecheck(
   relpath TEXT PRIMARY KEY, ino INTEGER NOT NULL, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, ctime_ns INTEGER NOT NULL,
   sha256 TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS halfframe_invalid(sha256 TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS edits(
   shot_id TEXT PRIMARY KEY, sidecar_rev INTEGER NOT NULL, updated_at TEXT, crop_json TEXT);
 CREATE INDEX IF NOT EXISTS shots_date ON shots(date, captured_at, name);

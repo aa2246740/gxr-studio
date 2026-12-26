@@ -201,6 +201,34 @@ def test_changed_studio_is_untouched_even_on_close(lib: Library, volumes: Path, 
     assert list(target.iterdir()) == [] and not rec.writes_under(card.root)
 
 
+@pytest.mark.parametrize("swap", ["destination", "staging"])
+def test_repair_rechecks_paths_after_cache_write(
+    lib: Library, volumes: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap: str
+) -> None:
+    card = _ordinary(volumes, 1)
+    assert run_import(lib, card).imported_shots == 1
+    (target,) = lib.root.rglob("R0000001.JPG")
+    target.write_bytes(b"damaged")
+    folder = target.parent if swap == "destination" else lib.staging_dir
+    original = tmp_path / "original"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    write = hf.write_json_atomic
+
+    def replace(path: Path, *args: Any, **kwargs: Any) -> None:
+        write(path, *args, **kwargs)
+        if path == lib.halfframe_path and not original.exists():
+            folder.rename(original)
+            folder.symlink_to(outside, target_is_directory=True)
+
+    monkeypatch.setattr(hf, "write_json_atomic", replace)
+    result = run_import(lib, card)
+    assert original.exists() and result.write_refused and not result.completed_shots
+    assert not list(outside.iterdir())
+    damaged = original / target.name if swap == "destination" else target
+    assert damaged.read_bytes() == b"damaged"
+
+
 def test_cache_write_warnings_are_private_and_independent(
     lib: Library, volumes: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -280,7 +308,7 @@ def test_one_enospc_does_not_lose_the_batch(lib: Library, volumes: Path, monkeyp
     assert not lib.halfframe_pending() and not lib.halfframe_pair_pending()
 
 
-def _recovery_jpegs() -> tuple[bytes, bytes, bytes]:
+def _recovery_jpegs(*, edge: int = 83) -> tuple[bytes, bytes, bytes]:
     """第 1 张可与双联图配对。普通图和双联图、首张 MPO 都做成相同字节数。"""
 
     def encode(im: Image.Image, fmt: str = "JPEG", **kw: Any) -> bytes:
@@ -291,7 +319,9 @@ def _recovery_jpegs() -> tuple[bytes, bytes, bytes]:
     im = Image.new("L", (hf.FULL_WIDTH, hf.FULL_HEIGHT), 83)
     preview = Image.new("L", (640, 424), 0)
     preview.paste(132, (184, 0, 456, 424))
+    im.paste(edge, (0, 0, 920, hf.FULL_HEIGHT))
     first = encode(im, "MPO", save_all=True, append_images=[preview])
+    im.paste(83, (0, 0, 920, hf.FULL_HEIGHT))
     im.paste(0, (2088, 0, 2200, hf.FULL_HEIGHT))
     im.paste(198, (2200, 0, hf.FULL_WIDTH, hf.FULL_HEIGHT))
     second = encode(im)
@@ -381,12 +411,14 @@ def test_unverified_pair_is_neither_matched_nor_rejected(lib: Library, volumes: 
     assert not lib._pairs.is_rejected(a, b)
 
 
-def test_repair_removes_stale_pair_both_ways(lib: Library, volumes: Path) -> None:
+@pytest.mark.parametrize("failure", ["none", "read_1", "read_2", "log", "cache"])
+def test_repair_removes_stale_pair_both_ways(lib: Library, volumes: Path, monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
     first, second, plain = _recovery_jpegs()
     dcim = volumes / "CARD/DCIM/100RICOH"
     dcim.mkdir(parents=True)
     (dcim / "R0000001.JPG").write_bytes(first)
     (dcim / "R0000002.JPG").write_bytes(plain)
+    Image.new("L", (10, 10), 71).save(dcim / "R0000002.DNG", "TIFF")
     (card,) = find_cards((volumes,))
     assert run_import(lib, card).imported_shots == 2
     (target,) = lib.root.rglob("R0000002.JPG")
@@ -397,9 +429,70 @@ def test_repair_removes_stale_pair_both_ways(lib: Library, volumes: Path) -> Non
     lib._halfframe.put(b, True)
     lib._pairs.put_pair(hfp.make_pair_record(a, b, decision))
     assert {s["pair"]["role"] for s in lib.list_shots()} == {"first", "second"}
-    assert run_import(lib, card).completed_shots == 1
-    lib.close()
+
+    note, log, open_file = lib.note_verified, lib.log, Path.open
+    armed = False
+    reads = 0
+
+    def after_verify(rel: str, sha: str) -> bool:
+        nonlocal armed
+        armed = note(rel, sha) and sha == b
+        return armed
+
+    def read(path: Path, *args: Any, **kwargs: Any) -> Any:
+        nonlocal reads
+        if armed and path == target and args and args[0] == "rb":
+            reads += 1
+            if failure == f"read_{reads}":
+                raise OSError(errno.EIO, "read")
+        return open_file(path, *args, **kwargs)
+
+    def restored(record: dict[str, Any]) -> None:
+        if failure == "log" and record["type"] == "restored":
+            raise OSError(errno.EIO, "log")
+        log(record)
+
+    def full(*args: Any, **kwargs: Any) -> None:
+        raise OSError(errno.ENOSPC, "cache")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(lib, "note_verified", after_verify)
+        patch.setattr(Path, "open", read)
+        patch.setattr(lib, "log", restored)
+        if failure == "cache":
+            patch.setattr(hf, "write_json_atomic", full)
+        if failure == "log":
+            with pytest.raises(OSError, match="log"):
+                run_import(lib, card)
+        else:
+            assert run_import(lib, card).completed_shots == 1
+        assert target.read_bytes() == plain
+        if failure.startswith("read_"):
+            assert reads == int(failure[-1])
+        assert not lib._pairs.has_pairs() and lib._halfframe.get(b) is not True
+        assert run_import(lib, card, ImportOptions(force_verify=True)).coverage["all_imported"]
+        lib.close()
+        lib.open()
+        shots = sorted(lib.list_shots(), key=lambda shot: shot["name"])
+        assert shots[1]["has_raw"] and "dng" in shots[1]["files"]
+        assert all("pair" not in shot for shot in shots)
+        lib.close()
+        if failure == "cache":
+            read_text = Path.read_text
+
+            def unreadable(path: Path, *args: Any, **kwargs: Any) -> str:
+                if path in (lib.halfframe_path, lib.halfframe_pairs_path):
+                    raise OSError(errno.EIO, "temporary")
+                return read_text(path, *args, **kwargs)
+
+            patch.setattr(Path, "read_text", unreadable)
+            lib.open()
+            assert lib.db.execute("SELECT sha256 FROM halfframe_invalid").fetchone()[0] == b
+            lib.close()
     lib.open()
+    hf.run_backfill(lib, lib.halfframe_pending(), hf.HalfframeProgress(), threading.Event(), pair_todo=lib.halfframe_pair_pending())
+    assert not lib.halfframe_pending() and not lib.halfframe_pair_pending()
+    assert not lib.db.execute("SELECT * FROM halfframe_invalid").fetchall()
     assert lib._halfframe.get(b) is False and lib._pairs.get_first_like(b) is False
     assert lib._pairs.pair_for_first(a) is None and lib._pairs.pair_for_second(b) is None
     assert all("pair" not in s for s in lib.list_shots())
@@ -419,3 +512,111 @@ def test_changed_during_decode_is_unknown(tmp_path: Path, monkeypatch: pytest.Mo
     for detect, replacement in [(hf.detect_diptych, second), (hfp.detect_first_like, first)]:
         path.write_bytes(plain)
         assert detect(source) is None
+
+
+def _ambiguous_import(lib: Library, volumes: Path, order: str = "ACB") -> dict[str, tuple[Card, Path]]:
+    first, second, _ = _recovery_jpegs(edge=20)
+    other = _recovery_jpegs(edge=230)[0]
+    originals = {"A": first, "B": second, "C": other}
+    items = {}
+    for key in order:
+        root = volumes / key
+        directory = root / "CARD/DCIM/100RICOH"
+        directory.mkdir(parents=True)
+        source = directory / ("R0000002.JPG" if key == "B" else "R0000001.JPG")
+        source.write_bytes(originals[key])
+        os.utime(source, (1781020800, 1781020800))
+        (card,) = find_cards((root,))
+        assert run_import(lib, card).imported_shots == 1
+        sha = hashlib.sha256(originals[key]).hexdigest()
+        rel = lib.db.execute("SELECT relpath FROM files WHERE sha256 = ?", (sha,)).fetchone()[0]
+        items[key] = card, lib.abspath(rel)
+    return items
+
+
+@pytest.mark.parametrize("restored", ["A", "C", "B", "late", "late_read"])
+def test_ambiguous_first_frames_remain_separate_on_repeated_date_export(settings: Settings, volumes: Path, restored: str) -> None:
+    lib = Library(settings.library_dir).open()
+    try:
+        late = restored.startswith("late")
+        with pytest.MonkeyPatch.context() as patch:
+            if restored == "late_read":
+                detect = hfp.detect_first_like
+                patch.setattr(hfp, "detect_first_like", lambda p: None if "_" in Path(p).stem else detect(p))
+            items = _ambiguous_import(lib, volumes, "ABC" if late else "ACB")
+        if restored == "late_read":
+            assert not lib._pairs.has_first_like(hashlib.sha256(items["C"][1].read_bytes()).hexdigest())
+        for key in "AC":
+            assert hfp.evaluate_candidate(items[key][1], items["B"][1], orientation_a=1, orientation_b=1)
+        assert not lib._pairs.has_pairs()
+        if not late:
+            card, target = items[restored]
+            st = target.stat()
+            target.write_bytes(b"X" * st.st_size)
+            os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
+            assert run_import(lib, card).completed_shots == 1
+        assert not lib._pairs.has_pairs()
+    finally:
+        lib.close()
+    for _ in range(2):
+        app = create_app(settings)
+        with TestClient(app, base_url="http://127.0.0.1:8765", headers={"X-GXR-Token": settings.token}) as client:
+            ctx = app.state.ctx
+            for job in ctx.jobs.all():
+                job.thread.join(30)
+                assert not job.running and not job.error
+            shots = ctx.lib.list_shots()
+            assert len(shots) == 3 and all("pair" not in shot for shot in shots)
+            response = client.post("/api/export", json={"date": shots[0]["date"], "size": "small", "source": "camera-jpg"})
+            assert response.status_code == 202
+            job = ctx.jobs.get(response.json()["id"])
+            job.thread.join(30)
+            assert not job.running and not job.error
+            result = job.progress.to_dict()
+            assert result["state"] == "done" and result["pairs"] == 0
+            pixels = []
+            for item in result["results"]:
+                with Image.open(item["path"]) as im:
+                    gray = im.convert("L")
+                    pixels.append((gray.getpixel((15, 15)), gray.getpixel((gray.width - 15, 15))))
+            assert sorted(pixels) == [(20, 83), (83, 198), (230, 83)]
+            assert not ctx.lib._pairs.has_pairs()
+
+
+@pytest.mark.parametrize("mode", ["interrupted", "backfill", "rebuild"])
+def test_recheck_pair_if_another_candidate_arrived(lib: Library, volumes: Path, mode: str) -> None:
+    items = _ambiguous_import(lib, volumes)
+    shas = {key: hashlib.sha256(path.read_bytes()).hexdigest() for key, (_, path) in items.items()}
+    # 模拟旧版已有的配对，另一张同编号首图在提交后还没有检查邻居。
+    decision = hfp.evaluate_candidate(items["A"][1], items["B"][1], orientation_a=1, orientation_b=1)
+    assert decision
+    if mode == "interrupted":
+        lib._pairs.discard(shas["C"])
+    lib._pairs.put_pair(hfp.make_pair_record(shas["A"], shas["B"], decision))
+    lib.close()
+    lib.open()
+    todo = lib.halfframe_pair_pending()
+    assert any(shot["sha256"] == shas["B"] for shot in todo)
+    if mode == "rebuild":
+        lib.rebuild()
+    else:
+        hf.run_backfill(lib, [], hf.HalfframeProgress(), threading.Event(), pair_todo=todo)
+    lib.close()
+    lib.open()
+    assert not lib._pairs.has_pairs()
+    assert not any(lib._pairs.is_rejected(shas[k], shas["B"]) for k in "AC")
+
+
+@pytest.mark.parametrize("known_first_like", [False, True])
+def test_unreadable_other_candidate_cannot_make_a_match_unique(lib: Library, volumes: Path, known_first_like: bool) -> None:
+    items = _ambiguous_import(lib, volumes)
+    shas = {key: hashlib.sha256(path.read_bytes()).hexdigest() for key, (_, path) in items.items()}
+    if not known_first_like:
+        lib._pairs.discard(shas["C"])
+    items["C"][1].write_bytes(b"temporary")
+    hf.run_backfill(lib, [], hf.HalfframeProgress(), threading.Event(), pair_todo=lib.halfframe_pair_pending())
+    for shot in lib.list_shots():
+        assert "pair" not in (lib.get_shot(shot["shot_id"]) or {})
+    assert lib.halfframe_pair_pending()
+    assert not lib._pairs.has_pairs()
+    assert not any(lib._pairs.is_rejected(shas[k], shas["B"]) for k in "AC")

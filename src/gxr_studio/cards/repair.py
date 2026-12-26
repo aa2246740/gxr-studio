@@ -25,6 +25,11 @@ def restore_damaged(lib: Any, staged: list[Any], known: dict[str, str], progress
         rel = damaged[0]
         lib.check_write(rel)  # 按真实路径核对：原位置经链接指到卡上时不修（调用方记成没导入）
         dest = lib.abspath(rel)
+        if s.card_file.kind == "jpg":
+            halfframe_library.invalidate_damaged_jpg(lib, s.sha256)
+            # 缓存写盘期间目录可能被换掉，移动文件前重新核对两端。
+            lib.check_studio(".studio/staging/x")
+            lib.check_write(rel)
         kept = None
         if os.path.lexists(dest):
             kept = dest.with_name(f"{dest.name}.modified-{datetime.now().strftime('%Y%m%dT%H%M%S%f')}")

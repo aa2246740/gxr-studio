@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 from collections.abc import Callable
@@ -11,6 +12,7 @@ from typing import Any
 
 from . import halfframe as hf
 from . import halfframe_pairs as hfp
+from .observe import log
 
 
 def _shot_jpg_sha(shot: dict[Any, Any]) -> str | None:
@@ -198,7 +200,7 @@ def _ensure_first_like(
 def _match_second_candidate(
     sec_item: dict[str, Any],
     prev_list: list[dict[str, Any]],
-    is_first_like_fn: Callable[[dict[str, Any]], bool],
+    is_first_like_fn: Callable[[dict[str, Any]], bool | None],
     abspath: Callable[[str], Path],
     *,
     pair_store: hfp.PairStore | None = None,
@@ -209,13 +211,17 @@ def _match_second_candidate(
     sec_sha = str(sec_item["sha256"])
     sec_ori = int(sec_item.get("orientation") or 1)
     matches: list[tuple[str, hfp.PairDecision]] = []
+    unknown = False
     for cand in prev_list:
         a_sha = cand.get("sha256")
         if not a_sha or a_sha == sec_sha or int(cand.get("orientation") or 1) != sec_ori:
             continue
         if pair_store is not None and pair_store.is_rejected(str(a_sha), sec_sha):
             continue
-        if not is_first_like_fn(cand):
+        first_like = is_first_like_fn(cand)
+        if first_like is None:
+            unknown = True
+        if not first_like:
             continue
         dec, stable = hfp.evaluate_candidate_checked(
             hf.IndexedJpeg(abspath(cand["relpath"]), str(a_sha)),
@@ -228,19 +234,20 @@ def _match_second_candidate(
         if dec is not None:
             matches.append((str(a_sha), dec))
         elif not stable:
-            continue  # 读文件出错：不记成“不是一对”，下次（重启、回填、再读）重试
+            unknown = True  # 不能据此排除它，也不能把另一个命中当作唯一。
         elif rejected_out is not None:
             rejected_out.add((str(a_sha), sec_sha))
         elif pair_store is not None:
             pair_store.mark_rejected(str(a_sha), sec_sha, save=not coalesce, coalesce=coalesce, strict=False)
-    if len(matches) == 1:
+    if len(matches) == 1 and not unknown:
         return hfp.make_pair_record(matches[0][0], sec_sha, matches[0][1])
     return None
 
 
 def _try_pair_for_second(
     sec_item: dict[str, Any],
-    by_num: dict[int, list[dict[str, Any]]],
+    db: sqlite3.Connection,
+    lock: Any,
     pair_store: hfp.PairStore,
     abspath: Callable[[str], Path],
     *,
@@ -251,22 +258,26 @@ def _try_pair_for_second(
     sec_ori = int(sec_item.get("orientation") or 1)
     if not sec_sha or sec_num is None or sec_ori not in hfp.VALID_ORIENTATIONS:
         return None
-    prev_list = by_num.get(int(sec_num) - 1) or []
+    # 从首张触发也要回到第二张查找全部候选，包括导入时加了冲突后缀的同编号照片。
+    names = hfp.neighbor_names(sec_item.get("name"), -1)
+    prev_list = [c for c in _fetch_target_jpg_by_names(db, lock, names) if c["number"] == sec_num - 1 and c["orientation"] == sec_ori]
     if not prev_list:
         return None
     existing = pair_store.pair_for_second(str(sec_sha))
-    if existing is not None and any(c["sha256"] == existing["first_sha"] and int(c["orientation"] or 1) == sec_ori for c in prev_list):
+    if existing is not None and len(prev_list) == 1 and prev_list[0]["sha256"] == existing["first_sha"]:
         return existing
     rec = _match_second_candidate(
         sec_item,
         prev_list,
-        lambda c: bool(_ensure_first_like(str(c["relpath"]), str(c["sha256"]), pair_store, abspath, coalesce=coalesce)),
+        lambda c: _ensure_first_like(str(c["relpath"]), str(c["sha256"]), pair_store, abspath, coalesce=coalesce),
         abspath,
         pair_store=pair_store,
         coalesce=coalesce,
     )
     if rec is not None:
         pair_store.put_pair(rec, save=not coalesce, coalesce=coalesce, strict=False)
+    elif existing is not None:
+        pair_store.drop_pair(str(sec_sha), coalesce=coalesce)
     return rec
 
 
@@ -311,16 +322,10 @@ def _compute_missing_for_shot(
             first = prefetched.get(existing["first_sha"])
             if first is not None and int(first.get("orientation") or 1) == ori:
                 return prefetched
-        prev_names = hfp.neighbor_names(shot.get("name"), -1)
-        if not prev_names:
-            return {}
         if use_memo:
             if pair_store.neighbors_checked(sha):
                 return {}
             pair_store.mark_neighbors_checked(sha)
-        prev_list = [c for c in _fetch_target_jpg_by_names(db, lock, prev_names) if c["number"] == num - 1]
-        if not prev_list:
-            return {}
         sec_item = {
             "shot_id": shot["shot_id"],
             "name": shot["name"],
@@ -329,11 +334,11 @@ def _compute_missing_for_shot(
             "relpath": jpg["relpath"],
             "sha256": sha,
         }
-        _try_pair_for_second(sec_item, {num - 1: prev_list}, pair_store, abspath, coalesce=coalesce)
+        _try_pair_for_second(sec_item, db, lock, pair_store, abspath, coalesce=coalesce)
         return {}
 
     fl = _ensure_first_like(str(jpg["relpath"]), sha, pair_store, abspath, coalesce=coalesce, batch=batch)
-    if not fl or num is None or ori not in hfp.VALID_ORIENTATIONS:
+    if fl is False or (fl is None and not pair_store.has_pairs()) or num is None or ori not in hfp.VALID_ORIENTATIONS:
         return {}
     existing = pair_store.pair_for_first(sha)
     if existing is not None:
@@ -355,19 +360,14 @@ def _compute_missing_for_shot(
     ]
     if not next_list:
         return {}
-    self_entry = {
-        "shot_id": shot["shot_id"],
-        "name": shot["name"],
-        "number": num,
-        "orientation": ori,
-        "relpath": jpg["relpath"],
-        "sha256": sha,
-    }
-    by_num = {num: [self_entry]}
     for sec in next_list:
         if verdict_store.get(sec["sha256"]) is False:
             continue
-        rec = _try_pair_for_second(sec, by_num, pair_store, abspath, coalesce=coalesce)
+        if fl is None:
+            if not pair_store.is_rejected(sha, sec["sha256"]):
+                pair_store.drop_pair(sec["sha256"], coalesce=coalesce)
+            continue
+        rec = _try_pair_for_second(sec, db, lock, pair_store, abspath, coalesce=coalesce)
         if rec is not None and verdict_store.get(sec["sha256"]) is not True:
             verdict_store.put(str(sec["sha256"]), True, save=not coalesce, coalesce=coalesce, strict=False)
     return {}
@@ -516,27 +516,60 @@ def ensure_pair_for_shot(
     _compute_missing_for_shot(shot, db, lock, verdict_store, pair_store, abspath, coalesce=False, batch=batch)
 
 
+def _discard_evidence(lib: Any, shas: list[str]) -> bool:
+    for sha in shas:
+        lib._pairs.discard(sha)
+        lib._halfframe.discard(sha)
+    pairs_saved = lib._pairs.flush_invalidation()
+    verdicts_saved = lib._halfframe.flush_invalidation()
+    return bool(pairs_saved and verdicts_saved)
+
+
+def load_caches(lib: Any) -> None:
+    lib._halfframe.load()
+    lib._pairs.load()
+    # 打开图库时尚未向读者公开。先剔除上次因缓存写失败而留在磁盘上的旧证据。
+    pending = [row[0] for row in lib.db.execute("SELECT sha256 FROM halfframe_invalid")]
+    if pending and _discard_evidence(lib, pending):
+        lib.db.execute("DELETE FROM halfframe_invalid")
+
+
+def invalidate_damaged_jpg(lib: Any, sha: str) -> None:
+    """在替换原件之前把旧证据改为缺失。缓存写不进去时只记 SHA，让照片仍能修复。"""
+    if not _discard_evidence(lib, [sha]):
+        with lib.lock:
+            lib.db.execute("INSERT OR IGNORE INTO halfframe_invalid(sha256) VALUES (?)", (sha,))
+
+
 def refresh_repaired_jpg(lib: Any, relpath: str, sha: str) -> None:
-    """修复原件不会再走新照片的导入路径。只重算修复的 JPG 和它的邻居。"""
+    """只对核验通过的原件补算。读失败则继续保留缺失状态，不恢复已失效的证据。"""
     row = lib.file_by_relpath(relpath)
     if row is None or row["kind"] != "jpg" or row["sha256"] != sha:
         return
     shot = lib.get_shot(row["shot_id"], resolve=False)
     if not shot or not hf.is_target_dims(shot.get("width"), shot.get("height")):
         return
-    source = hf.IndexedJpeg(lib.abspath(relpath), sha)
-    diptych = hf.detect_diptych(source)
-    if diptych is None:
-        return
-    lib._halfframe.put(sha, diptych)
-    first_like = False if diptych else hfp.detect_first_like(source)
-    if first_like is None:
-        return
-    lib._pairs.reset_repaired(sha, first_like)
-    try:
+    lib.ensure_halfframe_verdict(relpath, sha, (shot.get("width"), shot.get("height")))
+    if lib._halfframe.has(sha):
         lib.ensure_halfframe_pair(row["shot_id"])
-    finally:
-        lib._pairs.flush()
+        if lib._pairs.has_first_like(sha):
+            return
+    log.event(logging.WARNING, "halfframe_repair_pending")
+
+
+def _has_unchecked_first(
+    second: dict[str, Any], prev_list: list[dict[str, Any]], pair_store: hfp.PairStore, stored: dict[str, Any] | None
+) -> bool:
+    """已有配对之后可能又入库了同编号照片，在提交后、检查邻居前中断也得重查。"""
+    sha = second["sha256"]
+    return any(
+        c["sha256"] != sha
+        and (stored is None or c["sha256"] != stored["first_sha"])
+        and c["orientation"] == second["orientation"]
+        and pair_store.get_first_like(c["sha256"]) is not False
+        and not pair_store.is_rejected(c["sha256"], sha)
+        for c in prev_list
+    )
 
 
 def rebuild_pairs(
@@ -545,7 +578,7 @@ def rebuild_pairs(
     pair_store: hfp.PairStore,
     abspath: Callable[[str], Path],
 ) -> None:
-    """`Library.rebuild` 在释放 `lib.lock` 后重建配对缓存；已存的 `first_like` 与配对直接复用。"""
+    """`Library.rebuild` 在释放 `lib.lock` 后重建配对缓存；复用已存的 `first_like` 与无新候选的配对。"""
     valid = [it for it in items if it.get("sha256") and hf.is_target_dims(it.get("width"), it.get("height"))]
     by_num = _index_by_number(valid)
     fl_updates: dict[str, bool] = {}
@@ -574,22 +607,28 @@ def rebuild_pairs(
         if not prev_list:
             continue
         stored = pair_store.pair_for_second(sec_sha)
-        if stored is not None and any(
-            c["sha256"] == stored["first_sha"] and int(c["orientation"] or 1) == sec_ori and fl_updates.get(str(c["sha256"])) is True
-            for c in prev_list
+        if (
+            stored is not None
+            and not _has_unchecked_first(item, prev_list, pair_store, stored)
+            and any(
+                c["sha256"] == stored["first_sha"] and int(c["orientation"] or 1) == sec_ori and fl_updates.get(str(c["sha256"])) is True
+                for c in prev_list
+            )
         ):
             pair_updates[sec_sha] = stored
             continue
         rec = _match_second_candidate(
             item,
             prev_list,
-            lambda c: fl_updates.get(str(c["sha256"])) is True,
+            lambda c: fl_updates.get(str(c["sha256"])),
             abspath,
             pair_store=pair_store,
             rejected_out=rejected_updates,
         )
         if rec is not None:
             pair_updates[sec_sha] = rec
+        elif stored is not None:
+            pair_store.drop_pair(sec_sha)
 
     pair_store.put_batch(fl_updates, pair_updates, rejected=rejected_updates, save=False)
     pair_store.flush_quietly()
@@ -619,18 +658,12 @@ def pending_pairs(db: sqlite3.Connection, verdict_store: hf.VerdictStore, pair_s
             continue
         needs_fl = not pair_store.has_first_like(sha)
         needs_pair = False
-        if verdict_store.get(sha) is True and pair_store.pair_for_second(sha) is None:
+        if verdict_store.get(sha) is True:
             num = item["number"]
             ori = item["orientation"]
             if num is not None and ori in hfp.VALID_ORIENTATIONS:
                 prev_list = by_num.get(int(num) - 1) or []
-                needs_pair = any(
-                    c["sha256"] != sha
-                    and int(c["orientation"]) == ori
-                    and pair_store.get_first_like(c["sha256"]) is not False
-                    and not pair_store.is_rejected(str(c["sha256"]), sha)
-                    for c in prev_list
-                )
+                needs_pair = _has_unchecked_first(item, prev_list, pair_store, pair_store.pair_for_second(sha))
         if needs_fl or needs_pair:
             seen.add(sha)
             todo.append(item)
@@ -682,19 +715,24 @@ def backfill_pairs(
         sec_ori = int(item.get("orientation") or 1)
         if sec_num is None or sec_ori not in hfp.VALID_ORIENTATIONS:
             continue
-        if lib._halfframe.get(sec_sha) is not True or lib._pairs.pair_for_second(sec_sha) is not None:
+        if lib._halfframe.get(sec_sha) is not True:
             continue
         prev_list = by_num.get(int(sec_num) - 1) or []
+        stored = lib._pairs.pair_for_second(sec_sha)
+        if stored is not None and not _has_unchecked_first(item, prev_list, lib._pairs, stored):
+            continue
         rec = _match_second_candidate(
             item,
             prev_list,
-            lambda c: lib._pairs.get_first_like(c["sha256"]) is True,
+            lambda c: lib._pairs.get_first_like(c["sha256"]),
             lib.abspath,
             pair_store=lib._pairs,
             rejected_out=rejected_batch,
         )
         if rec is not None:
             pair_batch[sec_sha] = rec
+        elif stored is not None:
+            lib._pairs.drop_pair(sec_sha, strict=True)
         if len(pair_batch) + len(rejected_batch) >= batch_size:
             lib.record_halfframe_pairs_batch({}, pair_batch, rejected_batch)
             pair_batch.clear()

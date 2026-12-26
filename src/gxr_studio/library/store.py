@@ -21,21 +21,19 @@ import os
 import re
 import shutil
 import sqlite3
-import stat
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable, cast
 
-from .. import audit, osplat
 from .. import halfframe as hf
 from .. import halfframe_library as hfl
 from .. import halfframe_pairs as hfp
 from .. import meta as metamod
 from ..camdata.recipe_tags import RECIPE_TAG_VERSION, RecipeTag, parse_recipe_tag
 from . import sidecar as sc
-from .location import check_library_location
+from .location import check_library_location, file_key, is_library_file
 from .schema import INDEX_SCHEMA as _SCHEMA
 
 SCHEMA_VERSION = 1
@@ -49,16 +47,6 @@ _DATE_DIR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 class LibraryPathRefused(Exception):
     """要写的图库位置按真实路径解析后不在图库里（例如经过链接指到了存储卡）。不写，报这个文件没导入。"""
-
-
-def _file_key(path: Path) -> tuple[int, int, int, int] | None:
-    try:
-        st = osplat.lstat(path)
-    except OSError:
-        return None
-    if not stat.S_ISREG(st.st_mode) or osplat.is_link(st):
-        return None
-    return (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
 
 
 def make_shot_id(dng_sha: str | None, jpg_sha: str | None) -> str:
@@ -155,8 +143,7 @@ class Library:
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
         self.tmp_dir.mkdir(exist_ok=True)
         self._connect()
-        self._halfframe.load()
-        self._pairs.load()
+        hfl.load_caches(self)
         return self
 
     def _connect(self) -> None:
@@ -215,15 +202,7 @@ class Library:
     def is_local(self, path: str | os.PathLike[str]) -> bool:
         """`path` 顺着所有链接解析以后，真的在图库目录里面，而且不在任何登记了写保护的目录（发现到的卡根）里。
         图库里的子目录被做成指向卡的链接时，这里是 False：那里的文件不是"电脑上的副本"，那里也不许写。"""
-        real = Path(os.path.realpath(path))
-        root = Path(os.path.realpath(self.root))
-        if real != root and root not in real.parents:
-            return False
-        for p in [*self.card_roots, *audit.protected_roots()]:
-            rp = Path(os.path.realpath(str(p)))
-            if real == rp or rp in real.parents:
-                return False
-        return True
+        return is_library_file(path, self.root, self.card_roots)
 
     def check_write(self, relpath: str) -> None:
         """图库里的每一次写入（建目录、放文件、改名、改时间、编辑记录、修复）之前调用：按真实解析后的位置核对，
@@ -251,7 +230,7 @@ class Library:
         if not self.is_local(path):
             return None
         for _ in range(3):
-            key = _file_key(path)
+            key = file_key(path)
             if key is None:
                 return None
             with self.lock:
@@ -262,7 +241,7 @@ class Library:
                 digest = sha256_file(path)
             except OSError:
                 return None
-            if _file_key(path) == key:  # 读的过程中没变：这个 SHA 属于这个状态
+            if file_key(path) == key:  # 读的过程中没变：这个 SHA 属于这个状态
                 self._remember(relpath, key, digest)
                 return digest
         return None

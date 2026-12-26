@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
@@ -371,11 +370,7 @@ class PairStore(hf.CoalescedStore):
         loaded_pairs: dict[str, dict[str, Any]] = {}
         loaded_rejected: set[tuple[str, str]] = set()
         future_version: int | None = None
-        try:
-            raw = self.path.read_text(encoding="utf-8")
-            data = json.loads(raw)
-        except (OSError, ValueError):
-            data = None
+        data, read_failed = self._read_document()
         if isinstance(data, dict):
             ver = data.get("version")
             if isinstance(ver, int) and not isinstance(ver, bool) and ver > PAIRS_VERSION:
@@ -407,7 +402,7 @@ class PairStore(hf.CoalescedStore):
             self._pairs = loaded_pairs
             self._rebuild_reverse_locked()
             self._rejected = loaded_rejected
-            timer, already_future = self._finish_load_locked(future_version)
+            timer, already_future = self._finish_load_locked(future_version, read_failed)
         if timer is not None:
             timer.cancel()
         if future_version is not None and not already_future:
@@ -481,15 +476,31 @@ class PairStore(hf.CoalescedStore):
         elif save and changed:
             self._flush(strict=strict)
 
-    def reset_repaired(self, sha: str, first_like: bool) -> None:
-        """已验证的原件替换受损副本，丢弃可能来自错误内容的配对和拒配证据，调用方重算后同步保存。"""
+    def discard(self, sha: str) -> None:
+        """待修复的副本不能继续提供首张、配对或拒配证据。"""
         with self._lock:
-            self._first_like[sha] = first_like
-            self._pairs = {k: rec for k, rec in self._pairs.items() if sha not in (k, rec["first_sha"])}
+            previous = self._first_like.pop(sha, None)
+            pairs = {k: rec for k, rec in self._pairs.items() if sha not in (k, rec["first_sha"])}
+            rejected = {key for key in self._rejected if sha not in key}
+            if previous is not None or len(pairs) != len(self._pairs) or len(rejected) != len(self._rejected):
+                self._dirty = True
+            self._pairs = pairs
             self._rebuild_reverse_locked()
-            self._rejected = {key for key in self._rejected if sha not in key}
+            self._rejected = rejected
+            self._neighbors_checked.clear()
+
+    def drop_pair(self, second_sha: str, *, coalesce: bool = False, strict: bool = False) -> None:
+        """新候选使旧配对不再唯一，不算拒配。"""
+        with self._lock:
+            if self._pairs.pop(second_sha, None) is None:
+                return
+            self._rebuild_reverse_locked()
             self._neighbors_checked.clear()
             self._dirty = True
+        if coalesce:
+            self._flush_coalesced()
+        else:
+            self.flush(strict=strict, retry_no_space=True)
 
     def put_first_like(self, sha: str, value: bool, *, save: bool = True, coalesce: bool = False, strict: bool = False) -> None:
         with self._lock:
