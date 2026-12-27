@@ -43,7 +43,7 @@ from ..library.store import (
     make_shot_id,
     sha256_file,
 )
-from . import complete, coverage, repair
+from . import complete, coverage, naming, repair
 from . import videos as videos_mod
 from .coverage import FileState, Identity, Proof
 from .discovery import Card, CardFile, CardReader, CardShot, scan_card
@@ -156,6 +156,14 @@ class _Run:
     ident: Identity
     proofs: dict[str, Proof] = field(default_factory=dict)  # 绑定了读的时候文件状态的内容证明
     read: dict[str, tuple[int, int, str]] = field(default_factory=dict)  # 这次读过内容的文件：(长度, mtime, SHA)
+    folder_stems: dict[str, dict[str, set[str]]] = field(default_factory=dict)  # 日期目录内已有照片/侧车名缓存
+
+    def note_placed(self, folder: str, name: str) -> None:
+        stems = self.folder_stems.get(folder)
+        if stems is not None:
+            key = naming.stem_key(name)
+            if key is not None:
+                stems.setdefault(key, set()).add(name)
 
     def prove(self, cf: CardFile, sha: str, state: FileState | None) -> None:
         self.read[cf.relpath] = (cf.size, cf.mtime_ns, sha)
@@ -319,35 +327,16 @@ def decide_date(taken: datetime | None, mtime_ns: int, shift: timedelta, policy:
     return None, None, "none"
 
 
-def _resolve_destination(lib: Library, folder: str, stem: str, items: list[Staged], main_sha: str) -> tuple[str, dict[str, bool]]:
-    """-> (最终主名, {kind: 目标位置上已经是同内容文件})。冲突时整对一起加 _<sha8>。"""
-    conflict, same = _conflicts(lib, folder, stem, items)
-    if not conflict:
-        return stem, same
-    for width in (8, 12, 16, 64):
-        candidate = f"{stem}_{main_sha[:width]}"
-        conflict, same = _conflicts(lib, folder, candidate, items)
-        if not conflict:
-            return candidate, same
-    raise RuntimeError(f"找不到可用的文件名：{folder}/{stem}")
+def _resolve_destination(
+    lib: Library, folder: str, stem: str, items: list[Staged], main_sha: str, run: _Run | None = None
+) -> tuple[str, dict[str, bool]]:
+    return naming.resolve_destination(lib, folder, stem, items, main_sha, run)
 
 
-def _conflicts(lib: Library, folder: str, stem: str, items: list[Staged]) -> tuple[bool, dict[str, bool]]:
-    same: dict[str, bool] = {}
-    conflict = False
-    for s in items:
-        ext = Path(s.card_file.relpath).suffix
-        rel = f"{folder}/{stem}{ext}"
-        dest = lib.abspath(rel)
-        if not dest.exists():
-            same[s.card_file.kind] = False
-            continue
-        existing = lib.current_sha(rel)  # 按磁盘上现在的内容；不在图库里的（链接到卡上）、读不准的都不算"同内容"
-        if existing == s.sha256:
-            same[s.card_file.kind] = True
-        else:
-            conflict = True
-    return conflict, same
+def _conflicts(
+    lib: Library, folder: str, stem: str, items: list[Staged], stems: dict[str, set[str]] | None = None
+) -> tuple[bool, dict[str, bool]]:
+    return naming.conflicts(lib, folder, stem, items, stems)
 
 
 def run_import(
@@ -485,10 +474,12 @@ def _library_rel(lib: Any, path: Path) -> str:
     return Path(path).relative_to(lib.root).as_posix()
 
 
-def _confirm_placed(lib: Any, rel: str, s: Staged, progress: Any) -> None:
+def _confirm_placed(lib: Any, rel: str, s: Staged, progress: Any) -> bool:
     """放到位之后读回实际字节：不是刚放进去的那份（放的过程中被改了），记成校验不一致，不算导入成功。"""
     if not lib.note_verified(rel, s.sha256):
         progress.verify_failed.append(s.card_file.relpath)
+        return False
+    return True
 
 
 def _has_space(lib: Any, todo: list[CardFile], opts: Any, progress: Any) -> bool:
@@ -542,6 +533,48 @@ def _read_files(
     return staged, failed
 
 
+def _place_fresh(
+    lib: Any,
+    folder: str,
+    stem: str,
+    by_kind: dict[str, Staged],
+    same: dict[str, bool],
+    progress: Any,
+    run: _Run,
+) -> tuple[list[FileRecord], list[Staged], bool]:
+    lib.abspath(folder).mkdir(parents=True, exist_ok=True)
+    records: list[FileRecord] = []
+    verified: list[Staged] = []
+    place_failed = False
+    for kind in ("dng", "jpg"):
+        s = by_kind.get(kind)
+        if s is None:
+            continue
+        rel = f"{folder}/{stem}{Path(s.card_file.relpath).suffix}"
+        dest = lib.abspath(rel)
+        reused = bool(same.get(kind))
+        if reused:
+            s.path.unlink()
+        else:
+            os.replace(s.path, dest)
+        os.utime(dest, ns=(s.card_file.mtime_ns, s.card_file.mtime_ns))
+        if _confirm_placed(lib, rel, s, progress):
+            if not reused:
+                progress.add(copied_files=1, bytes_copied=s.size)
+            run.note_placed(folder, dest.name)
+            records.append(FileRecord(kind, rel, s.sha256, s.size, s.card_file.mtime_ns))
+            verified.append(s)
+        else:
+            if not reused:
+                try:
+                    dest.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            place_failed = True
+    _fsync_dir(lib.abspath(folder))
+    return records, verified, place_failed
+
+
 def _import_shot(lib: Any, card: Any, shot: CardShot, opts: Any, progress: Any, cancel: Any, reader: Any, shift: Any, run: _Run) -> None:
     cfiles = list(shot.files.values())
     known: dict[str, str] = {}
@@ -560,7 +593,10 @@ def _import_shot(lib: Any, card: Any, shot: CardShot, opts: Any, progress: Any, 
 
     staged, failed = _read_files(lib, card, todo, known, opts, progress, cancel, reader, run)
     # 图库里那份坏了（不在、被替换、被截断）：用刚读到的原件放回原位置，被改过的文件留着
+    before_vf = len(progress.verify_failed)
     restored = repair.restore_damaged(lib, staged, known, progress, {"card_key": card.key, "volume_uuid": run.ident.volume_uuid})
+    if len(progress.verify_failed) > before_vf:
+        failed = True
     if restored:
         progress.add(completed_shots=1)
     if failed:
@@ -568,8 +604,9 @@ def _import_shot(lib: Any, card: Any, shot: CardShot, opts: Any, progress: Any, 
     all_shas = {**known, **{s.card_file.relpath: s.sha256 for s in staged}}
     if not staged:
         if known:  # 读内容核对过，图库里都有
-            lib.add_seen(_seen_rows(card, cfiles, all_shas))
-            lib.add_seen2(run.seen2_rows(cfiles))
+            seen_files = [f for f in cfiles if f.relpath in all_shas]
+            lib.add_seen(_seen_rows(card, seen_files, all_shas))
+            lib.add_seen2(run.seen2_rows(seen_files))
             if not failed and not restored:
                 progress.add(duplicate_shots=1)
         return
@@ -578,15 +615,16 @@ def _import_shot(lib: Any, card: Any, shot: CardShot, opts: Any, progress: Any, 
     dups = [s for s in staged if s not in fresh]
     if not fresh:
         _discard(staged)
-        lib.add_seen(_seen_rows(card, cfiles, all_shas))
-        lib.add_seen2(run.seen2_rows(cfiles))
+        seen_files = [f for f in cfiles if f.relpath in all_shas]
+        lib.add_seen(_seen_rows(card, seen_files, all_shas))
+        lib.add_seen2(run.seen2_rows(seen_files))
         lib.log(_log_shot("duplicate", card, shot, staged, opts, None, None, None, run))
         if not failed and not restored:
             progress.add(duplicate_shots=1)
         return
     _discard(dups)
 
-    if complete.complete_existing(lib, card, shot, cfiles, known, fresh, dups, staged, all_shas, opts, progress, run):
+    if complete.complete_existing(lib, card, shot, cfiles, known, fresh, dups, staged, all_shas, opts, progress, run, already_failed=failed):
         return
 
     by_kind = {s.card_file.kind: s for s in fresh}
@@ -601,27 +639,15 @@ def _import_shot(lib: Any, card: Any, shot: CardShot, opts: Any, progress: Any, 
     folder = f"{date[:4]}/{date}" if date else UNKNOWN_DATE_DIR
 
     lib.check_write(folder)  # 先核对目录本身：经链接指到卡上的日期文件夹，连"同名同内容"都不去比
-    stem, same = _resolve_destination(lib, folder, shot.stem, fresh, main.sha256)
+    stem, same = _resolve_destination(lib, folder, shot.stem, fresh, main.sha256, run)
     for item in fresh:
         lib.check_write(f"{folder}/{stem}{Path(item.card_file.relpath).suffix}")
     lib.check_write(_library_rel(lib, sc.sidecar_path(lib.abspath(f"{folder}/{stem}{Path(main.card_file.relpath).suffix}"))))
-    lib.abspath(folder).mkdir(parents=True, exist_ok=True)
-    records: list[FileRecord] = []
-    for kind in ("dng", "jpg"):
-        s = by_kind.get(kind)
-        if s is None:
-            continue
-        rel = f"{folder}/{stem}{Path(s.card_file.relpath).suffix}"
-        dest = lib.abspath(rel)
-        if same.get(kind):
-            s.path.unlink()
-        else:
-            os.replace(s.path, dest)
-            progress.add(copied_files=1, bytes_copied=s.size)
-        os.utime(dest, ns=(s.card_file.mtime_ns, s.card_file.mtime_ns))
-        _confirm_placed(lib, rel, s, progress)
-        records.append(FileRecord(kind, rel, s.sha256, s.size, s.card_file.mtime_ns))
-    _fsync_dir(lib.abspath(folder))
+    records, verified_staged, place_failed = _place_fresh(lib, folder, stem, by_kind, same, progress, run)
+    if place_failed and not failed:
+        progress.add(failed_shots=1)
+    if not records:
+        return
 
     dng_rec = next((r for r in records if r.kind == "dng"), None)
     jpg_rec = next((r for r in records if r.kind == "jpg"), None)
@@ -668,6 +694,7 @@ def _import_shot(lib: Any, card: Any, shot: CardShot, opts: Any, progress: Any, 
             bump=False,
             tmp_dir=lib.tmp_dir,
         )
+    run.note_placed(folder, sc_path.name)
     rec = ShotRecord(
         shot_id=shot_id,
         name=stem,
@@ -703,11 +730,13 @@ def _import_shot(lib: Any, card: Any, shot: CardShot, opts: Any, progress: Any, 
             )
         except Exception:
             pass  # nosec B110  缩略图是缓存，之后按需再生成
-    seen = _seen_rows(card, cfiles, all_shas)
-    lib.commit_shot(rec, seen, run.seen2_rows(cfiles))
+    verified_shas = {**known, **{s.card_file.relpath: s.sha256 for s in dups}, **{s.card_file.relpath: s.sha256 for s in verified_staged}}
+    seen_files = [f for f in cfiles if f.relpath in verified_shas]
+    seen = _seen_rows(card, seen_files, verified_shas)
+    lib.commit_shot(rec, seen, run.seen2_rows(seen_files))
     if jpg_rec is not None:
         lib.ensure_halfframe_pair(rec.shot_id)
-    lib.log(_log_shot("imported", card, shot, staged, opts, rec, records, imported_info, run))
+    lib.log(_log_shot("imported", card, shot, [*dups, *verified_staged], opts, rec, records, imported_info, run))
     progress.add(imported_shots=1)
 
 

@@ -15,6 +15,46 @@ from ..library import thumbs
 from ..library.store import FileRecord, ShotRecord, make_shot_id
 
 
+def _place_completed(
+    lib: Any,
+    imp: Any,
+    folder: str,
+    fresh: Any,
+    targets: dict[str, str],
+    landed: set[str],
+    progress: Any,
+    run: Any,
+) -> tuple[list[FileRecord], list[Any], bool]:
+    records: list[FileRecord] = []
+    verified: list[Any] = []
+    place_failed = False
+    for s in fresh:
+        rel = targets[s.card_file.kind]
+        dest = lib.abspath(rel)
+        reused = s.card_file.kind in landed
+        if reused:
+            s.path.unlink(missing_ok=True)
+        else:
+            os.replace(s.path, dest)
+        os.utime(dest, ns=(s.card_file.mtime_ns, s.card_file.mtime_ns))
+        if imp._confirm_placed(lib, rel, s, progress):
+            if not reused:
+                progress.add(copied_files=1, bytes_copied=s.size)
+            if hasattr(run, "note_placed"):
+                run.note_placed(folder, dest.name)
+            records.append(FileRecord(s.card_file.kind, rel, s.sha256, s.size, s.card_file.mtime_ns))
+            verified.append(s)
+        else:
+            if not reused:
+                try:
+                    dest.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            place_failed = True
+    imp._fsync_dir(lib.abspath(folder))
+    return records, verified, place_failed
+
+
 def complete_existing(
     lib: Any,
     card: Any,
@@ -28,6 +68,8 @@ def complete_existing(
     opts: Any,
     progress: Any,
     run: Any,
+    *,
+    already_failed: bool = False,
 ) -> bool:
     """这次只新读到一对里的一半，另一半以前就导入过（上次那一半读不出来）：把新来的这半并进已有的那张照片，
     而不是另起一张同名的（两张会共用同一个 sidecar）。并进去了返回 True。
@@ -74,18 +116,13 @@ def complete_existing(
     records = [
         FileRecord(k, v["relpath"], v["sha256"], v["size"], lib.abspath(v["relpath"]).stat().st_mtime_ns) for k, v in existing_files.items()
     ]
-    for s in fresh:
-        rel = targets[s.card_file.kind]
-        dest = lib.abspath(rel)
-        if s.card_file.kind in landed:
-            s.path.unlink(missing_ok=True)
-        else:
-            os.replace(s.path, dest)
-            progress.add(copied_files=1, bytes_copied=s.size)
-        os.utime(dest, ns=(s.card_file.mtime_ns, s.card_file.mtime_ns))
-        imp._confirm_placed(lib, rel, s, progress)
-        records.append(FileRecord(s.card_file.kind, rel, s.sha256, s.size, s.card_file.mtime_ns))
-    imp._fsync_dir(lib.abspath(folder))
+    new_records, verified, place_failed = _place_completed(lib, imp, folder, fresh, targets, landed, progress, run)
+    records.extend(new_records)
+    if place_failed:
+        if not already_failed:
+            progress.add(failed_shots=1)
+        if not verified:
+            return True
     records.sort(key=lambda r: r.kind != "dng")
     dng_rec = next((r for r in records if r.kind == "dng"), None)
     jpg_rec = next((r for r in records if r.kind == "jpg"), None)
@@ -133,9 +170,11 @@ def complete_existing(
             )
         except Exception:
             pass  # nosec B110  补全失败留给这次导入的结果，不在这里吞掉照片
-    lib.replace_shot(existing["shot_id"], rec, imp._seen_rows(card, cfiles, all_shas), run.seen2_rows(cfiles))
+    verified_shas = {**known, **{s.card_file.relpath: s.sha256 for s in dups}, **{s.card_file.relpath: s.sha256 for s in verified}}
+    seen_files = [f for f in cfiles if f.relpath in verified_shas]
+    lib.replace_shot(existing["shot_id"], rec, imp._seen_rows(card, seen_files, verified_shas), run.seen2_rows(seen_files))
     if jpg_rec is not None:
         lib.ensure_halfframe_pair(rec.shot_id)
-    lib.log(imp._log_shot("completed", card, shot, staged, opts, rec, records, imported, run))
+    lib.log(imp._log_shot("completed", card, shot, [*dups, *verified], opts, rec, records, imported, run))
     progress.add(completed_shots=1)
     return True
