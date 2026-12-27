@@ -10,6 +10,8 @@ import errno
 import json
 import os
 import secrets
+import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -25,7 +27,7 @@ from gxr_studio.cards.importer import ImportOptions, run_import
 from gxr_studio.devtools.synthetic_card import SyntheticShot, _write_dng, _write_jpg
 from gxr_studio.library import edits, thumbs
 from gxr_studio.library import sidecar as sc
-from gxr_studio.library.store import Library
+from gxr_studio.library.store import Library, sha256_file
 from gxr_studio.privacy import PrivateDir
 from gxr_studio.recipes.repository import RecipeError, RecipeRepository
 from gxr_studio.render.service import RenderService
@@ -605,3 +607,164 @@ def test_s6_154_recipe_repo_busy_lock_does_not_unlock_or_leak_fd(tmp_path: Path,
     assert ei.value.code == "recipe_busy"
     assert unlock_calls == []
     assert len(closed_fds) >= 1
+
+
+# ---- #269 R2 P2 闭合: restore_damaged 发布前核验、替换失败回滚与异常退出/重建对照 ----
+
+
+def _seed_edited_damaged_photo(tmp_path: Path, lib: Library, *, stem: str = "R0000901", seed: int = 95) -> dict[str, Any]:
+    vol = tmp_path / "vol"
+    card_jpg = _write_card_jpg(vol / "CARD", f"DCIM/100RICOH/{stem}.JPG", seed=seed)
+    orig_bytes = card_jpg.read_bytes()
+    orig_sha = sha256_file(card_jpg)
+    p1 = run_import(lib, _one_card(vol), ImportOptions(**OPTS))
+    assert p1.imported_shots == 1
+    shot = lib.list_shots(limit=10)[0]
+    edits.write_crop(lib, shot, preset="1:1", rect=None, angle_deg=0.0)
+    sc_path = lib.sidecar_path_for(shot)
+    sd = sc.read(sc_path)
+    sd["exposure"] = 0.75
+    sc.write_atomic(sc_path, sd, tmp_dir=lib.tmp_dir)
+    rel = shot["files"]["jpg"]["relpath"]
+    user_mod = b"USER-MODIFIED-COPY-DO-NOT-LOSE"
+    lib.abspath(rel).write_bytes(user_mod)
+    return {
+        "vol": vol,
+        "card_jpg": card_jpg,
+        "orig_bytes": orig_bytes,
+        "orig_sha": orig_sha,
+        "orig_shot_id": shot["shot_id"],
+        "rel": rel,
+        "user_mod": user_mod,
+    }
+
+
+def test_repair_prepublish_rejects_corrupt_staged_and_rolls_back_replace_error(
+    tmp_path: Path,
+    lib: Library,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """发布前在隐藏暂存区核验：坏暂存件不得触动目标位或制造 .modified-*；替换异常时回滚备份。"""
+    from gxr_studio.cards import importer as imp_mod
+    from gxr_studio.cards import repair as repair_mod
+
+    ctx = _seed_edited_damaged_photo(tmp_path, lib)
+    dest = lib.abspath(ctx["rel"])
+    real_stage = imp_mod.stage_file
+
+    # 1) 暂存完成后但在 restore_damaged 发布前暂存文件损坏：不得改名目标位、不得发布坏副本
+    def stage_then_corrupt(*args: Any, **kwargs: Any) -> Any:
+        staged = real_stage(*args, **kwargs)
+        staged.path.write_bytes(b"corrupt-in-staging")
+        return staged
+
+    monkeypatch.setattr(imp_mod, "stage_file", stage_then_corrupt)
+    p_bad = run_import(lib, _one_card(ctx["vol"]), ImportOptions(**OPTS))
+    assert "DCIM/100RICOH/R0000901.JPG" in p_bad.verify_failed
+    assert p_bad.completed_shots == 0 and p_bad.failed_shots == 1 and p_bad.copied_files == 0
+    assert dest.read_bytes() == ctx["user_mod"]
+    assert list(dest.parent.glob("R0000901.JPG.modified-*")) == []
+    assert list(lib.staging_dir.iterdir()) == []
+
+    # 2) os.replace(s.path, dest) 异常时，已改名的 .modified-* 自动回滚回 dest，避免目标位丢失
+    monkeypatch.setattr(imp_mod, "stage_file", real_stage)
+    real_replace = repair_mod.os.replace
+
+    def fail_second_replace(src: Any, dst: Any) -> None:
+        if Path(dst) == dest and Path(src).parent == lib.staging_dir:
+            raise OSError(errno.EIO, "simulated replace failure")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(repair_mod.os, "replace", fail_second_replace)
+    with pytest.raises(OSError, match="simulated replace failure"):
+        run_import(lib, _one_card(ctx["vol"]), ImportOptions(**OPTS))
+    assert dest.exists() and dest.read_bytes() == ctx["user_mod"]
+    assert list(dest.parent.glob("R0000901.JPG.modified-*")) == []
+    assert list(lib.staging_dir.iterdir()) == []
+
+    # 3) 正对照：恢复正常后一次修复成功，保留用户修改副本与编辑记录
+    monkeypatch.setattr(repair_mod.os, "replace", real_replace)
+    p_ok = run_import(lib, _one_card(ctx["vol"]), ImportOptions(**OPTS))
+    assert p_ok.completed_shots == 1 and p_ok.failed_shots == 0 and p_ok.verify_failed == []
+    assert sha256_file(dest) == ctx["orig_sha"]
+    mods = list(dest.parent.glob("R0000901.JPG.modified-*"))
+    assert len(mods) == 1 and mods[0].read_bytes() == ctx["user_mod"]
+    assert ctx["card_jpg"].read_bytes() == ctx["orig_bytes"]
+
+
+@pytest.mark.parametrize("verify_rebuild", [False, True])
+def test_repair_abrupt_exit_before_note_verified_and_post_tamper_recovery(
+    tmp_path: Path,
+    verify_rebuild: bool,
+) -> None:
+    """隔离临时图库实测：发布后、note_verified 前异常退出（os._exit）与发布后并发篡改在重启/rebuild 后的保全与恢复。"""
+    # A) 正常修复在 os.replace(s.path, dest) 后、note_verified 前进程硬退出（os._exit）
+    #    因为暂存件已在发布前核验并刷盘，重启与 rebuild(verify=False/True) 均直接看到完整原件，不产生重复照片与二次 .modified-*。
+    lib_root = tmp_path / f"lib_crash_{int(verify_rebuild)}"
+    lib = Library(lib_root).open()
+    try:
+        ctx = _seed_edited_damaged_photo(tmp_path / f"case_{int(verify_rebuild)}", lib)
+    finally:
+        lib.close()
+
+    child = (
+        "import os\n"
+        "from pathlib import Path\n"
+        "from gxr_studio.cards.discovery import find_cards\n"
+        "from gxr_studio.cards.importer import ImportOptions, run_import\n"
+        "from gxr_studio.library.store import Library\n"
+        f"lib = Library(Path({str(lib_root)!r})).open()\n"
+        f"card = find_cards([Path({str(ctx['vol'])!r})])[0]\n"
+        "lib.note_verified = lambda _rel, _sha: os._exit(99)\n"
+        "run_import(lib, card, ImportOptions(fsync=False, make_thumbs=False, min_free_bytes=0))\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", child], capture_output=True, text=True, check=False)
+    assert proc.returncode == 99, proc.stderr
+
+    lib2 = Library(lib_root).open()
+    try:
+        dest = lib2.abspath(ctx["rel"])
+        assert dest.is_file() and sha256_file(dest) == ctx["orig_sha"]
+        rep = lib2.rebuild(verify=verify_rebuild)
+        assert rep.shots == 1 and rep.mismatches == []
+        p_re = run_import(lib2, _one_card(ctx["vol"]), ImportOptions(**OPTS))
+        assert p_re.failed_shots == 0 and p_re.imported_shots == 0 and p_re.coverage and p_re.coverage["all_imported"]
+        shots = lib2.list_shots(limit=10)
+        assert len(shots) == 1 and shots[0]["shot_id"] == ctx["orig_shot_id"]
+        sd = sc.read(lib2.sidecar_path_for(shots[0]))
+        assert sd.get("exposure") == 0.75 and (sd.get("crop") or {}).get("preset") == "1:1"
+        mods = list(dest.parent.glob("R0000901.JPG.modified-*"))
+        assert len(mods) == 1 and mods[0].read_bytes() == ctx["user_mod"]
+        assert ctx["card_jpg"].read_bytes() == ctx["orig_bytes"]
+    finally:
+        lib2.close()
+
+    # B) 负对照：发布后被外部并发篡改导致 note_verified 失败并正常撤回 dest，再经 rebuild + 重导可完整恢复编辑与原主名
+    lib_root_b = tmp_path / f"lib_tamper_{int(verify_rebuild)}"
+    lib_b = Library(lib_root_b).open()
+    try:
+        ctx_b = _seed_edited_damaged_photo(tmp_path / f"tamper_{int(verify_rebuild)}", lib_b, stem="R0000902", seed=96)
+        real_note = lib_b.note_verified
+
+        def tamper_after_publish(rel: str, sha: str) -> bool:
+            lib_b.abspath(rel).write_bytes(b"external-concurrent-corrupt")
+            return real_note(rel, sha)
+
+        lib_b.note_verified = tamper_after_publish  # type: ignore[method-assign]
+        p_fail = run_import(lib_b, _one_card(ctx_b["vol"]), ImportOptions(**OPTS))
+        assert p_fail.completed_shots == 0 and "DCIM/100RICOH/R0000902.JPG" in p_fail.verify_failed
+        dest_b = lib_b.abspath(ctx_b["rel"])
+        assert not dest_b.exists()
+        lib_b.note_verified = real_note  # type: ignore[method-assign]
+        rep_b = lib_b.rebuild(verify=verify_rebuild)
+        assert rep_b.shots == 0 and rep_b.mismatches == []
+        p_ok_b = run_import(lib_b, _one_card(ctx_b["vol"]), ImportOptions(**OPTS))
+        assert p_ok_b.failed_shots == 0 and p_ok_b.coverage and p_ok_b.coverage["all_imported"]
+        shots_b = lib_b.list_shots(limit=10)
+        assert len(shots_b) == 1 and shots_b[0]["name"] == "R0000902" and shots_b[0]["shot_id"] == ctx_b["orig_shot_id"]
+        sd_b = sc.read(lib_b.sidecar_path_for(shots_b[0]))
+        assert sd_b.get("exposure") == 0.75 and (sd_b.get("crop") or {}).get("preset") == "1:1"
+        mods_b = list(dest_b.parent.glob("R0000902.JPG.modified-*"))
+        assert len(mods_b) == 1 and mods_b[0].read_bytes() == ctx_b["user_mod"]
+    finally:
+        lib_b.close()

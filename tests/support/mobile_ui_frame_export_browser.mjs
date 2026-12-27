@@ -3,9 +3,14 @@
 // 以及 HDR / 内存高水位 / 中文时间戳拒收 / 删除在用标志回退 GXR 标志 / export_ink 陷阱恢复。
 // 照片字节、文件名和 EXIF 一律不写 stdout，仅写入 manifest.out 临时文件。
 
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { moveReportFile } from './move_report_file.mjs';
+import {
+  cleanResidualReports as cleanResidualReportsIn,
+  collectCanvasBins as collectCanvasBinsIn,
+  makeRunPrefix,
+  tagReportPrefix,
+} from './mobile_browser_helpers.mjs';
 import {
   cellOf,
   exportFromGrid,
@@ -92,20 +97,7 @@ async function pickFrameStyle(page, style) {
 }
 
 function collectCanvasBins(runTag, targetPrefix, destDir) {
-  const moved = [];
-  if (!existsSync(REPORTS_DIR)) return moved;
-  const fromHead = `${runTag}-`;
-  const toHead = `${targetPrefix}-`;
-  for (const name of readdirSync(REPORTS_DIR)) {
-    if (name.startsWith(fromHead) && name.endsWith('.bin')) {
-      const outName = `${toHead}${name.slice(fromHead.length)}`;
-      const src = path.join(REPORTS_DIR, name);
-      const dst = path.join(destDir, outName);
-      moveReportFile(src, dst);
-      moved.push(outName);
-    }
-  }
-  return moved;
+  return collectCanvasBinsIn(runTag, targetPrefix, destDir, REPORTS_DIR);
 }
 
 async function installFonts(page, files) {
@@ -122,12 +114,7 @@ async function installFonts(page, files) {
 }
 
 function cleanResidualReports(runPrefix) {
-  if (!runPrefix || !existsSync(REPORTS_DIR)) return;
-  for (const name of readdirSync(REPORTS_DIR)) {
-    if (name.startsWith(runPrefix) && name.endsWith('.bin')) {
-      rmSync(path.join(REPORTS_DIR, name), { force: true });
-    }
-  }
+  cleanResidualReportsIn(runPrefix, REPORTS_DIR);
 }
 
 async function frameBatchFacts(page) {
@@ -208,8 +195,8 @@ async function runBatch(page, { stems, size = '原始尺寸', quality = '高', h
 }
 
 export async function parity({ newPage, manifest, out }) {
-  const runPrefix = `m4_${process.pid}_${Math.random().toString(36).slice(2, 8)}_`;
-  const tagOf = (targetPrefix) => `${runPrefix}${targetPrefix.replace(/^m4_/, '')}`;
+  const runPrefix = makeRunPrefix();
+  const tagOf = (targetPrefix) => tagReportPrefix(runPrefix, targetPrefix);
   cleanResidualReports(runPrefix);
   const page = await newPage('record');
   try {

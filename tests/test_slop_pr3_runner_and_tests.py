@@ -1,14 +1,20 @@
-"""PR 3 回归测试：测试可信度、Python 3.12–3.14 兼容与 runner 安全清理修复。
+"""PR #271 回归测试：测试可信度、Python 3.12–3.14 兼容与 runner 安全清理的行为反例锁。
 
-覆盖独立核实成立的 17 项测试/runner 缺陷：
-S1a-16, S1b-10, S1a-139, S1a-86, S1b-140, S1b-85, S1b-93, S1b-124,
-S2a-126, S2a-152, S2a-161, S2a-163, S2a-168, S2a-188, S2b-81, S6-23, S6-27。
+PR #271 全部 17 项改动的真实回归锁分布（逐项核对，无虚报）：
+- 本文件 Python 单测直接锁住 10 项（gate/full 均运行）：
+  S6-27, S6-23, S1a-139, S1a-86, S1b-140, S1b-10, S1b-93, S1a-16, S1b-85, S1b-124；
+- 本文件经 Node 行为反例单测（tests/support/slop_pr3_helpers_unit.mjs）直接锁住 5 项（gate/full 均运行）：
+  S2a-152, S2a-161, S2a-163, S2a-188, S2b-81；
+- 其余 2 项由各自真实浏览器回归用例行为断言锁住（位于 FULL_ONLY_BROWSER_FILES，full 档或按 nodeid 指定运行）：
+  S2a-168（tests/test_mobile_desktop_stage_browser.py::test_desktop_curves_delete_with_mouse 断言 dragBack offMark/backMark）、
+  S2a-126（tests/test_mobile_crop_fill_browser.py::test_mobile_crop_fill_no_gpu_gesture_photo_swap 无 WebGPU 手势换图）。
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import signal
 import subprocess
 import sys
@@ -18,6 +24,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+from support.node_test import run_node_ts_or_skip
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -254,3 +262,80 @@ def test_s1b_93_halfframe_run_driver_redacts_photo_stems_on_failure(tmp_path: Pa
     msg = str(exc.value)
     assert "R8053111" not in msg, f"失败输出泄露了真实照片主名: {msg}"
     assert "/Users/alice" not in msg, f"失败输出泄露了本机路径: {msg}"
+
+
+def test_s1a_16_zstd_missing_skips_on_py313_fails_on_py314_and_keeps_other_cases(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S1a-16：缺 compression.zstd 时，Python 3.12/3.13 仅跳过 *_zstd 且非 zstd 照常跑，3.14+ 必须失败。"""
+    import test_a1a_review_r3 as mod
+
+    monkeypatch.setattr(mod, "_has_zstd", lambda: False)
+    monkeypatch.setattr(mod.sys, "version_info", (3, 13, 7, "final", 0))
+    # 非 zstd 用例在 3.13 缺 zstd 时必须照常运行且通过
+    ok_dir = tmp_path / "ok"
+    ok_dir.mkdir()
+    mod.test_r3_every_segment_and_trailing_byte_is_checked(ok_dir, "tar_with_trailing_bytes")
+    with pytest.raises(pytest.skip.Exception):
+        mod.test_r3_every_segment_and_trailing_byte_is_checked(ok_dir, "tar_then_stream_zstd")
+
+    monkeypatch.setattr(mod.sys, "version_info", (3, 14, 0, "final", 0))
+    with pytest.raises(pytest.fail.Exception):
+        mod.test_r3_every_segment_and_trailing_byte_is_checked(ok_dir, "tar_then_stream_zstd")
+
+
+def test_s1b_85_dev_guard_token_unique_and_cleanup_only_removes_owned_symlinks(tmp_path: Path) -> None:
+    """S1b-85：dev-guard 使用唯一 token，清理只删自己创建且目标未变的符号链接，不碰既有 guard.* 或无关目标。"""
+    import test_mobile_dev_guard as mod
+
+    tok1, tok2 = mod._report_token(), mod._report_token()
+    assert tok1 != tok2 and tok1 != "guard"
+    assert re.fullmatch(r"[A-Za-z0-9_-]+", tok1)
+
+    existing_regular = tmp_path / "guard.json"
+    existing_regular.write_text("keep-me", encoding="utf-8")
+    expected = tmp_path / "expected.json"
+    other = tmp_path / "other.json"
+    expected.write_text("a", encoding="utf-8")
+    other.write_text("b", encoding="utf-8")
+
+    owned_link = tmp_path / f"{tok1}.json"
+    owned_link.symlink_to(expected)
+    repointed_link = tmp_path / f"{tok2}.json"
+    repointed_link.symlink_to(other)
+
+    mod._cleanup_created_links([(existing_regular, expected), (owned_link, expected), (repointed_link, expected)])
+    assert not owned_link.exists() and not owned_link.is_symlink()
+    assert existing_regular.read_text(encoding="utf-8") == "keep-me"
+    assert repointed_link.is_symlink() and repointed_link.readlink() == other
+
+
+def test_s1b_124_group_parity_table_uses_role_keys_without_photo_stems() -> None:
+    """S1b-124：分组对拍摘要表与 stdout 序列化绝不包含真实 R+数字 照片主名。"""
+    import test_mobile_ui_group_parity_browser as mod
+
+    targets = ["R8053111", "R8053112", "R8053113"]
+    table = mod._parity_table(
+        targets,
+        [
+            {"id": "R8053111", "status": "applied", "applied": ["exposure"], "skipped": []},
+            {"id": "R8053112", "status": "partial", "applied": ["exposure"], "skipped": ["recipe"]},
+            {"id": "R8053113", "status": "partial", "applied": ["exposure"], "skipped": ["recipe"]},
+        ],
+        [{"id": t, "status": "restored"} for t in targets],
+        [{"id": t, "status": "restored"} for t in targets],
+        {"pasteLines": ["已套用到 3 张"]},
+        ["exposure"],
+    )
+    dumped = json.dumps(table, ensure_ascii=False)
+    for stem in targets:
+        assert stem not in dumped
+    assert set(table["targets"]) == {"target_1_same_unit_raw_jpg", "target_2_jpg_only", "target_3_other_unit"}
+
+
+def test_s2_browser_driver_helpers_behavioral_counterexamples() -> None:
+    """S2a-152/161/163/188 与 S2b-81：移动端浏览器驱动辅助的行为反例（Node 单测）。"""
+    script = ROOT / "tests" / "support" / "slop_pr3_helpers_unit.mjs"
+    proc = run_node_ts_or_skip(ROOT, [script])
+    assert proc.returncode == 0, proc.stdout + proc.stderr

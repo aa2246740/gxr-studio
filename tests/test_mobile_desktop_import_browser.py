@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -89,7 +90,9 @@ def steps(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     result = _drive(DRIVER, manifest_path, tmp_path, "", timeout=900)
     check(report_path.is_file(), "driver wrote its report")
-    report = json.loads(report_path.read_text(encoding="utf-8"))
+    raw_report = report_path.read_text(encoding="utf-8")
+    check(re.search(r"\bR\d{4,}\b", raw_report, re.IGNORECASE) is None, "driver report must not contain raw camera photo stems")
+    report = json.loads(raw_report)
     check(result.returncode == 0 and report.get("error") is None, f"driver completed without error: {report.get('error')}")
     check(report["pageErrors"] == [], f"no page errors: {report['pageErrors']}")
     return {**report["steps"], "flowErrors": report["flowErrors"]}

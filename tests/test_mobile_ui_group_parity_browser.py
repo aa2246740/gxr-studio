@@ -82,6 +82,30 @@ def _memory(side: dict[str, Any] | None) -> Any:
     return {key: dict(sorted(levels.items())) for key, levels in sorted((recipe.get("memory") or {}).items())}
 
 
+def _parity_table(
+    targets: list[str],
+    desk_results: list[dict[str, Any]],
+    undone: list[dict[str, Any]],
+    undone2: list[dict[str, Any]],
+    lines: dict[str, Any],
+    source_memory_keys: list[str],
+) -> dict[str, Any]:
+    """生成用于报告和 stdout 打印的分组对拍摘要表，键一律用角色名而非真实照片主名。"""
+    role_of = {
+        targets[0]: "target_1_same_unit_raw_jpg",
+        targets[1]: "target_2_jpg_only",
+        targets[2]: "target_3_other_unit",
+    }
+    return {
+        "targets": {role_of[t]: desc for t, desc in zip(targets, ("same-unit RAW+JPG", "JPG only", "other unit"), strict=True)},
+        "outcomes": {role_of[r["id"]]: _outcome(r) for r in desk_results},
+        "undo": {role_of[r["id"]]: r["status"] for r in undone},
+        "undo_after_edit": {role_of[r["id"]]: r["status"] for r in undone2},
+        "lines": lines,
+        "source_memory_keys": source_memory_keys,
+    }
+
+
 def _run_parity(tmp_path: Path, *, with_lut: bool) -> None:
     from gxr_studio.render import edits, paste
     from gxr_studio.render.params import parse_edit
@@ -279,19 +303,7 @@ def _run_parity(tmp_path: Path, *, with_lut: bool) -> None:
     check(parts[0] == "已套用到 3 张" and sorted(parts[1:]) == expected_parts, "paste line as expected")
     check(lines["undoLines"][1] == "已撤销 2 张；1 张粘贴之后又改过，没有撤销", "changed line as expected")
     # 表格给报告用（只有结构，没有照片文件名或数据）。
-    role_of = {
-        targets[0]: "target_1_same_unit_raw_jpg",
-        targets[1]: "target_2_jpg_only",
-        targets[2]: "target_3_other_unit",
-    }
-    table = {
-        "targets": {role_of[t]: desc for t, desc in zip(targets, ("same-unit RAW+JPG", "JPG only", "other unit"), strict=True)},
-        "outcomes": {role_of[r["id"]]: _outcome(r) for r in desk_results},
-        "undo": {role_of[r["id"]]: r["status"] for r in undone},
-        "undo_after_edit": {role_of[r["id"]]: r["status"] for r in undone2},
-        "lines": lines,
-        "source_memory_keys": sorted(_memory(desk_source)),
-    }
+    table = _parity_table(targets, desk_results, undone, undone2, lines, sorted(_memory(desk_source)))
     (tmp_path / "parity-table.json").write_text(json.dumps(table, ensure_ascii=False, indent=1), encoding="utf-8")
     print("group paste parity:", json.dumps({k: table[k] for k in ("outcomes", "undo", "undo_after_edit")}, ensure_ascii=False))
 
