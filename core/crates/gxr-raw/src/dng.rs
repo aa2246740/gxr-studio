@@ -6,7 +6,7 @@ use std::cell::OnceCell;
 use crate::error::{CoreError, PyErr, PyResult};
 use crate::pyrepr::{
     Scalar, py_float, py_float_list_repr, py_float_repr, py_int, py_int_list_repr,
-    py_int_tuple_repr, py_list_repr, py_round, py_round_float,
+    py_int_tuple_repr, py_list_repr, py_round_float, py_round_float_i128, py_round_i128,
 };
 use crate::tiff::{Ifd, Tiff, Value, val};
 
@@ -335,13 +335,17 @@ impl<'a> Dng<'a> {
             }
             Some(e) => Some(e.value.as_f64()?),
         };
-        let aa: Vec<i64> = match val(raw, 50829) {
-            Some(v) => v.items().iter().map(py_round).collect::<PyResult<_>>()?,
-            None => vec![0, 0, height, width],
+        let aa: Vec<i128> = match val(raw, 50829) {
+            Some(v) => v
+                .items()
+                .iter()
+                .map(py_round_i128)
+                .collect::<PyResult<_>>()?,
+            None => vec![0, 0, i128::from(height), i128::from(width)],
         };
         let tuple_index = || PyErr::Index("tuple index out of range".into());
-        let aw = aa.get(3).ok_or_else(tuple_index)? - aa[1];
-        let ah = aa[2] - aa[0];
+        let aw = aa.get(3).ok_or_else(tuple_index)?.checked_sub(aa[1]);
+        let ah = aa[2].checked_sub(aa[0]);
         let bdim = ints_or(raw, 50713, &[1, 1])?;
         let bl = match val(raw, 50714) {
             Some(v) => v.as_f64()?,
@@ -353,13 +357,13 @@ impl<'a> Dng<'a> {
         let black_dv = val(raw, 50716).map(Value::as_f64).transpose()?;
         if black_dh
             .as_ref()
-            .is_some_and(|v| i64::try_from(v.len()).ok() != Some(aw))
+            .is_some_and(|v| i128::try_from(v.len()).ok() != aw)
         {
             return Err(PyErr::Value("BlackLevelDeltaH length".into()));
         }
         if black_dv
             .as_ref()
-            .is_some_and(|v| i64::try_from(v.len()).ok() != Some(ah))
+            .is_some_and(|v| i128::try_from(v.len()).ok() != ah)
         {
             return Err(PyErr::Value("BlackLevelDeltaV length".into()));
         }
@@ -372,7 +376,14 @@ impl<'a> Dng<'a> {
         let default_scale = floats_or(raw, 50718, &[1.0, 1.0])?;
         let co = floats_or(raw, 50719, &[0.0, 0.0])?;
         #[allow(clippy::cast_precision_loss)]
-        let cs = floats_or(raw, 50720, &[aw as f64, ah as f64])?;
+        let cs = floats_or(
+            raw,
+            50720,
+            &[
+                aw.map_or(f64::MAX, |v| v as f64),
+                ah.map_or(f64::MAX, |v| v as f64),
+            ],
+        )?;
         for &v in co.iter().chain(cs.iter()) {
             py_round_float(v)?;
             // `v - round(v)` is exact in Python (an int); rounding in float64 gives the same value
@@ -384,11 +395,11 @@ impl<'a> Dng<'a> {
                 )));
             }
         }
-        let pick = |v: &[f64], i: usize| -> PyResult<i64> {
-            py_round_float(*v.get(i).ok_or_else(list_index)?)
+        let pick = |v: &[f64], i: usize| -> PyResult<i128> {
+            py_round_float_i128(*v.get(i).ok_or_else(list_index)?)
         };
-        let crop_origin = (pick(&co, 0)?, pick(&co, 1)?);
-        let crop_size = (pick(&cs, 0)?, pick(&cs, 1)?);
+        let crop_origin_128 = (pick(&co, 0)?, pick(&co, 1)?);
+        let crop_size_128 = (pick(&cs, 0)?, pick(&cs, 1)?);
         let orientation = py_int(&first_or(&root, 274, Scalar::Int(1))?)?;
         let as_shot_neutral = val(&root, 50728).map(Value::as_f64).transpose()?;
         let as_shot_white_xy = val(&root, 50729).map(Value::as_f64).transpose()?;
@@ -404,15 +415,11 @@ impl<'a> Dng<'a> {
         } else {
             [[0; 2]; 2]
         };
-        let active: [i64; 4] = match aa.as_slice() {
-            [a, b, c, d] => [*a, *b, *c, *d],
-            _ => {
-                // `top, left, bottom, right = self.active` in _check_window, after _check_finite
-                // and _check_levels; those run first below.
-                [i64::MIN; 4]
-            }
+        let active_128: Option<[i128; 4]> = match aa.as_slice() {
+            [a, b, c, d] => Some([*a, *b, *c, *d]),
+            _ => None,
         };
-        let dng = Self {
+        let mut dng = Self {
             data,
             name: name.to_string(),
             big_endian: t.big_endian,
@@ -422,14 +429,14 @@ impl<'a> Dng<'a> {
             strips,
             cfa,
             lin_table,
-            active,
+            active: [i64::MIN; 4],
             black_pattern,
             black_dh,
             black_dv,
             white,
             default_scale,
-            crop_origin,
-            crop_size,
+            crop_origin: (0, 0),
+            crop_size: (0, 0),
             orientation,
             as_shot_neutral,
             as_shot_white_xy,
@@ -440,13 +447,13 @@ impl<'a> Dng<'a> {
         };
         dng.check_finite()?;
         dng.check_levels()?;
-        if aa.len() != 4 {
+        let Some(active_128) = active_128 else {
             return Err(PyErr::Value(format!(
                 "too many values to unpack (expected 4, got {})",
                 aa.len()
             )));
-        }
-        dng.check_window(&cfa_shape)?;
+        };
+        dng.check_window(active_128, crop_origin_128, crop_size_128, &cfa_shape)?;
         Ok(dng)
     }
 
@@ -495,30 +502,74 @@ impl<'a> Dng<'a> {
         Ok(())
     }
 
-    /// Port of gxr_studio/raw/dng.py:163 Dng._check_window.
-    fn check_window(&self, cfa_shape: &[i64]) -> PyResult<()> {
-        let [top, left, bottom, right] = self.active;
+    /// Port of gxr_studio/raw/dng.py:163 Dng._check_window (checked in `i128` to avoid overflow).
+    fn check_window(
+        &mut self,
+        active: [i128; 4],
+        crop_origin: (i128, i128),
+        crop_size: (i128, i128),
+        cfa_shape: &[i64],
+    ) -> PyResult<()> {
+        let [top, left, bottom, right] = active;
+        let (height, width) = (i128::from(self.height), i128::from(self.width));
         if !(0 <= top
             && top < bottom
-            && bottom <= self.height
+            && bottom <= height
             && 0 <= left
             && left < right
-            && right <= self.width)
+            && right <= width)
         {
             return Err(PyErr::Value(format!(
-                "ActiveArea {} outside the {}x{} raw plane",
-                py_int_tuple_repr(&self.active),
-                self.width,
-                self.height
+                "ActiveArea ({top}, {left}, {bottom}, {right}) outside the {}x{} raw plane",
+                self.width, self.height
             )));
         }
-        let (y0, x0, h, w) = self.crop_window();
-        if h <= 0 || w <= 0 || y0 + h > bottom || x0 + w > right {
+        let y0 = top.checked_add(crop_origin.1);
+        let x0 = left.checked_add(crop_origin.0);
+        let (h, w) = (crop_size.1, crop_size.0);
+        let y1 = y0.and_then(|v| v.checked_add(h));
+        let x1 = x0.and_then(|v| v.checked_add(w));
+        if h <= 0 || w <= 0 || y1.is_none_or(|v| v > bottom) || x1.is_none_or(|v| v > right) {
+            let y0_s = y0.map_or_else(|| "overflow".into(), |v| v.to_string());
+            let x0_s = x0.map_or_else(|| "overflow".into(), |v| v.to_string());
             return Err(PyErr::Value(format!(
-                "DefaultCrop outside the ActiveArea: {}",
-                py_int_tuple_repr(&[y0, x0, h, w])
+                "DefaultCrop outside the ActiveArea: ({y0_s}, {x0_s}, {h}, {w})"
             )));
         }
+        let (Some(y0), Some(x0)) = (y0, x0) else {
+            return Err(PyErr::Value(
+                "DefaultCrop outside the ActiveArea: overflow".into(),
+            ));
+        };
+        let (Ok(at), Ok(al), Ok(ab), Ok(ar)) = (
+            i64::try_from(top),
+            i64::try_from(left),
+            i64::try_from(bottom),
+            i64::try_from(right),
+        ) else {
+            return Err(PyErr::Value(format!(
+                "ActiveArea ({top}, {left}, {bottom}, {right}) outside the {}x{} raw plane",
+                self.width, self.height
+            )));
+        };
+        let (Ok(co_x), Ok(co_y), Ok(cs_x), Ok(cs_y)) = (
+            i64::try_from(crop_origin.0),
+            i64::try_from(crop_origin.1),
+            i64::try_from(w),
+            i64::try_from(h),
+        ) else {
+            return Err(PyErr::Value(format!(
+                "DefaultCrop outside the ActiveArea: ({y0}, {x0}, {h}, {w})"
+            )));
+        };
+        if i64::try_from(y0).is_err() || i64::try_from(x0).is_err() {
+            return Err(PyErr::Value(format!(
+                "DefaultCrop outside the ActiveArea: ({y0}, {x0}, {h}, {w})"
+            )));
+        }
+        self.active = [at, al, ab, ar];
+        self.crop_origin = (co_x, co_y);
+        self.crop_size = (cs_x, cs_y);
         if cfa_shape != [2, 2] {
             return Err(PyErr::NotImplemented(format!(
                 "CFA repeat {}",
@@ -531,8 +582,8 @@ impl<'a> Dng<'a> {
     /// Port of gxr_studio/raw/dng.py:216 Dng.crop_window: (y0, x0, h, w) in raw-plane coordinates.
     pub fn crop_window(&self) -> (i64, i64, i64, i64) {
         (
-            self.active[0] + self.crop_origin.1,
-            self.active[1] + self.crop_origin.0,
+            self.active[0].saturating_add(self.crop_origin.1),
+            self.active[1].saturating_add(self.crop_origin.0),
             self.crop_size.1,
             self.crop_size.0,
         )
@@ -546,5 +597,141 @@ impl<'a> Dng<'a> {
     /// `self._strips`: (StripOffsets, StripByteCounts) as Python holds them.
     pub fn strip_values(&self) -> (&[Scalar], &[Scalar]) {
         (&self.strips.0, &self.strips.1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Dng;
+
+    /// Build a minimal valid little-endian DNG with DOUBLE-typed ActiveArea / DefaultCrop tags.
+    fn synth_dng_with_doubles(
+        width: u32,
+        height: u32,
+        active: Option<[f64; 4]>,
+        crop_origin: Option<[f64; 2]>,
+        crop_size: Option<[f64; 2]>,
+    ) -> Vec<u8> {
+        let mut entries: Vec<(u16, u16, u32, Vec<u8>)> = vec![
+            (254, 4, 1, 0u32.to_le_bytes().to_vec()),
+            (256, 4, 1, width.to_le_bytes().to_vec()),
+            (257, 4, 1, height.to_le_bytes().to_vec()),
+            (258, 3, 1, 16u16.to_le_bytes().to_vec()),
+            (259, 3, 1, 1u16.to_le_bytes().to_vec()),
+            (262, 3, 1, 32803u16.to_le_bytes().to_vec()),
+            (277, 3, 1, 1u16.to_le_bytes().to_vec()),
+            (278, 4, 1, height.to_le_bytes().to_vec()),
+            (
+                33421,
+                3,
+                2,
+                [2u16, 2].iter().flat_map(|v| v.to_le_bytes()).collect(),
+            ),
+            (33422, 1, 4, vec![0, 1, 1, 2]),
+            (50706, 1, 4, vec![1, 4, 0, 0]),
+        ];
+        if let Some(a) = active {
+            entries.push((
+                50829,
+                12,
+                4,
+                a.iter().flat_map(|v| v.to_le_bytes()).collect(),
+            ));
+        }
+        if let Some(co) = crop_origin {
+            entries.push((
+                50719,
+                12,
+                2,
+                co.iter().flat_map(|v| v.to_le_bytes()).collect(),
+            ));
+        }
+        if let Some(cs) = crop_size {
+            entries.push((
+                50720,
+                12,
+                2,
+                cs.iter().flat_map(|v| v.to_le_bytes()).collect(),
+            ));
+        }
+        let strip_len = width * height * 2;
+        entries.push((279, 4, 1, strip_len.to_le_bytes().to_vec()));
+        entries.push((273, 4, 1, 0u32.to_le_bytes().to_vec()));
+        entries.sort_by_key(|e| e.0);
+
+        let ifd_offset = 8usize;
+        let ifd_size = 2 + entries.len() * 12 + 4;
+        let mut extra = Vec::new();
+        let mut encoded_entries = Vec::with_capacity(entries.len());
+        let extra_base = ifd_offset + ifd_size;
+        for (tag, typ, count, bytes) in entries {
+            if tag == 273 {
+                encoded_entries.push((tag, typ, count, [0u8; 4], true));
+            } else if bytes.len() <= 4 {
+                let mut inline = [0u8; 4];
+                inline[..bytes.len()].copy_from_slice(&bytes);
+                encoded_entries.push((tag, typ, count, inline, false));
+            } else {
+                let off = (extra_base + extra.len()) as u32;
+                extra.extend_from_slice(&bytes);
+                encoded_entries.push((tag, typ, count, off.to_le_bytes(), false));
+            }
+        }
+        let strip_offset = (extra_base + extra.len()) as u32;
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"II");
+        buf.extend_from_slice(&42u16.to_le_bytes());
+        buf.extend_from_slice(&(ifd_offset as u32).to_le_bytes());
+        buf.extend_from_slice(&(encoded_entries.len() as u16).to_le_bytes());
+        for (tag, typ, count, val_bytes, is_strip_off) in encoded_entries {
+            buf.extend_from_slice(&tag.to_le_bytes());
+            buf.extend_from_slice(&typ.to_le_bytes());
+            buf.extend_from_slice(&count.to_le_bytes());
+            if is_strip_off {
+                buf.extend_from_slice(&strip_offset.to_le_bytes());
+            } else {
+                buf.extend_from_slice(&val_bytes);
+            }
+        }
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(&extra);
+        buf.resize(buf.len() + strip_len as usize, 0);
+        buf
+    }
+
+    #[test]
+    fn open_rejects_extreme_crop_origin_and_size_without_overflow() {
+        let big = (1u64 << 62) as f64;
+        let bytes = synth_dng_with_doubles(4, 4, None, Some([big, 0.0]), Some([big, 4.0]));
+        let err = Dng::open(&bytes, "big-crop.dng").expect_err("must reject 2^62 + 2^62 overflow");
+        assert_eq!(err.kind, "raw_decode", "unexpected error: {err:?}");
+        assert!(err.message.contains("DefaultCrop outside the ActiveArea"));
+    }
+
+    #[test]
+    fn open_rejects_extreme_active_area_without_overflow() {
+        let big = (1u64 << 62) as f64;
+        let bytes = synth_dng_with_doubles(4, 4, Some([0.0, -big, 4.0, big]), None, None);
+        let err =
+            Dng::open(&bytes, "big-active.dng").expect_err("must reject active area overflow");
+        assert_eq!(err.kind, "raw_decode", "unexpected error: {err:?}");
+        assert!(err.message.contains("ActiveArea"));
+    }
+
+    #[test]
+    fn open_rejects_active_plus_crop_origin_overflow() {
+        // active top=1024, crop_origin.y = 2^63 - 1024 (exact f64: 9223372036854774784)
+        let origin_y = ((1u64 << 63) - 1024) as f64;
+        let bytes = synth_dng_with_doubles(
+            4,
+            2048,
+            Some([1024.0, 0.0, 1028.0, 4.0]),
+            Some([0.0, origin_y]),
+            Some([4.0, 4.0]),
+        );
+        let err =
+            Dng::open(&bytes, "origin-sum.dng").expect_err("must reject top + origin overflow");
+        assert_eq!(err.kind, "raw_decode", "unexpected error: {err:?}");
+        assert!(err.message.contains("DefaultCrop outside the ActiveArea"));
     }
 }

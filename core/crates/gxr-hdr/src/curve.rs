@@ -172,7 +172,7 @@ pub fn compute_gain(
         yk = cy[cy.len() - 1];
         cx[cx.len() - 1]
     } else {
-        interp(yk, &cy, &cx, cy[0], cy[cy.len() - 1])
+        interp(yk, &cy, &cx, cx[0], cx[cx.len() - 1])
     };
     let (xk32, yk32, slope32) = (f32_of(xk), f32_of(yk), f32_of(p.hdr_slope));
     let mut delta64 = Vec::with_capacity(x.len());
@@ -298,4 +298,36 @@ pub fn quantise_gain(delta: &[f32], meta: &GainMeta) -> Vec<u8> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Params, compute_gain};
+
+    #[test]
+    fn low_knee_inverse_interp_clamps_to_cx_not_cy() {
+        let (h, w) = (12usize, 16usize);
+        let mut raw_y = Vec::with_capacity(h * w);
+        let mut sdr_y = Vec::with_capacity(h * w);
+        for band in 0..3 {
+            let (r, s) = match band {
+                0 => (1.0f32 / 256.0, 0.5f32),
+                1 => (1.0f32 / 128.0, 0.75f32),
+                _ => (1.0f32 / 64.0, 0.875f32),
+            };
+            for _ in 0..64 {
+                raw_y.push(r);
+                sdr_y.push(s);
+            }
+        }
+        let clip = vec![false; h * w];
+        let res =
+            compute_gain(&sdr_y, &raw_y, &clip, h, w, &Params::default()).expect("compute_gain");
+        let rendered = res.stats.render();
+        // First cx bin center is around -7.9375 -> -7.938; bug previously clamped to cy[0] = -1.0.
+        assert!(
+            rendered.contains("\"knee_raw_log2\":-7.938"),
+            "expected knee_raw_log2 clamped to cx[0] (-7.938), got {rendered}"
+        );
+    }
 }

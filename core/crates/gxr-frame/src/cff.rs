@@ -247,7 +247,10 @@ fn read_fd_select(data: &[u8], at: usize, glyphs: usize) -> Result<Vec<u8>, Core
             let ranges = uint(data, at + 1, 2)?;
             let mut first = uint(data, at + 3, 2)?;
             for r in 0..ranges {
-                let rec = at + 5 + 3 * r;
+                let rec = r
+                    .checked_mul(3)
+                    .and_then(|off| at.checked_add(3)?.checked_add(off))
+                    .ok_or_else(|| bad("CFF 表读不全"))?;
                 let fd = byte(data, rec + 2)?;
                 let next = uint(data, rec + 3, 2)?;
                 for slot in out.iter_mut().take(next.min(glyphs)).skip(first) {
@@ -725,5 +728,26 @@ impl Run<'_, '_> {
         }
         self.stack.clear();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_fd_select;
+
+    #[test]
+    fn fd_select_format3_single_range_at_table_end() {
+        // format=3, nRanges=1, range0=(first=0, fd=0), sentinel=1 (8 bytes exact)
+        let data = [3u8, 0, 1, 0, 0, 0, 0, 1];
+        let got = read_fd_select(&data, 0, 1).expect("single-range format 3 at end of buffer");
+        assert_eq!(got, vec![0]);
+    }
+
+    #[test]
+    fn fd_select_format3_multi_range_assigns_exact_fds() {
+        // format=3, nRanges=2, range0=(first=0, fd=3), range1=(first=2, fd=7), sentinel=5 (11 bytes exact)
+        let data = [3u8, 0, 2, 0, 0, 3, 0, 2, 7, 0, 5];
+        let got = read_fd_select(&data, 0, 5).expect("multi-range format 3");
+        assert_eq!(got, vec![3, 3, 7, 7, 7]);
     }
 }
