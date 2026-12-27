@@ -80,9 +80,11 @@ test('wallShelves preserves all 4 shelves including Looks and omits empty shelve
   assert.deepEqual(wallShelves({ builtin: [], looks: [], users: [] }), []);
 });
 
-test('hasNonRecipeVisualEdits detects LUT, curve, and adjust edits accurately', () => {
+test('hasNonRecipeVisualEdits detects LUT, creative, curve, and adjust edits accurately', () => {
   const zero = { exposure_ev: 0, contrast: 0, saturation: 0 };
   assert.equal(hasNonRecipeVisualEdits({ lut: null, hasCurve: false, knobs: zero }), false);
+  assert.equal(hasNonRecipeVisualEdits({ lut: null, hasCurve: false, knobs: zero, hasCreative: false }), false);
+  assert.equal(hasNonRecipeVisualEdits({ lut: null, hasCurve: false, knobs: zero, hasCreative: true }), true);
   assert.equal(hasNonRecipeVisualEdits({ lut: 'cube-sha', hasCurve: false, knobs: zero }), true);
   assert.equal(hasNonRecipeVisualEdits({ lut: null, hasCurve: true, knobs: zero }), true);
   assert.equal(hasNonRecipeVisualEdits({ lut: null, hasCurve: false, knobs: { ...zero, exposure_ev: 0.4 } }), true);

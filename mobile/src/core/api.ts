@@ -2,6 +2,7 @@
 
 import type { BakeMeta, RawLayout, Scene } from '../../../frontend/src/index';
 import type { UnitPack } from '../lib/calib';
+import type { CreativeSpec } from '../lib/creative_spec';
 import type { CropState } from '../lib/crop';
 import { DEFAULT_CALIB_SHA256, defaultCalibUrl } from '../lib/default_calib';
 import type { PhotoMeta } from '../lib/exif';
@@ -17,6 +18,16 @@ import type { ZipFail } from '../lib/zip';
 import { Pool } from './pool';
 import type { Lane } from './protocol';
 import type { BakeArgs, CalibCheckArgs, FrameLayoutArgs, FrameMetaArgs, LogoSaveArgs } from './protocol';
+
+/** 把裁切后的画布像素转给 Worker，原始 ImageData 的缓冲区随即失效。 */
+export async function applyCreative(image: ImageData, spec: CreativeSpec): Promise<ImageData> {
+  const { width, height, data } = image;
+  const buffer = data.buffer;
+  const reply = await workers().request('creative', buffer, [buffer], null, {
+    creative: { width, height, spec: JSON.stringify(spec) },
+  });
+  return new ImageData(new Uint8ClampedArray(reply.buffers[0]), width, height);
+}
 
 export interface Described {
   layout: RawLayout | null;

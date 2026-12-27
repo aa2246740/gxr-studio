@@ -1,7 +1,9 @@
-// 编辑一张：大照片舞台（纯黑底边到边）+ 固定 128pt 单带 + 4 工具底栏（配方 · 调整 · 裁剪 · 更多 + 存到相册）+ U1 顶栏与一键导出。
+// 编辑一张：大照片舞台（纯黑底边到边）+ 固定 128pt 单带 + 5 工具底栏（配方 · 调整 · 裁剪 · 边框 · 更多 + 存到相册）+ U1 顶栏与一键导出。
 // 拖滑块和切换工具时不重排舞台；顶栏与一键「存到相册」/ 就绪条衔接 U1。
 
 import type { Engine } from '../../../frontend/src/index';
+import { normalizeCreative } from '../lib/creative_spec';
+import { CreativeBand } from './creative_band';
 import { NEUTRAL_BAKE_KEY } from '../lib/neutral';
 import { AdjustView, toAdjust } from './adjust_view';
 import { CompareButton } from './compare_btn';
@@ -16,12 +18,12 @@ import { EditorBar, type BandTool, type BarTool } from './editor_bar';
 import { createHistWidget, editedFlagsOf, fitGpuCanvas, HistPoller, observeStageBox, syncEditorBarOrder, type HistWidget, type StageBoxCache } from './editor_hist';
 import { EditorHistoryController } from './editor_history_wire';
 import { createEditorIpadBridge, type EditorIpadBridge } from './editor_ipad_bridge';
-import { EditorMedia, NO_GPU_DETAIL, NO_GPU_RAW_DETAIL, NO_GPU_TITLE, type MediaMode } from './editor_media';
+import { EditorMedia, paintStageCaption, type MediaMode } from './editor_media';
 import { openExportOptions, startQuickExport, syncExportDock } from './export_ui';
 import { releaseFinishDrawResources } from './finish_draw';
 import { photoExportSize } from './frame_state';
 import { FrameView } from './frame_view';
-import { NO_PREVIEW_TEXT, noPreviewPlaceholder } from './gpu_loss';
+import { noPreviewPlaceholder } from './gpu_loss';
 import { createHdrPreview } from './hdr_hookup';
 import { isIpadLayout, loadIpadHist, openingTool, saveIpadHist, type LayoutMode } from './layout';
 import { lookCache } from './looks';
@@ -71,6 +73,7 @@ export class EditorView {
   private curves: CurvesView | null = null;
   private cropStage: CropStage | null = null;
   private frames: FrameView | null = null;
+  private creative: CreativeBand | null = null;
   private stampBand: StampBandView | null = null;
   private ipad: EditorIpadBridge | null = null;
   private layoutMode: LayoutMode = 'phone-portrait';
@@ -170,6 +173,7 @@ export class EditorView {
 
   destroy(): void {
     this.adjust?.destroy(); this.adjust = null; // 照片与历史仍有效时补提交未松手拖动
+    this.creative?.flush();
     this.thumbCap.flush();
     cancelHostSheets(this.shell);
     this.openGen += 1;
@@ -189,7 +193,7 @@ export class EditorView {
     this.ipad?.destroy(); this.scrubPill?.destroy(); this.decor?.destroy(); this.luts?.destroy(); this.bar?.destroy();
     this.stageZoom = this.cropStage = this.pvObserver = this.sharp = null;
     this.boxCache.pv = this.boxCache.stage = null;
-    this.recipes = this.adjust = this.curves = this.frames = this.stampBand = null;
+    this.recipes = this.adjust = this.curves = this.frames = this.stampBand = this.creative = null;
     this.ipad = this.band = this.bar = this.screen = this.stage = this.pv = null;
     this.scrubPill = this.decor = this.luts = null;
     this.media.reset();
@@ -251,7 +255,7 @@ export class EditorView {
       enterDrag: () => this.enterDrag(),
       leaveDrag: () => this.leaveDrag(),
       dragging: () => this.dragging,
-      requestHist: () => this.requestHist(),
+      requestHist: () => this.requestHist(), onStillPainted: () => this.decor?.onLookChanged(false),
       swipe: (id, dir) => this.api.swipe(id, dir),
       resetZoom: () => this.stageZoom?.reset(),
       onScrub,
@@ -450,14 +454,18 @@ export class EditorView {
       onRecipeFilter: () => this.recipes?.openFilter(),
     });
 
-    const recipeSlot = el('div', 'band-slot');
-    this.luts.panelEl().hidden = true;
-    recipeSlot.append(this.recipes.panelEl(), this.luts.panelEl());
-    const recipeHeadSlot = el('div', 'band-head-slot');
-    this.luts.headEl().hidden = true;
-    recipeHeadSlot.append(this.recipes.headEl(), this.luts.headEl());
-
-    band.register('recipe', recipeSlot, recipeHeadSlot);
+    band.registerRecipe(this.recipes, this.luts);
+    this.creative = new CreativeBand(photo, {
+      back: () => this.onBarTool('more'),
+      preview: () => this.push(),
+      commit: () => {
+        this.hdr.invalidate();
+        this.push();
+        this.updateEditedDots();
+        this.historyCtrl.record();
+      },
+    });
+    band.register('creative', this.creative.panel);
     band.register('adjust', this.adjust.panelEl(), this.adjust.headEl());
     band.register('crop', cropPanelEl, cropHeadEl ?? undefined);
     band.register('frame', this.frames.panelEl(), this.frames.headEl());
@@ -495,6 +503,7 @@ export class EditorView {
 
   private moreHooksOf(photo: Photo) {
     return {
+      onCreative: () => this.selectBandTool('creative', true),
       onFrame: () => this.selectBandTool('frame', true),
       onStamp: () => this.selectBandTool('stamp', true),
       onExport: () => { if (!openExportOptions(this.shell, [photo.id])) this.api.exportPhotos([photo.id]); },
@@ -577,17 +586,7 @@ export class EditorView {
 
   private setRecipeSub(sub: 'recipe' | 'lut'): void {
     this.recipeSub = sub;
-    if (this.recipes) {
-      if (sub === 'lut') this.recipes.exitFineTune();
-      this.recipes.panelEl().hidden = sub !== 'recipe';
-      this.recipes.headEl().hidden = sub !== 'recipe';
-    }
-    if (this.luts) {
-      this.luts.panelEl().hidden = sub !== 'lut';
-      this.luts.headEl().hidden = sub !== 'lut';
-      if (sub === 'lut') this.luts.tabOpened();
-    }
-    if (sub === 'recipe' && this.activeTool === 'recipe') this.recipes?.tabOpened(); // 配方参数页这时才露出来（「?」自己弹那一次）
+    this.band?.showRecipeSub(this.recipes, this.luts, sub);
     this.syncIpad(this.layoutMode, sub);
   }
 
@@ -689,6 +688,7 @@ export class EditorView {
   }
 
   private updateEditedDots(): void {
+    this.creative?.refresh();
     if (this.photo && this.bar) this.bar.setEdited(editedFlagsOf(this.photo));
     if (this.photo) { this.ipad?.refreshMore(this.photo); this.ipad?.syncExported([this.photo.id]); }
     this.navCtrl?.refresh(); this.adjust?.syncCurvesDot(); this.samePrev?.sync(); this.thumbCap.schedule();
@@ -714,7 +714,11 @@ export class EditorView {
   }
 
   private push(skipDecor = false): void {
-    if (!this.engine || !this.photo || this.mode === 'still') return;
+    if (!this.photo) return;
+    if (!this.engine || this.mode === 'still') {
+      void this.cropStage?.applyPreviewGeometry();
+      return;
+    }
     if (!this.dragging) this.fitStageCanvas();
     const knobs = this.holding ? zeroKnobs() : this.photo.knobs;
     const lut = this.holding ? null : this.lutToken;
@@ -724,6 +728,7 @@ export class EditorView {
       recipe: this.mode === 'raw' ? (this.holding ? NEUTRAL_BAKE_KEY : this.recipeKey) : null,
       lut,
       lutStrength: 1,
+      creative: this.holding ? null : normalizeCreative(this.photo.creative),
       curve: previewCurve(this.photo.curve, this.holding),
       adjust: toAdjust(knobs),
     });
@@ -740,13 +745,7 @@ export class EditorView {
 
   private renderStageLabel(): void {
     if (!this.stageLabel) return;
-    this.stageLabel.replaceChildren();
-    const noGpu = !this.engine && !this.holding && this.caption === NO_GPU_TITLE;
-    const rawOnly = noGpu && !this.photo?.jpg && !this.photo?.bitmap; // 舞台显示「预览不了」时，这里说同一句话
-    this.stageLabel.classList.toggle('nogpu', noGpu);
-    const text = this.holding ? '原图' : rawOnly ? NO_PREVIEW_TEXT : noGpu ? this.caption : this.lutLabel ? `LUT · ${this.lutLabel}${this.caption ? ` · ${this.caption}` : ''}` : this.caption;
-    if (text) this.stageLabel.append(el('span', 'tag neutral', text));
-    if (noGpu) this.stageLabel.append(el('span', 'nogpu-note', rawOnly ? NO_GPU_RAW_DETAIL : NO_GPU_DETAIL));
+    paintStageCaption(this.stageLabel, this.photo, this.engine, this.holding, this.caption, this.lutLabel);
     this.hdr.paintLabel(this.stageLabel, this.stage); this.navCtrl?.syncHdrNote(this.hdr.screenNoteText(), { autoShow: true });
   }
 

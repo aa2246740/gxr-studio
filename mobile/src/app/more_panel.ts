@@ -1,7 +1,8 @@
-// iPad / 电脑面板内联「更多」列表：不弹工作表，聚焦三项成品整理（边框、时间戳、导出选项），与手机「更多」一致。
+// iPad / 电脑面板内联「更多」列表：不弹工作表，聚焦四项成品整理（创意外观、边框、时间戳、导出选项），与手机「更多」一致。
 
 import { getActiveExportPreset } from '../lib/export_presets';
 import { FRAME_NAMES, stampSummary } from '../lib/frame_spec';
+import { creativeSummary } from './creative_band';
 import { button, el, icon } from './dom';
 import type { Photo } from './model';
 import type { MoreSheetHooks } from './more_sheet';
@@ -34,6 +35,7 @@ export class MorePanel {
     const presetText = getActiveExportPreset()?.name ?? '';
 
     const rows: Array<{ key: string; title: string; sub: string; run: () => void }> = [
+      { key: 'creative', title: '创意外观', sub: creativeSummary(photo), run: this.hooks.onCreative },
       { key: 'frame', title: '边框', sub: frameName, run: this.hooks.onFrame },
       { key: 'stamp', title: '时间戳', sub: stampText, run: this.hooks.onStamp },
       { key: 'export', title: '导出选项', sub: presetText ? `样式：${presetText}` : '', run: this.hooks.onExport },

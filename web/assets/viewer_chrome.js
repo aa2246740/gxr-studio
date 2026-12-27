@@ -26,6 +26,7 @@ export function paintTabMods(v, tabs) {
     || !!(g.straighten || g.vertical || g.horizontal || g.distortion || g.rotate || g.flip);
   const mods = {
     recipe: !!(ed && !isUntouchedPairRecipe(v) && (ed.recipe || ed.lut)),
+    creative: !!ed?.creative && ed.creative.kind !== 'none' && ed.creative.strength !== 0,
     adjust: adj,
     crop,
     frame: !!(ed && ed.frame && ed.frame.style !== 'none'),

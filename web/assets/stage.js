@@ -192,7 +192,8 @@ export function paintStage(view) {
       // 带边框的画面不做叠影淡入（叠影是整块铺满的，对不上边框里的照片位置）
       if (sameShape && keep.dataset.mode === mode && !keep.dataset.decor && !pv.dataset.decor) {
         // 旧图垫在下面，新图淡入（下面一直有画面，不会像整张蒙了一层灰）；淡入结束后拿掉旧图
-        const ghost = under.cloneNode();
+        // 旧图的 blob URL 已在换图时释放。直接移动已解码的节点，克隆会重新请求失效的 URL。
+        const ghost = under;
         ghost.className = 'pv-under';
         ghost.removeAttribute('style');
         pv.prepend(ghost);

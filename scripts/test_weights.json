@@ -68,6 +68,8 @@
     "tests/test_core_rlibs.py": 3.358,
     "tests/test_core_wasm_matches_native.py": 4.189,
     "tests/test_core_wasm_numbers.py": 1.843,
+    "tests/test_creative_gpu.py": 6.65,
+    "tests/test_creative_ui_browser.py": 63.48,
     "tests/test_crop.py": 1.335,
     "tests/test_crop_failure_notices.py": 1.692,
     "tests/test_crop_fit.py": 13.539,

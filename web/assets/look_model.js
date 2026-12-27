@@ -77,7 +77,7 @@ export function groupComputer(mine, unit, photoUnit) {
 // 这张卡片的配方（底子和档位）、LUT、调整、曲线、几何、裁切。
 // 不在里面的（换标签、选中哪张卡、边框、时间戳、别的卡片的档位、撤销记录）不会让卡片重画。
 export function sharedKey(ctx) {
-  return JSON.stringify([ctx.photoId, ctx.dataVersion ?? '', ctx.way, ctx.aspect ?? null, ctx.edge, ctx.lut || null, ctx.adjust, ctx.curve || null, ctx.geometry || null, ctx.crop || null]);
+  return JSON.stringify([ctx.photoId, ctx.dataVersion ?? '', ctx.way, ctx.aspect ?? null, ctx.edge, ctx.lut || null, ctx.adjust, ctx.curve || null, ctx.geometry || null, ctx.crop || null, ctx.creative ?? null]);
 }
 
 export function cardKey(shared, recipe) {

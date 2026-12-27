@@ -1,6 +1,7 @@
 // 配方墙单 DOM 入口按钮与宿主生命周期控制：严格维持全页至多 1 个 [data-act="recipe-wall"]，不可用或 LUT 子模式时彻底摘除。
 
 import type { Engine, Geometry } from '../../../frontend/src/index';
+import { normalizeCreative } from '../lib/creative_spec';
 import { curveJson } from '../lib/export_request';
 import type { Card, Shelf } from '../lib/recipes';
 import { canOpenRecipeWall, hasNonRecipeVisualEdits } from '../lib/recipe_wall_state';
@@ -76,6 +77,7 @@ export function photoHasBaseNoteEdits(photo: Photo): boolean {
     lut: photo.lut,
     hasCurve: curveJson(photo.curve) !== null,
     knobs: photo.knobs as unknown as Record<string, number>,
+    hasCreative: normalizeCreative(photo.creative) !== null,
   });
 }
 

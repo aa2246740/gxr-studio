@@ -598,7 +598,8 @@ export async function renderCardThumb(opts: CardThumbRunnerOpts): Promise<void> 
   if (!opts.alive()) return;
   const out = await opts.engine.thumb({
     source: opts.source,
-    look: { recipe: gpu, lut: null, lutStrength: 1, curve: null, adjust: opts.adjust },
+    // 移动端配方卡按 32 MiB 缓存上限仅绘配方基色（不叠加 LUT / 创意 / 曲线 / 调整），配方墙有对应说明。
+    look: { recipe: gpu, lut: null, lutStrength: 1, creative: null, curve: null, adjust: opts.adjust },
     geometry,
     aspect: null,
     maxEdge: currentCardBakeEdge(),

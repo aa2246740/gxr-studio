@@ -405,6 +405,7 @@ export function route(view, ctx, rerun) {
     lutGr4Bridge: !!ed.lutGr4Bridge,
     adjust: ctx.adjust,
     curve: ctx.curve,
+    creative: ed.creative ?? null,
   });
   const g = normalGeometry(ctx.geometry);
   engine.setGeometry({ ...g, box: ctx.stage === 'final' ? box.box : null });
@@ -447,6 +448,7 @@ export function route(view, ctx, rerun) {
     !!ed.lutGr4Bridge,
     ctx.adjust,
     ctx.curve,
+    ed.creative ?? null,
     g,
     ctx.stage === 'final' ? box.box : null,
     view.gpuAspect,
@@ -678,6 +680,7 @@ export async function lookThumb(view, ctx, recipe, edge, still = () => true) {
       lutStrength: 1,
       adjust: ctx.adjust,
       curve: ctx.curve,
+      creative: ed.creative ?? null,
     },
     geometry: { ...g, box: box.box },
     aspect: view.gpuAspect || null,

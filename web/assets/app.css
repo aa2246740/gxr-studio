@@ -447,8 +447,9 @@ select { appearance: none; -webkit-appearance: none; padding-right: 26px;
 
 /* 右侧面板：工具标签 | 内容 | 固定底栏 */
 .panel { display: grid; grid-template-rows: auto var(--h-tooltabs) minmax(0, 1fr) auto; min-height: 0; min-width: 0; background: var(--surface-panel); border-left: 1px solid var(--line-subtle); overflow: hidden; }
-.tooltabs { display: grid; grid-template-columns: repeat(6, 1fr); padding: 4px 8px 0; border-bottom: 1px solid var(--line-subtle); }
+.tooltabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 4px 8px 0; border-bottom: 1px solid var(--line-subtle); }
 .tooltabs button {
+  padding-inline: 0; white-space: nowrap;
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0;
   border: 0; background: transparent; color: var(--text-2); font: var(--fw-medium) var(--fs-small)/1 var(--font-ui); border-radius: var(--r-md) var(--r-md) 0 0;
   transition: color var(--dur-fast), background-color var(--dur-fast);
@@ -460,7 +461,7 @@ select { appearance: none; -webkit-appearance: none; padding-right: 26px;
   transform: scaleX(0); transition: transform var(--dur-base) var(--ease-standard);
 }
 .tooltabs button[aria-selected="true"]::after { transform: scaleX(1); }
-.tooltabs button .mod { position: absolute; top: 7px; right: 12px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-text); }
+.tooltabs button .mod { position: absolute; top: 7px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-text); }
 .panel-body { overflow-y: auto; min-height: 0; padding: 4px 0 12px; scrollbar-gutter: stable; }
 .panel-body > [role="tabpanel"] { padding: 8px var(--sp-4) 0; }
 .panel-body > [role="tabpanel"]:not([hidden]) { animation: fadein var(--dur-base) var(--ease-standard); }
@@ -768,3 +769,14 @@ table.keys h4, .keys-group { margin: 14px 0 6px; font: var(--fw-semibold) var(--
   .stage-progress::after, .progress.indet > i { animation: none !important; left: 0; width: 100%; opacity: .6; }
   .btn[aria-busy="true"]::after, .cardchip .ring.indet { animation: none !important; }
 }
+
+/* 创意外观 */
+.creative-panel { gap: 12px; }
+.creative-panel .seg button { padding-inline: 4px; height: 32px; }
+.creative-controls:not([hidden]) { display: grid; gap: 8px; }
+.creative-controls .sec { margin-top: 0; }
+.creative-controls input[type=range] { width: 100%; margin: 0; accent-color: var(--text-1); }
+.creative-controls input[type=number] { width: 84px; font-variant-numeric: tabular-nums; }
+.creative-value { margin-left: auto; font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.creative-marks { display: flex; justify-content: space-between; padding: 0 5px; font-size: var(--fs-small); color: var(--text-3); }
+.creative-panel .fine { line-height: 1.6; }

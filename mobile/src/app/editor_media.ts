@@ -6,6 +6,8 @@ import { NEUTRAL_BAKE_KEY } from '../lib/neutral';
 import { currentCardBakeEdge } from './layout';
 import { toAdjust } from './adjust_view';
 import { noteJpgSource } from './edited_thumb_render';
+import { el } from './dom';
+import { NO_PREVIEW_TEXT } from './gpu_loss';
 import type { CropStage } from './crop_stage';
 import { isGone, zeroKnobs, type AppApi, type Photo } from './model';
 
@@ -16,6 +18,18 @@ export const NO_GPU_TITLE = '这个浏览器现在用不了显卡预览';
 export const NO_GPU_DETAIL = '预览只显示相机 JPG，导出仍会套用配\u2060方\u2060和\u00a0LUT';
 /** 只有 RAW 的照片没有相机 JPG 可显示：舞台下面的第二行（导出走核心，不用显卡，照样套配方）。 */
 export const NO_GPU_RAW_DETAIL = '导出仍会套用配方';
+
+export function paintStageCaption(
+  label: HTMLElement, photo: Photo | null, engine: Engine | null, holding: boolean, caption: string, lutLabel: string | null,
+): void {
+  label.replaceChildren();
+  const noGpu = !engine && !holding && caption === NO_GPU_TITLE;
+  const rawOnly = noGpu && !photo?.jpg && !photo?.bitmap; // 舞台显示「预览不了」时，这里说同一句话
+  label.classList.toggle('nogpu', noGpu);
+  const text = holding ? '原图' : rawOnly ? NO_PREVIEW_TEXT : noGpu ? caption : lutLabel ? `LUT · ${lutLabel}${caption ? ` · ${caption}` : ''}` : caption;
+  if (text) label.append(el('span', 'tag neutral', text));
+  if (noGpu) label.append(el('span', 'nogpu-note', rawOnly ? NO_GPU_RAW_DETAIL : NO_GPU_DETAIL));
+}
 
 export interface EditorMediaCallbacks {
   api(): AppApi;
@@ -230,7 +244,7 @@ export class EditorMedia {
       if (alive()) this.cb.setNeutralRecipe(photo.neutral.bitmap);
       return;
     }
-    const look = { recipe: NEUTRAL_BAKE_KEY, lut: null, lutStrength: 1, curve: null, adjust: toAdjust(zeroKnobs()) };
+    const look = { recipe: NEUTRAL_BAKE_KEY, creative: null, lut: null, lutStrength: 1, curve: null, adjust: toAdjust(zeroKnobs()) };
     const { geometry } = await cropStage.resolveBoxGeometry(photo);
     if (!alive()) return;
     const out = await engine.thumb({ source: key, look, geometry, aspect: null, maxEdge: currentCardBakeEdge() });

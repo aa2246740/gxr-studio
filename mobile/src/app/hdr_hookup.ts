@@ -60,6 +60,7 @@ export function createHdrPreview(host: {
     recipe: host.mode() === 'raw' ? (host.holding() ? NEUTRAL_BAKE_KEY : host.recipeKey()) : null,
     lut: host.holding() ? null : host.lutToken(),
     lutStrength: 1,
+    creative: null, // 拟合只读几何和创意之前的底图。
     curve: previewCurve(host.photo()?.curve, host.holding()),
     adjust: toAdjust(host.holding() ? zeroKnobs() : host.knobs()),
   });

@@ -35,6 +35,7 @@ import {
   type Size,
   type View,
 } from '../lib/crop_view';
+import { StillPreview } from './still_preview';
 import { CropInteraction } from './crop_interaction';
 import { CropPanel } from './crop_panel';
 import { el } from './dom';
@@ -73,6 +74,7 @@ export interface CropStageHost {
   requestHist(): void;
   swipe(id: string, dir: -1 | 1): void;
   onCommitted(photo: Photo, changed: boolean): void;
+  onStillPainted?(): void;
   restLabelText(): string;
   resetZoom?(): void;
   onScrub?(text: string | null): void;
@@ -147,6 +149,7 @@ export class CropStage {
   }
 
   destroy(): void {
+    this.stillPreview.reset();
     this.destroyed = true;
     this.geoSeq += 1;
     this.exportSize = null;
@@ -304,53 +307,25 @@ export class CropStage {
     };
   }
 
+  private readonly stillPreview = new StillPreview();
+
   paintStill(bitmap: ImageBitmap | null): void {
     const still = this.host.stillCanvas();
     const placeholder = this.host.placeholderEl();
     if (!still) return;
     if (!bitmap) {
+      this.stillPreview.reset();
       still.hidden = true;
       return;
     }
     if (placeholder) placeholder.hidden = true;
     still.hidden = false;
-    const angle = this.liveStraighten();
     const photo = this.host.photo();
-    const crop = !this.host.active() ? photo?.crop : null;
-    const rect = crop ? rectFromArray(crop.rect) : null;
-    const srcW = bitmap.width;
-    const srcH = bitmap.height;
-    const frame = photo?.frame;
-    const useFrame =
-      Boolean(frame && frame.width > 0 && frame.height > 0 && srcW > 0 && srcH > 0) &&
-      (frame!.width >= frame!.height) === (srcW >= srcH) &&
-      Math.abs((frame!.width / frame!.height) / (srcW / srcH) - 1) <= 0.02;
-    const refW = useFrame ? frame!.width : srcW;
-    const refH = useFrame ? frame!.height : srcH;
-    // 无 GPU 时先画 360px 缩略图再换清图：WebKit 对 resizeWidth 向上取整高度会导致两帧宽高比差约 0.3%（iPad 上跳 2 px）。
-    // 按文件头真实尺寸锁住虚拟画布比例，提锐、导出与旋转前后位移均 <= 1 px。
-    const targetLong = useFrame ? Math.max(srcW, srcH, Math.min(1024, Math.max(refW, refH))) : Math.max(srcW, srcH);
-    const scale = targetLong / Math.max(1, refW, refH);
-    const baseW = refW * scale;
-    const baseH = refH * scale;
-    const bx = rect ? rect.x * baseW : 0;
-    const by = rect ? rect.y * baseH : 0;
-    const bw = rect ? Math.max(1, Math.round(rect.w * baseW)) : Math.max(1, Math.round(baseW));
-    const bh = rect ? Math.max(1, Math.round(rect.h * baseH)) : Math.max(1, Math.round(baseH));
-    still.width = bw;
-    still.height = bh;
-    const ctx = still.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, bw, bh);
-    if (Math.abs(angle) < 1e-6 && !rect) {
-      ctx.drawImage(bitmap, 0, 0, bw, bh);
-      return;
+    if (photo) {
+      this.stillPreview.paint(still, bitmap, photo, this.liveStraighten(), this.host.active(), this.host.holding(), () => {
+        this.host.onStillPainted?.();
+      });
     }
-    ctx.save();
-    ctx.translate(baseW / 2 - bx, baseH / 2 - by);
-    if (Math.abs(angle) >= 1e-6) ctx.rotate((angle * Math.PI) / 180);
-    ctx.drawImage(bitmap, -baseW / 2, -baseH / 2, baseW, baseH);
-    ctx.restore();
   }
 
   paintTabDot(): void {

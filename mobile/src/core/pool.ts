@@ -54,6 +54,7 @@ type RequestExtra = Pick<
   | 'frameLayout'
   | 'logoSave'
   | 'geom'
+  | 'creative'
   | 'finalBox'
   | 'sizes'
   | 'lutImport'
@@ -76,6 +77,7 @@ const EAGER_WASM_OPS: ReadonlySet<CoreOp> = new Set([
   'frame-layout',
   'geom-crop-write',
   'geom-geometry-write',
+  'creative',
   'geom-final-box',
   'export-output-sizes',
   'hdr-preview-grid',
