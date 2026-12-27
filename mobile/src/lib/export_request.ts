@@ -81,6 +81,9 @@ export function curveJson(curves: CurveMap | null | undefined): CurveMap | null 
   return Object.keys(out).length ? out : null;
 }
 
+import { normalizeCreative, type CreativeSpec } from './creative_spec.ts';
+export { normalizeCreative, type CreativeSpec };
+
 /** 拼请求要的那部分照片状态。 */
 export interface RequestPhoto {
   stem: string;
@@ -101,6 +104,7 @@ export interface RequestPhoto {
   knobs: KnobValues;
   /** 桌面 sidecar 的 `curve`。null 是没调过（恒等）。 */
   curve?: CurveMap | null;
+  creative?: CreativeSpec | null;
   frame?: Frame | null;
   geometry?: GeometryState;
   crop?: CropState | null;
@@ -268,7 +272,7 @@ export function mapInkError(err: unknown): { kind: 'trap' | 'core'; code: string
 }
 
 /**
- * 桌面 sidecar 里这张照片的编辑（`render/edits.write` 写出的那几块）：`recipe`（带 `memory`）、`lut`、`adjust`、`curve`、`geometry`、`crop`、`border`、`stamp`。
+ * 桌面 sidecar 里这张照片的编辑（`render/edits.write` 写出的那几块）：`recipe`（带 `memory`）、`lut`、`adjust`、`curve`、`creative`、`geometry`、`crop`、`border`、`stamp`。
  * 没动过的照片是 `{}`。恒等曲线不写 `curve`。
  */
 export function buildSide(photo: RequestPhoto, cards: readonly Card[]): Record<string, unknown> {
@@ -291,6 +295,8 @@ export function buildSide(photo: RequestPhoto, cards: readonly Card[]): Record<s
   if (adjust) side.adjust = adjust;
   const curve = curveJson(photo.curve);
   if (curve) side.curve = curve;
+  const creative = normalizeCreative(photo.creative);
+  if (creative) side.creative = creative;
   const geom = photo.geometry ? geometrySidecar(photo.geometry.straighten) : null;
   if (geom) side.geometry = geom;
   if (photo.crop) side.crop = cloneCrop(photo.crop);

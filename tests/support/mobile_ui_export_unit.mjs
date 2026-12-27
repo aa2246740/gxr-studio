@@ -67,6 +67,16 @@ test('untouched photo: empty sidecar, camera JPG decoded, no entry', () => {
   assert.equal(req.buildRequest(photo(), CARDS, OPTS, 'x', 'desktop pin').binding, 'desktop pin');
 });
 
+test('creative export keeps a snapshot and leaves identity edits out of the sidecar', () => {
+  const creative = { kind: 'light_leak', strength: 49, seed: 65535 };
+  const request = req.buildRequest(photo({ creative }), CARDS, OPTS, 'b');
+  assert.deepEqual(request.side, { creative: { kind: 'light_leak', level: 2, strength: 49, seed: 65535 } });
+  creative.seed = 1;
+  assert.equal(request.side.creative.seed, 65535);
+  assert.deepEqual(req.buildSide(photo({ creative: { kind: 'none' } }), CARDS), {});
+  assert.deepEqual(req.buildSide(photo({ creative: { kind: 'hdf', strength: 0 } }), CARDS), {});
+});
+
 test('tiers follow the desktop SIZE_TIERS and QUALITY_TIERS', () => {
   const pairs = [['original', undefined], ['large', 3000], ['medium', 2048], ['small', 1600]];
   for (const [size, edge] of pairs) assert.equal(req.buildRequest(photo(), CARDS, { size, quality: 'high' }, 'b').longEdge, edge);

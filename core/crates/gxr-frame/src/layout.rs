@@ -321,6 +321,7 @@ pub fn frame_layout(
         mark,
     };
     let raw = match spec.style.as_str() {
+        "camera_white" | "camera_film" => frame_new_b::camera_overlay(w, h, &spec.style)?,
         "gallery" => frame_styles::gallery(w, h, ratio, &spec.color, &spec.weight)?,
         "leica" => frame_styles::leica(w, h, meta, ratio, m, spec, kind != "none", kw)?,
         "hasselblad" => frame_styles::hasselblad(w, h, meta, ratio, m, spec, kw)?,

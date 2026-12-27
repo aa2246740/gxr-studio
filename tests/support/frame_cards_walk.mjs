@@ -28,7 +28,7 @@ async function inPage() {
     { kind: 'portrait', photo: find('R0000105'), preset: 'original', rect: [0, 0, 1, 1] },
     { kind: 'xpan', photo: find('R0000103'), preset: 'xpan-65-24', rect: [0, 0.25, 1, 0.49] },
   ];
-  const styles = ['none', 'leica', 'blur_fill', 'gallery', 'hasselblad', 'instant', 'film', 'thin_keyline', 'cinema', 'exhibition_label', 'slide_mount', 'darkroom', 'postage_stamp'];
+  const styles = ['none', 'leica', 'blur_fill', 'gallery', 'hasselblad', 'instant', 'film', 'thin_keyline', 'cinema', 'exhibition_label', 'slide_mount', 'darkroom', 'postage_stamp', 'camera_white', 'camera_film'];
   const { selectFrame } = await import('/assets/finish.js');
   const card = (style) => document.querySelector(`.fcard[data-style="${style}"]`);
   const canvases = () => [...document.querySelectorAll('.fcard canvas')];
@@ -72,7 +72,7 @@ async function inPage() {
     location.hash = '#/photo/' + item.photo.id;
     await until(() => currentView()?.photo.id === item.photo.id && currentView()?.ed && !currentView().ed.loading);
     document.querySelector('#tab-frame').click();
-    await until(() => canvases().length === 13);
+    await until(() => canvases().length === styles.length);
     await photoSize(currentView()).promise;
     await quiet();
     out.navigation.push({ kind: item.kind, key: currentView().cardBase.key, id: item.photo.id, signature: signature(canvases()[0]) });
@@ -92,6 +92,7 @@ async function inPage() {
       const [w, h] = photoSize(view).value.photo;
       const reference = photoPixels(canvases()[0], null, w, h);
       const sample = { kind: item.kind, ratio, photo: [w, h], meta: view.ed.meta.frame, cards: [], stages: [], params: [], ms };
+      sample.spec = { ...view.ed.frame };
       for (const style of styles) {
         const button = card(style);
         const canvas = button.querySelector('canvas');
@@ -131,7 +132,9 @@ async function inPage() {
         const selected = document.querySelector('.fcard[aria-pressed="true"] canvas');
         sample.stages.push({ style, card: box(selected), stage: box(document.querySelector('.pv.framed')) });
       }
-      sample.spec = { ...view.ed.frame };
+      // 机内边框固定使用原比例，下一次改比例前回到常规边框。
+      card('gallery').click();
+      await raf();
       sample.clickRenders = window.__fetchLog.renders - renders;
       out.samples.push(sample);
     }
@@ -213,7 +216,7 @@ async function inPage() {
       await until(()=>currentView().ed.urls.final!==oldUrl&&document.querySelector('.pv-img')?.src===currentView().ed.urls.final&&document.querySelector('.pv-img')?.complete);
       await quiet();await raf();
       const after=[...document.querySelector('.pv-deco').getContext('2d').getImageData(0,0,1,1).data];
-      document.querySelector('#tab-frame').click();await until(()=>canvases().length===13);await raf();
+      document.querySelector('#tab-frame').click();await until(()=>canvases().length === styles.length);await raf();
       out.editedBlur.push({before,after,keyChanged:currentView().cardBase.key!==oldKey,
         card:[...card('blur_fill').querySelector('canvas').getContext('2d').getImageData(0,0,1,1).data]});
     }

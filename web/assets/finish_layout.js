@@ -110,6 +110,9 @@ export function resolveLogo(spec, logos = null) {
 
 export function frameLayout(w, h, spec, meta, m, logos = null) {
   if (spec.style === 'none') return null;
+  if (spec.style === 'camera_white' || spec.style === 'camera_film') {
+    return newStyles.cameraOverlay(w, h, spec.style);
+  }
   const ratio = OUTPUT_RATIOS[spec.output_ratio ?? '3:4'] || null;
   const added = { thin_keyline: newStyles.thinKeyline, exhibition_label: newStyles.exhibitionLabel, blur_fill: newStyles.blurFill, cinema: newStyles.cinema, slide_mount: newStyles.slideMount, darkroom: newStyles.darkroom, postage_stamp: newStyles.postageStamp };
   const build = plain[spec.style] || objects[spec.style] || added[spec.style];

@@ -602,3 +602,51 @@ pub fn postage_stamp(
     };
     solve(&unit, ratio, w, &s)
 }
+
+/// Fixed-size camera borders. Round the absolute position of each hole to avoid pitch drift.
+pub fn camera_overlay(w: i64, h: i64, style: &str) -> Result<FrameLayout, CoreError> {
+    let short = w.min(h);
+    let long = w.max(h);
+    let mut items = Vec::new();
+    let mut rect = |x, y, width, height, grey, radius| {
+        items.push(obj(vec![
+            ("k", text("rect")),
+            ("x", int(x)),
+            ("y", int(y)),
+            ("w", int(width)),
+            ("h", int(height)),
+            ("fill", rgb([grey; 3])),
+            ("radius", int(radius)),
+        ]));
+    };
+    if style == "camera_white" {
+        let edge = round(f(short) * 64.0 / 2848.0)?.max(1);
+        rect(0, 0, w, edge, 248, 0);
+        rect(0, h - edge, w, edge, 248, 0);
+        rect(0, 0, edge, h, 248, 0);
+        rect(w - edge, 0, edge, h, 248, 0);
+    } else {
+        let strip = round(f(short) * 128.0 / 2848.0)?.max(4).min(short);
+        let hole_w = round(f(long) * 64.0 / 4288.0)?.max(1);
+        let hole_h = round(f(short) * 96.0 / 2848.0)?.max(1);
+        let inset = round(f(short) * 16.0 / 2848.0)?;
+        let radius = round(f(short) * 8.0 / 2848.0)?.max(1);
+        for start in [0, short - strip] {
+            if w >= h {
+                rect(0, start, w, strip, 0, 0);
+            } else {
+                rect(start, 0, strip, h, 0, 0);
+            }
+            for index in 0..28 {
+                let along = round(f(60 + index * 152) * f(long) / 4288.0)?.min(long - hole_w);
+                if w >= h {
+                    rect(along, start + inset, hole_w, hole_h, 208, radius);
+                } else {
+                    rect(start + inset, along, hole_h, hole_w, 208, radius);
+                }
+            }
+        }
+    }
+    let unit = make_unit(w, h, (0, 0), w, h, vec![], items, [255; 3]);
+    crate::frame_core::assemble(&unit, w, h, 0, 0, true)
+}

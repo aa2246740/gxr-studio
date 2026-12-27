@@ -904,7 +904,7 @@ try {
     }
 
     // =========================================================================
-    // S1-4: Style cards complete 13/13 despite no-op backdropUpdated(), & redraw on same-size swap
+    // S1-4: Style cards complete 15/15 despite no-op backdropUpdated(), & redraw on same-size swap
     // =========================================================================
     {
       const shell = document.createElement('div');
@@ -962,12 +962,12 @@ try {
         }
         const renderedMid = fv.panelEl().querySelectorAll('.rc .th.fr:not(.skel)').length;
         assert(renderedMid === 3, `S1-4: expected 3 cards rendered in batch 1, got ${renderedMid}`);
-        // Trigger no-op backdropUpdated & refresh mid-batch -> must NOT stall at 3/13!
+        // Trigger no-op backdropUpdated & refresh mid-batch -> must NOT stall at 3/15!
         fv.backdropUpdated();
         fv.refresh();
         flushRafs();
         const renderedEnd = fv.panelEl().querySelectorAll('.rc .th.fr:not(.skel)').length;
-        assert(renderedEnd === 13, `S1-4: all 13 cards must finish painting after no-op refresh, got ${renderedEnd}`);
+        assert(renderedEnd === 15, `S1-4: all 15 cards must finish painting after no-op refresh, got ${renderedEnd}`);
 
         // Swap same-size 128x96 red backdrop -> 128x96 blue backdrop with updated key
         bctx.fillStyle = 'rgb(20, 40, 220)';

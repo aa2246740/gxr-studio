@@ -7,6 +7,7 @@
 //! [`source`] and [`pipeline`] (`export_prepare` / `export_complete` / `output_sizes`).
 #![forbid(unsafe_code)]
 
+pub mod creative;
 pub mod hdr_track;
 pub mod meta;
 pub mod off_image;

@@ -5,6 +5,7 @@
 
 import { cloneCrop, type CropState, type GeometryState } from './crop.ts';
 import { normalizePick, type PickStatus } from './cull.ts';
+import { normalizeCreative, type CreativeSpec } from './creative_spec.ts';
 import { curveJson, type CurveMap } from './export_request.ts';
 import {
   DEFAULT_FRAME,
@@ -60,6 +61,7 @@ export interface DraftPhotoLike {
   lut: string | null;
   knobs: Record<KnobKey, number>;
   curve: CurveMap | null;
+  creative?: CreativeSpec | null;
   geometry: GeometryState;
   crop: CropState | null;
   border: FrameSpec;
@@ -83,6 +85,7 @@ export interface EditDraftEntry {
   lut?: string | null;
   knobs?: Partial<Record<KnobKey, number>>;
   curve?: CurveMap | null;
+  creative?: CreativeSpec | null;
   straighten?: number;
   crop?: CropState | null;
   border?: FrameSpec;
@@ -198,6 +201,11 @@ export function buildDraftEntry(photo: DraftPhotoLike, now = Date.now()): EditDr
     entry.curve = curve;
     hasAny = true;
   }
+  const creative = normalizeCreative(photo.creative);
+  if (creative) {
+    entry.creative = creative;
+    hasAny = true;
+  }
   const straighten = Number(photo.geometry?.straighten ?? 0) || 0;
   if (Math.abs(straighten) > 1e-4) {
     entry.straighten = straighten;
@@ -301,6 +309,11 @@ function sanitizeEntry(raw: unknown): EditDraftEntry | null {
       out.curve = c;
       hasAny = true;
     }
+  }
+  const creative = normalizeCreative(o.creative);
+  if (creative) {
+    out.creative = creative;
+    hasAny = true;
   }
   if (typeof o.straighten === 'number' && Number.isFinite(o.straighten) && Math.abs(o.straighten) > 1e-4) {
     out.straighten = Math.max(-45, Math.min(45, o.straighten));
@@ -441,6 +454,10 @@ export function applyDraftToPhoto(
     photo.curve = curveJson(entry.curve);
     if (photo.curve) applied = true;
   }
+  if (entry.creative) {
+    photo.creative = normalizeCreative(entry.creative);
+    if (photo.creative) applied = true;
+  }
   if (entry.straighten !== undefined && Math.abs(entry.straighten) > 1e-4) {
     photo.geometry = { straighten: entry.straighten };
     applied = true;
@@ -557,6 +574,7 @@ function editFieldsApplicableTo(photo: DraftPhotoLike, entry: EditDraftEntry): b
   if (entry.lut) return true;
   if (entry.knobs && Object.keys(entry.knobs).length > 0) return true;
   if (entry.curve) return true;
+  if (entry.creative) return true;
   if (entry.straighten !== undefined && Math.abs(entry.straighten) > 1e-4) return true;
   if (entry.crop) return true;
   if (entry.border && entry.border.style !== 'none') return true;

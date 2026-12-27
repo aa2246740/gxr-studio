@@ -14,6 +14,7 @@ import { DEFAULT_FRAME, DEFAULT_STAMP, normalizeFrame, normalizeStamp, type Fram
 import type { Frame } from './photo_size';
 import type { GroupId, Outcome, Skip, UndoCounts } from './paste_text';
 import type { Knobs } from '../app/model';
+import { normalizeCreative, type CreativeSpec } from './creative_spec.ts';
 import { CURVE_LABELS, curveJson, type CurveMap } from './export_request';
 
 function zeroGeometry(): GeometryState {
@@ -52,6 +53,8 @@ export interface Editable {
   knobs: KnobMap;
   /** 曲线。没有这个字段的旧对象，套用和撤销都不碰它。 */
   curve?: CurveMap | null;
+  /** 创意效果。没有这个字段的旧对象，套用和撤销都不碰它。 */
+  creative?: CreativeSpec | null;
   frame?: Frame | null;
   geometry?: GeometryState;
   crop?: CropState | null;
@@ -69,6 +72,8 @@ export interface Clip {
   knobs: KnobMap | null;
   /** 复制了调整组才有。null 是恒等，套用时清掉目标的曲线。 */
   curve?: CurveMap | null;
+  /** 复制了创意组才有。null 表示清空创意效果。 */
+  creative?: CreativeSpec | null;
   geometry: GeometryState | null;
   crop: { preset: string; rect: [number, number, number, number] } | null;
   border?: FrameSpec | null;
@@ -125,6 +130,7 @@ export interface Before {
   memory: Levels;
   knobs: KnobMap;
   curve?: CurveMap | null;
+  creative?: CreativeSpec | null;
   geometry?: GeometryState;
   crop?: CropState | null;
   border?: FrameSpec;
@@ -146,6 +152,7 @@ export function snapshot(photo: Editable): Before {
     memory: cloneLevels(photo.memory),
     knobs: { ...photo.knobs },
     ...('curve' in photo ? { curve: curveJson(photo.curve) } : {}),
+    ...('creative' in photo ? { creative: normalizeCreative(photo.creative) } : {}),
     ...(photo.geometry !== undefined ? { geometry: { straighten: photo.geometry.straighten } } : {}),
     ...('crop' in photo ? { crop: cloneCrop(photo.crop ?? null) } : {}),
     ...(photo.border !== undefined ? { border: { ...photo.border } } : {}),
@@ -197,6 +204,11 @@ export function stampIsSet(photo: Editable): boolean {
   return Boolean(photo.stamp && photo.stamp.enabled);
 }
 
+/** 创意组「设置过」：非关闭且强度非 0。 */
+export function creativeIsSet(photo: Editable): boolean {
+  return normalizeCreative(photo.creative) !== null;
+}
+
 /** 这张照片里有设置、可以复制的组（`groupsPresent`）。 */
 export function groupsPresent(photo: Editable): GroupId[] {
   const out: GroupId[] = [];
@@ -206,6 +218,7 @@ export function groupsPresent(photo: Editable): GroupId[] {
   if (cropIsSet(photo)) out.push('crop');
   if (frameIsSet(photo)) out.push('frame');
   if (stampIsSet(photo)) out.push('stamp');
+  if (creativeIsSet(photo)) out.push('creative');
   return out;
 }
 
@@ -226,6 +239,7 @@ export function copyFrom(photo: Editable, stem: string, groups: readonly GroupId
     lut: hasRecipe ? (photo.lut ?? null) : null,
     knobs: copied.includes('adjust') ? { ...photo.knobs } : null,
     ...(copied.includes('adjust') ? { curve: curveJson(photo.curve) } : {}),
+    ...(copied.includes('creative') ? { creative: normalizeCreative(photo.creative) } : {}),
     geometry: copied.includes('geometry') ? { straighten: photo.geometry?.straighten ?? 0 } : null,
     crop: copied.includes('crop') && photo.crop ? { preset: photo.crop.preset, rect: [...photo.crop.rect] } : null,
     border: copied.includes('frame') && photo.border ? { ...normalizeFrame(photo.border) } : null,
@@ -242,6 +256,7 @@ function carries(clip: Clip, group: GroupId): boolean {
   if (group === 'crop') return clip.crop !== null;
   if (group === 'frame') return (clip.border ?? null) !== null;
   if (group === 'stamp') return (clip.stamp ?? null) !== null;
+  if (group === 'creative') return 'creative' in clip;
   return false;
 }
 
@@ -250,6 +265,7 @@ interface Changes {
   lut?: string | null;
   knobs?: KnobMap;
   curve?: CurveMap | null;
+  creative?: CreativeSpec | null;
   border?: FrameSpec;
   stamp?: StampSpec;
 }
@@ -319,11 +335,13 @@ export function planOne(target: Target, clip: Clip, groups: readonly GroupId[], 
   Object.assign(changes, takeAdjust(clip, groups));
   if (groups.includes('frame') && clip.border) changes.border = { ...normalizeFrame(clip.border) };
   if (groups.includes('stamp') && clip.stamp) changes.stamp = { ...normalizeStamp(clip.stamp) };
+  if (groups.includes('creative') && carries(clip, 'creative')) changes.creative = normalizeCreative(clip.creative);
   const done = new Set<GroupId>();
   if (changes.recipe !== undefined || changes.lut !== undefined) done.add('recipe');
   if (changes.knobs || 'curve' in changes) done.add('adjust');
   if (changes.border) done.add('frame');
   if (changes.stamp) done.add('stamp');
+  if ('creative' in changes) done.add('creative');
   const applied = groups.filter((g) => done.has(g));
   const whole = applied.length === groups.length && !skips.length;
   const status = whole ? 'applied' : applied.length ? 'partial' : 'skipped';
@@ -356,6 +374,7 @@ export function pasteOne(target: Target, clip: Clip, groups: readonly GroupId[],
     changes.lut === undefined &&
     !changes.knobs &&
     !('curve' in changes) &&
+    !('creative' in changes) &&
     !changes.border &&
     !changes.stamp
   ) {
@@ -375,6 +394,7 @@ export function pasteOne(target: Target, clip: Clip, groups: readonly GroupId[],
     photo.lut = changes.lut;
   }
   applyAdjust(photo, changes);
+  if ('creative' in changes) photo.creative = normalizeCreative(changes.creative);
   if (changes.border) photo.border = { ...changes.border };
   if (changes.stamp) photo.stamp = { ...changes.stamp };
   photo.rev += 1;
@@ -404,12 +424,14 @@ export async function pasteOneAsync(
   Object.assign(changes, takeAdjust(clip, groups));
   if (groups.includes('frame') && clip.border) changes.border = { ...normalizeFrame(clip.border) };
   if (groups.includes('stamp') && clip.stamp) changes.stamp = { ...normalizeStamp(clip.stamp) };
+  if (groups.includes('creative') && carries(clip, 'creative')) changes.creative = normalizeCreative(clip.creative);
 
   const done = new Set<GroupId>();
   if (changes.recipe !== undefined || changes.lut !== undefined) done.add('recipe');
   if (changes.knobs || 'curve' in changes) done.add('adjust');
   if (changes.border) done.add('frame');
   if (changes.stamp) done.add('stamp');
+  if ('creative' in changes) done.add('creative');
 
   const photo = target.photo;
   let nextGeom: GeometryState = photo.geometry ? { straighten: photo.geometry.straighten } : zeroGeometry();
@@ -463,6 +485,7 @@ export async function pasteOneAsync(
     photo.lut = changes.lut;
   }
   applyAdjust(photo, changes);
+  if ('creative' in changes) photo.creative = normalizeCreative(changes.creative);
   if (geomTouched) {
     photo.geometry = nextGeom;
     photo.crop = nextCrop;
@@ -536,6 +559,8 @@ export function restore(photo: Editable | undefined, entry: UndoEntry): RestoreS
   photo.memory = cloneLevels(entry.before.memory);
   for (const key of Object.keys(photo.knobs) as Array<keyof Knobs>) photo.knobs[key] = entry.before.knobs[key] ?? 0;
   if ('curve' in entry.before) photo.curve = curveJson(entry.before.curve);
+  if ('creative' in entry.before) photo.creative = normalizeCreative(entry.before.creative);
+  else if ('creative' in photo) photo.creative = null;
   if (entry.before.geometry !== undefined) photo.geometry = { straighten: entry.before.geometry.straighten };
   if ('crop' in entry.before) photo.crop = cloneCrop(entry.before.crop ?? null);
   if (entry.before.border !== undefined) photo.border = { ...entry.before.border };

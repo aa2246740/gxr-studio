@@ -11,6 +11,7 @@ export function cropShape(c) {
 // 撤销的单位：一步改了哪几组（frame 和 frameFrom、stamp 和 stampFrom 各算一组）
 export const HISTORY_GROUPS = {
   recipe: ['recipe', 'memory'], lut: ['lut', 'lutGr4Bridge'], adjust: ['adj'], curve: ['curve'], geometry: ['geometry'],
+  creative: ['creative'],
   frame: ['frame', 'frameFrom'], stamp: ['stamp', 'stampFrom'], crop: ['crop'],
 };
 
@@ -62,6 +63,7 @@ export function snapshot(view) {
     lutGr4Bridge: !!ed.lutGr4Bridge,
     adj: ed.adj,
     curve: ed.curve,
+    creative: ed.creative,
     geometry: ed.v2 ? ed.geometry : null,
     frame: ed.frame,
     stamp: ed.stamp,

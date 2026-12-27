@@ -2,6 +2,7 @@
 // 纯模块，不碰 DOM、WASM 或 model.ts，Node 测试直接跑。
 
 import { sameCropState } from './crop';
+import { normalizeCreative } from './creative_spec.ts';
 import { CURVE_CHANNELS, curveJson, type CurveMap } from './export_request';
 import { cloneLevels, restore, snapshot, type Before, type Editable, type Levels } from './paste';
 
@@ -54,6 +55,7 @@ function cloneBefore(src: Before): Before {
     memory: cloneLevels(src.memory),
     knobs: { ...src.knobs },
     ...('curve' in src ? { curve: cloneCurve(src.curve) } : {}),
+    ...('creative' in src ? { creative: normalizeCreative(src.creative) } : {}),
     ...(src.geometry !== undefined ? { geometry: { straighten: src.geometry.straighten } } : {}),
     ...(
       'crop' in src
@@ -114,6 +116,7 @@ export function snapshotSignature(snap: Before): string {
     memory: sortedLevels(snap.memory),
     knobs: sortedRecord(snap.knobs as unknown as Record<string, number>),
     curve: normalizedCurve(snap.curve),
+    creative: sortedFlat(normalizeCreative(snap.creative) ?? undefined),
     straighten: snap.geometry?.straighten ?? 0,
     crop: snap.crop ? [snap.crop.preset, snap.crop.rect, snap.crop.angle_deg ?? 0] : null,
     border: sortedFlat(snap.border),

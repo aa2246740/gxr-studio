@@ -32,7 +32,7 @@ function defaultPaste(body) {
   const results = body.targets.map((t) => {
     const k = key(t.id);
     if (t.expected_rev !== revs[k]) return { id: t.id, status: 'error', applied: [], skipped: [], code: 'rev_conflict', message: '这张照片已在别处修改，没有粘贴。' };
-    for (const f of ['recipe', 'lut', 'adjust', 'curve', 'geometry', 'frame', 'stamp']) if (f in body.source) stored[t.id] = { ...stored[t.id], [f]: body.source[f] };
+    for (const f of ['recipe', 'lut', 'adjust', 'curve', 'geometry', 'frame', 'stamp', 'creative']) if (f in body.source) stored[t.id] = { ...stored[t.id], [f]: body.source[f] };
     if (body.source.recipe) stored[t.id] = { ...stored[t.id], memory: body.source.recipe.memory || {} }; // 真服务器把配方旁边的记忆存在配方里
     revs[k] += 1;
     return { id: t.id, status: 'applied', applied: body.groups, skipped: [], rev: revs[k], ...(body.include_state ? { edit: editOf(t.id), crop: cropOf(t.id) } : {}) };
@@ -385,6 +385,29 @@ if (scenario === 'queued-paste-after-a-failed-save') {
   out.status = saves.saveStatus('b0');
   out.failedKeys = Object.keys(saves.saveRecord('b0').failed.edit);
   out.undoLen = v.undo.length;
+}
+
+if (scenario === 'creative-copy-paste-undo-redo') {
+  stored.a0.creative = { kind: 'light_leak', seed: 73, level: 2, strength: 47.5 };
+  await go('#/photo/a0');
+  await tick();
+  core.copyFromView(viewer.currentView(), ['creative']);
+  out.clip = core.clipboard().source.creative;
+  await go('#/photo/b0');
+  await tick();
+  const view = viewer.currentView();
+  await edits.pasteEdits(view);
+  await tick();
+  out.pasted = preview.draftBody(view, 'final').creative;
+  preview.undoChange(view);
+  await tick();
+  out.undone = view.ed.creative;
+  out.undoneDraft = preview.draftBody(view, 'final').creative;
+  out.undoSaved = stored.b0.creative;
+  preview.redoChange(view);
+  await tick();
+  out.redone = view.ed.creative;
+  out.saved = stored.b0.creative;
 }
 
 if (scenario === 'rgb-copy-paste-undo-redo') {

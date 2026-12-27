@@ -57,9 +57,11 @@ def frames_document() -> dict[str, Any]:
         {"id": "slide_mount", "name": "幻灯片", "options": ["color", "logo"]},
         {"id": "darkroom", "name": "暗房相纸", "options": ["text"]},
         {"id": "postage_stamp", "name": "邮票齿孔", "options": ["logo"]},
+        {"id": "camera_white", "name": "机内白边", "options": []},
+        {"id": "camera_film", "name": "机内胶片", "options": []},
     ]
     for style in styles:
-        if style["id"] != "none":
+        if style["id"] not in {"none", "camera_white", "camera_film"}:
             style["options"].append("output_ratio")
         spec = parse_frame({"style": style["id"]})
         style["defaults"] = spec.to_json() if spec else None

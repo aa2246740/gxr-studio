@@ -11,6 +11,7 @@ name = "gxr-cli"
 path = "src/main.rs"
 
 [dependencies]
+gxr-creative.workspace = true
 gxr-math.workspace = true
 gxr-raw.workspace = true
 gxr-camdata.workspace = true

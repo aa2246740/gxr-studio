@@ -1,9 +1,9 @@
 """把一张照片的编辑粘贴到别的照片，以及把一批粘贴撤销回去。
 
-粘贴不另造一套写法：每张目标照片都走 `render/edits.write`（配方、LUT、调整、曲线、几何、边框、时间戳）和
+粘贴不另造一套写法：每张目标照片都走 `render/edits.write`（配方、LUT、调整、曲线、几何、边框、时间戳、创意效果）和
 `library/edits.write_crop`（裁剪，`fit`），所以结果和在界面上手动改成同样的值完全一样。这里只做三件事：
 
-- 分组：配方（配方 + LUT）、调整（调整 + 曲线）、几何、裁剪、边框、时间戳。没勾的组，目标照片原样不动；
+- 分组：配方（配方 + LUT）、调整（调整 + 曲线）、几何、裁剪、边框、时间戳、创意效果。没勾的组，目标照片原样不动；
 - 逐张判断能不能用：配方是按镜头单元的，LUT 可能需要 RAW。能用的用，不能用的跳过并说明原因，不失败；
 - 记下每张照片粘贴之前的内容，供「撤销」整批还原；撤销只在照片还停在粘贴后的那一版时才写。
 
@@ -33,21 +33,22 @@ from .edits import describe as describe_edit
 from .edits import read as read_edit
 from .edits import validate_recipe
 from .edits import write as write_edit
-from .params import EditError, parse_adjust, parse_curve, parse_lut, parse_lut_gr4_bridge, parse_recipe
+from .params import EditError, parse_adjust, parse_creative, parse_curve, parse_lut, parse_lut_gr4_bridge, parse_recipe
 from .recipes import Menu, unit_of_lens
 
-GROUPS = ("recipe", "adjust", "geometry", "crop", "frame", "stamp")
+GROUPS = ("recipe", "adjust", "geometry", "crop", "frame", "stamp", "creative")
 # 每一组对应的来源键。来源里一个键都没有的组算「复制时没带上」，跳过；键在而值是 None 表示「这一组是空的」，粘贴会清掉目标的这一组
 GROUP_KEYS = {
     "recipe": ("recipe", "lut", "lut_gr4_bridge"),
     "adjust": ("adjust", "curve"),
+    "creative": ("creative",),
     "geometry": ("geometry",),
     "crop": ("crop",),
     "frame": ("frame",),
     "stamp": ("stamp",),
 }
 # sidecar 里这些组占用的键（边框在 sidecar 里叫 border）。撤销按这些键整体还原
-SIDECAR_KEYS = ("recipe", "lut", "lut_gr4_bridge", "adjust", "curve", "geometry", "border", "stamp", "crop")
+SIDECAR_KEYS = ("recipe", "lut", "lut_gr4_bridge", "adjust", "curve", "geometry", "border", "stamp", "crop", "creative")
 MAX_UNDO_BATCHES = 20
 
 
@@ -122,6 +123,7 @@ def prepare_source(source: Any, groups: list[str]) -> dict[str, Any]:
         "lut_gr4_bridge": parse_lut_gr4_bridge,
         "adjust": parse_adjust,
         "curve": parse_curve,
+        "creative": parse_creative,
         "geometry": lambda v: None if v is None else parse_geometry(v),
         "frame": lambda v: None if v is None else parse_frame(v),
         "stamp": lambda v: None if v is None else parse_stamp(v),
@@ -155,6 +157,7 @@ def source_from_photo(lib: Library, shot: dict[Any, Any], menu: Menu | None = No
         **({"lut_gr4_bridge": True} if described.get("lut_gr4_bridge") else {}),
         "adjust": described["adjust"],
         "curve": described["curve"],
+        "creative": described["creative"],
         "geometry": described["geometry"],
         "frame": described["frame"],
         "stamp": described["stamp"],
@@ -228,7 +231,7 @@ def _edit_changes(
         now = parse_geometry(side["geometry"]) if isinstance(side.get("geometry"), dict) else Geometry()
         wanted = parse_geometry(source["geometry"]) if source["geometry"] is not None else Geometry()
         changes["geometry"] = replace(wanted, rotate90=now.rotate90, flip=now.flip).to_json()  # 转 90° 和翻转是照片自己的方向，不跟着走
-    for group in ("frame", "stamp"):
+    for group in ("frame", "stamp", "creative"):
         if group in groups and group in source:
             changes[group] = source[group]
     return changes

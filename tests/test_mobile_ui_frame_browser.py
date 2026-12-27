@@ -67,8 +67,8 @@ def test_mobile_ui_frame_browser(tmp_path: Path) -> None:
     assert len(report["licences"]) == 6, report["licences"]
     assert all("ricoh" not in item["href"].lower() for item in report["licences"])
 
-    assert report["cardsCount"] == 13
-    assert report["cardsNonBlank"] == 13
+    assert report["cardsCount"] == 15
+    assert report["cardsNonBlank"] == 15
     assert report["galleryControls"] == {
         "colors": ["white", "black", "cream"],
         "weights": ["thin", "medium", "thick"],

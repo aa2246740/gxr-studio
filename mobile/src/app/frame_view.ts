@@ -1,4 +1,4 @@
-// 128pt 单带里的边框视图：款式卡横条（13 种样式）与选项子页（颜色、粗细、标志/参数/日期/更多/时间戳）。
+// 128pt 单带里的边框视图：款式卡横条与选项子页（颜色、粗细、标志/参数/日期/更多/时间戳）。
 
 import {
   COLOR_HEX,
@@ -214,7 +214,7 @@ export class FrameView {
   }
 
   private setOptionsOpen(open: boolean): void {
-    const next = open && this.photo.border.style !== 'none';
+    const next = open && STYLE_OPTIONS[this.photo.border.style].length > 0;
     if (this.optionsOpen === next) return;
     this.optionsOpen = next;
     this.syncSubView();
@@ -291,14 +291,14 @@ export class FrameView {
 
   private syncSubView(): void {
     const style = this.photo.border.style;
-    if (style === 'none' && this.optionsOpen) {
+    if (!STYLE_OPTIONS[style].length && this.optionsOpen) {
       this.optionsOpen = false;
       this.host.onOptionsChange?.(false);
     }
     const name = FRAME_NAMES[style] || '无';
     this.headTitle.textContent = name;
     this.ipadTitle.textContent = name;
-    const hideOpts = style === 'none' || this.optionsOpen;
+    const hideOpts = STYLE_OPTIONS[style].length === 0 || this.optionsOpen;
     this.optsBtn.hidden = hideOpts;
     this.ipadOptsBtn.hidden = hideOpts;
     this.strip.hidden = this.optionsOpen;
@@ -310,7 +310,7 @@ export class FrameView {
   /** 按当前版式与边框状态挂载唯一一份快捷按钮，不产生隐藏重复 DOM 控件。 */
   private syncQuickActions(): void {
     const cur = this.photo.border;
-    const hasFrame = cur.style !== 'none' && !this.optionsOpen;
+    const hasFrame = STYLE_OPTIONS[cur.style].includes('output_ratio') && !this.optionsOpen;
     const hasLogo = hasFrame && styleSupportsLogo(cur.style);
     const wide = isIpadLayout(this.layoutMode);
     const showStamp = wide && !this.optionsOpen && Boolean(this.host.onStamp);
@@ -364,8 +364,8 @@ export class FrameView {
   private renderControls(): void {
     this.controls.replaceChildren();
     const cur = this.photo.border;
-    if (cur.style === 'none') return;
     const opts = STYLE_OPTIONS[cur.style];
+    if (!opts.length) return;
 
     // 第一行：‹ 边框 + 颜色色块 + 粗细分段
     const row = el('div', 'row fctl-row');

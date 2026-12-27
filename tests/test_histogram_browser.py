@@ -115,7 +115,7 @@ def _check(out: dict, mode: str, speed: SpeedBudgets) -> None:
     print(f"[{mode}] 画面帧间隔 {rate['frameMs']}，两次更新间隔 {rate['gapMs']}")
     frame_work = rate["frameWork"]
     print(f"[{mode}] hidden frame work: {frame_work}")
-    assert frame_work == {"cards": 13, "hidden": True, "redraws": 0, "blurBuilds": 0}, frame_work
+    assert frame_work == {"cards": 15, "hidden": True, "redraws": 0, "blurBuilds": 0}, frame_work
     if mode == "gpu":
         print(f"[{mode}] directGpu={rate['directGpu']} metaReadsDuringDrag={rate['metaReadsDuringDrag']}")
         assert rate["directGpu"] is True, rate

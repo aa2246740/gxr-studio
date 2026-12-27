@@ -44,6 +44,13 @@ def test_copy_takes_recipe_and_adjust_by_default_and_says_so(tmp_path):
     assert "⇧⌘V" in out["pasteButtonTitle"] and "R0010001.DNG" in out["pasteButtonTitle"], "按钮的提示说明粘贴的是哪张的什么"
 
 
+def test_creative_copy_paste_undo_and_redo_updates_preview_and_saved_edit(tmp_path):
+    out = run(tmp_path, "creative-copy-paste-undo-redo")
+    spec = {"kind": "light_leak", "seed": 73, "level": 2, "strength": 47.5}
+    assert out["clip"] == out["pasted"] == out["redone"] == out["saved"] == spec
+    assert out["undone"] is out["undoneDraft"] is out["undoSaved"] is None
+
+
 def test_rgb_copy_paste_undo_redo_keeps_every_channel(tmp_path):
     out = run(tmp_path, "rgb-copy-paste-undo-redo")
     curves = {
@@ -91,7 +98,7 @@ def test_frame_ratio_choice_is_copied_pasted_undone_and_redone(tmp_path):
     assert payloads == [copied, copied, previous, previous, copied, copied]
 
 
-@pytest.mark.parametrize("style", ("blur_fill", "postage_stamp"))
+@pytest.mark.parametrize("style", ("blur_fill", "postage_stamp", "camera_white", "camera_film"))
 def test_new_frame_copy_paste_undo_redo_keeps_the_complete_setting(tmp_path, style):
     from gxr_studio.finish.spec import FrameSpec
 

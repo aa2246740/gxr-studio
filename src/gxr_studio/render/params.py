@@ -1,8 +1,9 @@
-"""编辑参数：sidecar 里的 `recipe` / `adjust` / `curve` 三块的读取与校验（ARCHITECTURE §4.4、§5.5）。
+"""编辑参数：sidecar 里的配方、调整、曲线和创意效果的读取与校验（ARCHITECTURE §4.4、§5.5）。
 
 - `recipe` 是"会跟着配方进相机"的部分：单元 + 槽位（01..08）+ 旋钮档位（用户看到的档位，不是剂量）；
 - `adjust` 和 `curve` 是"只在电脑里生效"的部分：曝光、色温/色调偏移、画面对比/高光/阴影、主曲线和 RGB 曲线。
   数据结构上和 `recipe.levels` 分开存，界面和导出文件里也要分开说。
+- `creative` 在裁剪后处理成片，不改变配方。
 
 这里只管数据形状和范围；旋钮档位是否合法（到顶标记、03 没有饱和…）由 `recipes.py` 按 final.json 判断。
 """
@@ -123,6 +124,48 @@ class Curves:
 
 
 @dataclass(frozen=True)
+class Creative:
+    kind: str = "none"
+    level: int = 2
+    strength: float | None = None
+    seed: int = 1
+
+    @property
+    def is_identity(self) -> bool:
+        return self.kind == "none" or self.strength == 0
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "level": self.level,
+            "seed": self.seed,
+            **({"strength": self.strength} if self.strength is not None else {}),
+        }
+
+
+def parse_creative(raw: Any) -> Creative:
+    if raw is None:
+        return Creative()
+    if not isinstance(raw, dict) or set(raw) - {"kind", "level", "strength", "seed"}:
+        raise EditError("bad_creative", INVALID_REQUEST, "创意效果的字段无效。")
+    kind = raw.get("kind", "none")
+    if kind not in ("none", "hdf", "halation", "light_leak"):
+        raise EditError("bad_creative", INVALID_REQUEST, "无法识别这个创意效果。")
+    level = raw.get("level", 2)
+    seed = raw.get("seed", 1)
+    strength = raw.get("strength")
+    if type(level) is not int or not 1 <= level <= 3:
+        raise EditError("bad_creative", INVALID_REQUEST, "档位应为 1、2 或 3。")
+    if type(seed) is not int or not 1 <= seed <= 65535:
+        raise EditError("bad_creative", INVALID_REQUEST, "种子应为 1 到 65535 的整数。")
+    if strength is not None:
+        if isinstance(strength, bool) or not isinstance(strength, (int, float)) or not 0 <= strength <= 100:
+            raise EditError("bad_creative", INVALID_REQUEST, "强度应在 0 到 100 之间。")
+        strength = float(strength)
+    return Creative(kind, level, strength, seed)
+
+
+@dataclass(frozen=True)
 class EditState:
     recipe: RecipeSel | None = None
     adjust: Adjust = field(default_factory=Adjust)
@@ -132,12 +175,14 @@ class EditState:
     stamp: Any = None
     lut: str | None = None
     lut_gr4_bridge: bool = False
+    creative: Creative = field(default_factory=Creative)
 
     def to_json(self) -> dict[Any, Any]:
         return {
             "recipe": self.recipe.to_json() if self.recipe else None,
             "adjust": self.adjust.to_json(),
             "curve": self.curve.to_json() if self.curve else None,
+            **({"creative": self.creative.to_json()} if not self.creative.is_identity else {}),
             **({"lut": self.lut} if self.lut is not None else {}),
             **({"lut_gr4_bridge": True} if self.lut_gr4_bridge else {}),
         }
@@ -291,6 +336,7 @@ def parse_edit(side: dict[Any, Any]) -> EditState:
     return EditState(
         recipe=parse_recipe(side.get("recipe")),
         adjust=parse_adjust(side.get("adjust")),
+        creative=parse_creative(side.get("creative")),
         curve=parse_curve(side.get("curve")),
         geometry=geometry,
         frame=stored_frame(raw_border) if raw_border is not None else None,

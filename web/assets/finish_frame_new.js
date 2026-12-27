@@ -1,5 +1,5 @@
 // Approved R3 geometry. Mirror finish/frame_new.py; textures are drawing operations.
-import { Type, join, frameIndex, makeUnit, solve, COLORS, fitLogo, clogoItem } from './finish_frame_core.js';
+import { Type, assemble, join, frameIndex, makeUnit, solve, COLORS, fitLogo, clogoItem } from './finish_frame_core.js';
 import { pyRound as round } from './finish_layout.js';
 
 function palette(color) {
@@ -201,4 +201,37 @@ export function postageStamp(w,h,spec,meta,m,ratio) {
   };
   const margin=Math.max(34,round(0.072*short));
   return solve(unit,ratio,w,{natural:[margin,margin,margin],f_side:0.07,f_top:0.07,f_bot:0.07,split:0.47});
+}
+
+export function cameraOverlay(w, h, style) {
+  const short = Math.min(w, h);
+  const long = Math.max(w, h);
+  const over = [];
+  function rect(x, y, width, height, grey, radius = 0) {
+    over.push({ k: 'rect', x, y, w: width, h: height, fill: [grey, grey, grey], radius });
+  }
+
+  if (style === 'camera_white') {
+    const edge = Math.max(1, round(short * 64 / 2848));
+    rect(0, 0, w, edge, 248);
+    rect(0, h - edge, w, edge, 248);
+    rect(0, 0, edge, h, 248);
+    rect(w - edge, 0, edge, h, 248);
+  } else {
+    const strip = Math.min(short, Math.max(4, round(short * 128 / 2848)));
+    const holeW = Math.max(1, round(long * 64 / 4288));
+    const holeH = Math.max(1, round(short * 96 / 2848));
+    const inset = round(short * 16 / 2848);
+    const radius = Math.max(1, round(short * 8 / 2848));
+    for (const start of [0, short - strip]) {
+      if (w >= h) rect(0, start, w, strip, 0);
+      else rect(start, 0, strip, h, 0);
+      for (let index = 0; index < 28; index++) {
+        const along = Math.min(long - holeW, round((60 + index * 152) * long / 4288));
+        if (w >= h) rect(along, start + inset, holeW, holeH, 208, radius);
+        else rect(start + inset, along, holeH, holeW, 208, radius);
+      }
+    }
+  }
+  return assemble(makeUnit(w, h, [0, 0], w, h, { over }), w, h, 0, 0, true);
 }

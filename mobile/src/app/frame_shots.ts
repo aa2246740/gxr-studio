@@ -11,7 +11,7 @@ export async function frameShot(shot: string, shell: HTMLElement, view: HTMLElem
   view.querySelector<HTMLButtonElement>('.toolbar [data-tool="more"]')?.click();
   await waitFor(() => Boolean(shell.querySelector('.more-sheet [data-more="frame"]')));
   shell.querySelector<HTMLButtonElement>('.more-sheet [data-more="frame"]')?.click();
-  await waitFor(() => view.querySelectorAll('.panel.frame .rc .th.fr canvas').length >= 13);
+  await waitFor(() => view.querySelectorAll('.panel.frame .rc .th.fr canvas').length >= 15);
 
   if (shot === 'frame' || shot === 'frame-more' || shot === 'frame-stamp' || shot === 'frame-logo') {
     const leica = view.querySelector<HTMLButtonElement>('.panel.frame .rc[data-style="leica"]');

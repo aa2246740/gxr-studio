@@ -53,6 +53,7 @@ export function requestPhoto(photo: Photo, lutBook?: LutBook, book?: Book): Requ
     lutInputSpace: lutRecord?.input_space ?? null,
     knobs: { ...photo.knobs },
     curve: photo.curve ?? null,
+    creative: photo.creative ? { ...photo.creative } : null,
     frame: photo.frame ? { ...photo.frame } : null,
     geometry: photo.geometry ? { ...photo.geometry } : undefined,
     crop: photo.crop

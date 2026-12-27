@@ -5,7 +5,7 @@ import { GROUPS_KEY, PASTE_GROUPS, type GroupId } from './paste_text';
 /** 直接跳过二次确认框的目标张数上限（且不能包含 geometry 或 crop）。 */
 export const DIRECT_PASTE_MAX = 20;
 
-const NON_CROP_SET: ReadonlySet<GroupId> = new Set(['recipe', 'adjust', 'frame', 'stamp']);
+const NON_CROP_SET: ReadonlySet<GroupId> = new Set(['recipe', 'adjust', 'frame', 'stamp', 'creative']);
 const CANONICAL_ORDER: readonly GroupId[] = PASTE_GROUPS.map((g) => g[0]);
 
 interface StoreLike {

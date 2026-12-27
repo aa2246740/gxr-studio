@@ -213,7 +213,7 @@ export function openSelectivePasteSheet(host: HTMLElement, api: AppApi, opts: Gr
     const picked = orderGroups(chosen);
     if (!picked.length) return;
     // 首次保存时以「全部非裁剪组」为基线再合并本次勾选，避免未出现在剪贴板中的组被误取消。
-    const base = hasSaved ? prevSaved : (['recipe', 'adjust', 'frame', 'stamp'] as GroupId[]);
+    const base = hasSaved ? prevSaved : (['recipe', 'adjust', 'frame', 'stamp', 'creative'] as GroupId[]);
     rememberGroups(mergeRememberedGroups(base, clip.groups, picked));
     view.close();
     applyGridPaste(host, api, picked, opts);

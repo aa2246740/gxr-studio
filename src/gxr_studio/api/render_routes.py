@@ -1,4 +1,4 @@
-"""M2 的 HTTP 接口：配方列表、sidecar 里的配方/调整/曲线、电脑预测的预览图。业务逻辑在 render/ 里。
+"""M2 的 HTTP 接口：配方列表、sidecar 里的配方、调整、曲线和创意效果、电脑预测的预览图。业务逻辑在 render/ 里。
 
 所有颜色结果都是"电脑预测"：响应头 `X-GXR-Prediction: 1`，`X-GXR-Label`（百分号编码的中文标签）说明是否已标定。
 没有导入相机数据时，预览返回 409 加完整状态（`status`），而不是一张不对的图。
@@ -9,13 +9,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Any
+from typing import Annotated, Any, Literal, TypedDict
 from urllib.parse import quote
 
 from anyio import from_thread
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, SkipValidation, with_config
 
 from ..crop import Crop, CropError
 from ..halfframe_compose import half_edit_for, pair_half_shots
@@ -33,6 +33,7 @@ from ..render.params import (
     EditError,
     EditState,
     parse_adjust,
+    parse_creative,
     parse_curve,
     parse_lut,
     parse_lut_gr4_bridge,
@@ -53,6 +54,17 @@ def _sidecar_unreadable() -> ApiError:
     return ApiError(422, "sidecar_unreadable", "这张照片的编辑记录读写不了。请检查图库文件夹的权限后再试。")
 
 
+@with_config(ConfigDict(extra="forbid"))
+class CreativeRequest(TypedDict, total=False):
+    """创意滤镜。省略强度时使用整数档位，强度为零时清除效果。"""
+
+    kind: Annotated[Literal["none", "hdf", "halation", "light_leak"], Field(default="none")]
+    level: Annotated[Literal[1, 2, 3], Field(default=2)]
+    strength: Annotated[float, Field(ge=0, le=100)] | None
+    seed: Annotated[int, Field(default=1, ge=1, le=65535)]
+
+
+# 请求保留原始字段类型，统一交给 parse_creative 校验，错误码和 sidecar、粘贴一致。
 class EditRequest(BaseModel):
     """出现在请求体里的块才会被改；值为 null = 还原这一块。"""
 
@@ -61,6 +73,7 @@ class EditRequest(BaseModel):
     lut_gr4_bridge: bool | None = None
     adjust: dict[Any, Any] | None = None
     curve: dict[Any, Any] | None = None
+    creative: SkipValidation[CreativeRequest | None] = None
     geometry: dict[Any, Any] | None = None
     frame: dict[Any, Any] | None = None
     stamp: dict[Any, Any] | None = None
@@ -75,6 +88,7 @@ class RenderRequest(BaseModel):
     lut_gr4_bridge: bool | None = None
     adjust: dict[Any, Any] | None = None
     curve: dict[Any, Any] | None = None
+    creative: SkipValidation[CreativeRequest | None] = None
     geometry: dict[Any, Any] | None = None
     crop: dict[Any, Any] | None = None
     frame: dict[Any, Any] | None = None
@@ -211,6 +225,7 @@ def _merge(edit: EditState, body: RenderRequest | None) -> EditState:
         return EditState(
             recipe=parse_recipe(body.recipe) if "recipe" in given else edit.recipe,
             adjust=parse_adjust(body.adjust) if "adjust" in given else edit.adjust,
+            creative=parse_creative(body.creative) if "creative" in given else edit.creative,
             curve=parse_curve(body.curve) if "curve" in given else edit.curve,
             geometry=parse_geometry(body.geometry) if "geometry" in given else edit.geometry,
             frame=parse_frame(body.frame) if "frame" in given else edit.frame,
@@ -256,7 +271,7 @@ def _prepare_render_target(
     edit = _merge(edit, body)
     if body is not None and "crop" in body.model_fields_set:
         side = {**side, "crop": body.crop}
-    use_stage = stage or ("final" if "dng" not in shot["files"] or edit.lut is not None else None)
+    use_stage = stage or ("final" if "dng" not in shot["files"] or edit.lut is not None or not edit.creative.is_identity else None)
     return shot, edit, side, use_stage
 
 
@@ -424,7 +439,7 @@ def put_edit(shot_id: str, body: EditRequest, request: Request) -> Any:
     shot = _shot_or_404(c, shot_id)
     changes = {
         k: getattr(body, k)
-        for k in ("recipe", "lut", "lut_gr4_bridge", "adjust", "curve", "geometry", "frame", "stamp")
+        for k in ("recipe", "lut", "lut_gr4_bridge", "adjust", "curve", "geometry", "frame", "stamp", "creative")
         if k in body.model_fields_set
     }
     warning = c.lib.sidecar_problem(shot)
@@ -463,6 +478,7 @@ def delete_edit(shot_id: str, request: Request) -> Any:
                 "lut_gr4_bridge": None,
                 "adjust": None,
                 "curve": None,
+                "creative": None,
                 "geometry": None,
                 "frame": None,
                 "stamp": None,

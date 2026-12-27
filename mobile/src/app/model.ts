@@ -6,7 +6,7 @@ import type { CropState, GeometryState } from '../lib/crop';
 import { copyrightFromTiff, mergeCopyright, type PhotoMeta } from '../lib/exif';
 import type { FrameMetaResult, FrameSpec, StampSpec } from '../lib/frame_spec';
 import type { GapMinutes, Order } from '../lib/group';
-import type { CurveMap } from '../lib/export_request';
+import type { CreativeSpec, CurveMap } from '../lib/export_request';
 import type { PickStatus } from '../lib/cull';
 import type { Frame } from '../lib/photo_size';
 import { parseRecipeTag } from '../lib/recipe_tags';
@@ -90,6 +90,7 @@ export interface Photo {
   knobs: Knobs;
   /** 桌面的四条曲线。null 是没调过；恒等通道不放在里面。 */
   curve: CurveMap | null;
+  creative?: CreativeSpec | null;
   /** 相机 JPG 和 DNG 里读到的镜头名、ISO（桌面导入时先用 JPG 的）。 */
   jpgMeta: PhotoMeta | null;
   dngMeta: PhotoMeta | null;

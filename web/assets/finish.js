@@ -49,7 +49,7 @@ export function normalizeFrame(f) {
   const keys = Object.keys(DEFAULT_FRAME);
   if (typeof f !== 'object' || Array.isArray(f) || Object.keys(f).some((k) => !keys.includes(k)) || ('version' in f && f.version !== 2)) return { ...DEFAULT_FRAME };
   const style = f.style === undefined ? 'none' : f.style;
-  if (!['none', 'leica', 'blur_fill', 'gallery', 'hasselblad', 'instant', 'film', 'thin_keyline', 'cinema', 'exhibition_label', 'slide_mount', 'darkroom', 'postage_stamp'].includes(style)) return { ...DEFAULT_FRAME };
+  if (!['none', 'leica', 'blur_fill', 'gallery', 'hasselblad', 'instant', 'film', 'thin_keyline', 'cinema', 'exhibition_label', 'slide_mount', 'darkroom', 'postage_stamp', 'camera_white', 'camera_film'].includes(style)) return { ...DEFAULT_FRAME };
   const formats = style === 'instant' ? ['polaroid', 'instax_square', 'instax_wide', 'instax_mini'] : ['135', '120'];
   const out = { ...DEFAULT_FRAME, color: ['thin_keyline', 'slide_mount'].includes(style) ? 'cream' : 'white', show_date: ['leica', 'hasselblad'].includes(style), fmt: formats[0], ...f, style };
   if ('logo' in f && f.logo !== undefined) {
@@ -63,6 +63,7 @@ export function normalizeFrame(f) {
   if (!['1:1', '4:5', '3:4', '2:3', '9:16', '16:9', '3:2', 'original'].includes(out.output_ratio)) return { ...DEFAULT_FRAME };
   if (!['auto', 'orig', 'mono'].includes(out.logo_mode) || !['small', 'medium', 'large'].includes(out.logo_size) || typeof out.model !== 'boolean') return { ...DEFAULT_FRAME };
   if (['show_logo', 'show_params', 'show_date'].some((k) => typeof out[k] !== 'boolean') || typeof out.text !== 'string' || Array.from(out.text).length > TEXT_MAX) return { ...DEFAULT_FRAME };
+  if (style === 'camera_white' || style === 'camera_film') out.output_ratio = 'original';
   out.show_logo = out.logo !== 'none';
   return out;
 }

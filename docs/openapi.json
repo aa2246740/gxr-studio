@@ -117,6 +117,55 @@
         "title": "BatchExportRequest",
         "type": "object"
       },
+      "CreativeRequest": {
+        "additionalProperties": false,
+        "description": "创意滤镜。省略强度时使用整数档位，强度为零时清除效果。",
+        "properties": {
+          "kind": {
+            "default": "none",
+            "enum": [
+              "none",
+              "hdf",
+              "halation",
+              "light_leak"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "default": 2,
+            "enum": [
+              1,
+              2,
+              3
+            ],
+            "title": "Level",
+            "type": "integer"
+          },
+          "seed": {
+            "default": 1,
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "strength": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strength"
+          }
+        },
+        "title": "CreativeRequest",
+        "type": "object"
+      },
       "CropRequest": {
         "properties": {
           "angle_deg": {
@@ -205,6 +254,17 @@
               }
             ],
             "title": "Adjust"
+          },
+          "creative": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreativeRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creative"
           },
           "curve": {
             "anyOf": [
@@ -1349,6 +1409,17 @@
               }
             ],
             "title": "Adjust"
+          },
+          "creative": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreativeRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creative"
           },
           "crop": {
             "anyOf": [

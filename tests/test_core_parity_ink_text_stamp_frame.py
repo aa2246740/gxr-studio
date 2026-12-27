@@ -213,6 +213,8 @@ FRAME_CASES: list[tuple[str, FrameSpec, bool]] = [
     ("slide_mount", FrameSpec(style="slide_mount", show_logo=False, text="SLIDE"), False),
     ("darkroom", FrameSpec(style="darkroom", text="DARKROOM"), False),
     ("postage_stamp", FrameSpec(style="postage_stamp", show_logo=False, text="POSTAGE"), False),
+    ("camera_white", FrameSpec(style="camera_white"), False),
+    ("camera_film", FrameSpec(style="camera_film"), False),
 ]
 
 

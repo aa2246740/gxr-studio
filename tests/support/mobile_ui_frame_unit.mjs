@@ -92,7 +92,12 @@ test('fontsNeeded collects frame & stamp OFL fonts without cjk', () => {
 });
 
 test('frame_spec normalization, style selection, and stamp summaries', () => {
-  assert.equal(FRAME_ORDER.length, 13);
+  assert.equal(FRAME_ORDER.length, 15);
+  for (const style of ['camera_white', 'camera_film']) {
+    assert.ok(FRAME_ORDER.includes(style));
+    assert.deepEqual(STYLE_OPTIONS[style], []);
+    assert.equal(selectFrame(DEFAULT_FRAME, style).output_ratio, 'original');
+  }
   for (const style of FRAME_ORDER) {
     assert.ok(FRAME_NAMES[style], `missing name for ${style}`);
     assert.ok(Array.isArray(STYLE_OPTIONS[style]), `missing options for ${style}`);
