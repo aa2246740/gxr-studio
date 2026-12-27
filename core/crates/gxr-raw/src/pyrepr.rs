@@ -244,22 +244,6 @@ pub(crate) fn py_float(v: &Scalar) -> PyResult<f64> {
     }
 }
 
-/// Python `round(float)` (half to even), returning an int.
-pub(crate) fn py_round_float(v: f64) -> PyResult<i64> {
-    float_to_int(v.round_ties_even())
-}
-
-/// Python `round(x)` for an int or a float.
-pub(crate) fn py_round(v: &Scalar) -> PyResult<i64> {
-    match *v {
-        Scalar::Int(i) => Ok(i),
-        Scalar::Float(f) => py_round_float(f),
-        Scalar::Char(_) => Err(PyErr::Type(
-            "type str doesn't define __round__ method".into(),
-        )),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

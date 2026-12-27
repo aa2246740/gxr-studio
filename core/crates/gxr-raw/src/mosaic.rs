@@ -277,15 +277,8 @@ impl Dng<'_> {
     /// Port of gxr_studio/raw/dng.py:229 Dng.cfa_at: colour (0 R, 1 G, 2 B) at a raw-plane
     /// position; the pattern starts at the ActiveArea origin.
     pub fn cfa_at(&self, y: i64, x: i64) -> i64 {
-        // `rem_euclid(2)` is 0 or 1. The match does not convert a file integer with a fallback.
-        let r = match (y - self.active[0]).rem_euclid(2) {
-            0 => 0,
-            _ => 1,
-        };
-        let c = match (x - self.active[1]).rem_euclid(2) {
-            0 => 0,
-            _ => 1,
-        };
+        let r = usize::from((y.wrapping_sub(self.active[0]) & 1) != 0);
+        let c = usize::from((x.wrapping_sub(self.active[1]) & 1) != 0);
         self.cfa[r][c]
     }
 
@@ -371,10 +364,10 @@ impl Dng<'_> {
 
     /// Port of gxr_studio/raw/dng.py:266 Dng.crop_cfa_phase: colours of the crop's first 2×2.
     pub fn crop_cfa_phase(&self) -> [[i64; 2]; 2] {
-        let (y0, x0, _, _) = self.crop_window();
+        let (c0, r0) = self.crop_origin_parity();
         [
-            [self.cfa_at(y0, x0), self.cfa_at(y0, x0 + 1)],
-            [self.cfa_at(y0 + 1, x0), self.cfa_at(y0 + 1, x0 + 1)],
+            [self.cfa[r0][c0], self.cfa[r0][c0 ^ 1]],
+            [self.cfa[r0 ^ 1][c0], self.cfa[r0 ^ 1][c0 ^ 1]],
         ]
     }
 }
