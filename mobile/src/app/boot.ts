@@ -611,7 +611,7 @@ class App implements AppApi {
   }
 
   private closeEditor(): void {
-    flushDraftSave(); this.editor?.destroy(); this.editor = null; this.shell.dataset.drag = '0';
+    this.editor?.destroy(); this.editor = null; flushDraftSave(); this.shell.dataset.drag = '0';
   }
 
   /** 网格、编辑器的「第几张」和左右滑都用这一份顺序：同一时间按 id 排，倒序时整份反过来。 */

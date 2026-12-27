@@ -280,7 +280,23 @@ function sanitizeEntry(raw: unknown): EditDraftEntry | null {
     if (Object.keys(clean).length) out.knobs = clean;
   }
   if (o.curve && typeof o.curve === 'object' && !Array.isArray(o.curve)) {
-    const c = curveJson(o.curve as CurveMap);
+    const rawCurve = o.curve as Record<string, unknown>;
+    const cleanCurve: CurveMap = {};
+    for (const ch of ['master', 'r', 'g', 'b'] as const) {
+      const pts = rawCurve[ch];
+      if (!Array.isArray(pts) || pts.length < 2) continue;
+      const valid = pts.every(
+        (p) =>
+          Array.isArray(p) &&
+          p.length === 2 &&
+          typeof p[0] === 'number' &&
+          typeof p[1] === 'number' &&
+          Number.isFinite(p[0]) &&
+          Number.isFinite(p[1]),
+      );
+      if (valid) cleanCurve[ch] = pts as [number, number][];
+    }
+    const c = curveJson(cleanCurve);
     if (c) {
       out.curve = c;
       hasAny = true;
@@ -327,8 +343,12 @@ function readMap(storage?: Storage | null): DraftMap {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const out: DraftMap = {};
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      const clean = sanitizeEntry(v);
-      if (clean) out[k] = clean;
+      try {
+        const clean = sanitizeEntry(v);
+        if (clean) out[k] = clean;
+      } catch {
+        /* 单条损坏草稿跳过，不连坐其余有效草稿 */
+      }
     }
     return out;
   } catch {
