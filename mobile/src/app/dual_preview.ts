@@ -164,5 +164,27 @@ export function dualPreview(stage: HTMLElement, api: AppApi, pair: Pair, signal:
     if (signal.aborted || (!busy && !raf)) return Promise.resolve();
     return new Promise(resolve => { resume = resolve; });
   }
+  if (import.meta.env.DEV) {
+    Object.assign(window, {
+      __gxrDualReadback: async () => {
+        await idle();
+        let w: number, h: number, data: Uint8ClampedArray;
+        if (engine) {
+          const rb = await engine.readback();
+          w = rb.w; h = rb.h; data = new Uint8ClampedArray(rb.data);
+        } else {
+          const img = still.getContext('2d')!.getImageData(0, 0, still.width, still.height);
+          w = img.width; h = img.height; data = img.data;
+        }
+        const cv = new OffscreenCanvas(w, h);
+        cv.getContext('2d')!.putImageData(new ImageData(data as ImageDataArray, w, h), 0, 0);
+        const blob = await cv.convertToBlob({ type: 'image/png' });
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return { w, h, png: btoa(binary) };
+      },
+    });
+  }
   return { paint, idle };
 }

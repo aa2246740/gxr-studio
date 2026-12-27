@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { waitForPage } from './browser_wait.mjs';
 
@@ -183,6 +183,10 @@ async function mobile() {
   await cells.last().click();
   await entry.click();
   await preview.waitFor();
+  if (manifest.preview) {
+    const rb = await page.evaluate(() => window.__gxrDualReadback());
+    writeFileSync(manifest.preview, Buffer.from(rb.png, 'base64'));
+  }
   await composition('交换');
   await tab(3);
   await click('电影红晕');

@@ -1,6 +1,6 @@
 // 两次解码严格串行。跨片只带走紧凑 RGB 和尺寸，着墨、编码都不再需要原文件。
 import {
-  color_resolve, dual_export_render_slot, dual_export_compose_prepare, export_ink, export_complete, export_meta_preview,
+  color_resolve, dual_export_render_slot, dual_export_compose_prepare, export_ink, export_complete, export_meta_preview, resample_u8,
 } from '../wasm-pkg/gxr_wasm.js';
 import { shotSize } from '../lib/photo_size';
 import { shouldRetryWithCameraJpg } from '../lib/export_request';
@@ -70,24 +70,21 @@ async function renderSlot(job: ExportJob, deps: Dependencies): Promise<Pixels> {
   }
 }
 
-// 预览复用相同的单片渲染，只把缩小后的像素交给主线程。
+// 预览复用相同的单片渲染，并用与导出一致的 WASM Lanczos3 缩放到预览尺寸。
 export async function previewSlot(job: ExportJob, deps: Dependencies): Promise<void> {
   const { width, height, data } = await renderSlot(job, deps);
   const scale = Math.min(1, 2048 / Math.max(width, height), Math.sqrt(1800000 / (width * height)));
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));
+  const rgb = w === width && h === height ? data : resample_u8(data, width, height, 3, 'RGB', 'lanczos', w, h);
   const rgba = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0, i = 0; y < h; y++) {
-    const row = Math.floor((y + 0.5) * height / h) * width;
-    for (let x = 0; x < w; x++) {
-      const j = (row + Math.floor((x + 0.5) * width / w)) * 3;
-      rgba[i++] = data[j];
-      rgba[i++] = data[j + 1];
-      rgba[i++] = data[j + 2];
-      rgba[i++] = 255;
-    }
+  for (let i = 0, j = 0; j < rgb.length; i += 4, j += 3) {
+    rgba[i] = rgb[j];
+    rgba[i + 1] = rgb[j + 1];
+    rgba[i + 2] = rgb[j + 2];
+    rgba[i + 3] = 255;
   }
-  const image = await createImageBitmap(new ImageData(rgba, w, h));
+  const image = await createImageBitmap(new ImageData(rgba, w, h), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   deps.post({ op: 'slot-preview', id: job.id, ok: true, image }, [image]);
 }
 

@@ -157,7 +157,7 @@ export async function renderComposite(root, id, current) {
           refresh();
           savedState.textContent = '已重新载入';
           host.dataset.saved = '1';
-          return true;
+          return false;
         } catch {
           savedState.textContent = '保存失败，请刷新';
           return false;

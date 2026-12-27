@@ -53,7 +53,7 @@ export function dualStage(host, path, sources, modelAtOpen, error) {
     const promise = apiBlob(path + '/render?stage=' + stage + '&size=preview&quality=98', {
       ...options, signal: controller.signal,
     }).then(async ({ blob }) => {
-      const bitmap = await createImageBitmap(blob);
+      const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
       try {
         if (controller.signal.aborted || stopped || !engine) return;
         engine.setDualSlot(i, bitmap);
