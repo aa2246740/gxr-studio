@@ -252,3 +252,86 @@ def test_timing_redlines_support_full_tier_and_parallel_efficiency() -> None:
     assert any("browser 并行效率" in w for w in warns), warns
     full_limits = run_tests_timing.load_redlines(tier="full")
     assert full_limits["make_check_wall"] >= 3600.0
+
+
+def test_ci_channels_cover_all_exclusive_and_gpu_tests_in_gate_and_full() -> None:
+    """防漏收守护：gate 与 full 两档的每个 exclusive、必跑 WebGPU 与移动端 GPU 用例都必须有可执行 CI 通道且依赖就绪。"""
+    import os
+
+    import yaml
+
+    if str(ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(ROOT / "scripts"))
+    import run_tests_plan as plan_mod
+
+    ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    jobs = ci["jobs"]
+
+    # 1. core-and-mobile 必须导出跨平台 mobile-wasm-dist；macos-gpu-verify 必须消费它并安装 mobile/node_modules 且动态调用 macos_ci_files
+    core_steps = jobs["core-and-mobile"]["steps"]
+    assert any(
+        step.get("with", {}).get("name") == "mobile-wasm-dist"
+        and "mobile/src/wasm-pkg" in str(step.get("with", {}).get("path", ""))
+        and "mobile/dist" in str(step.get("with", {}).get("path", ""))
+        for step in core_steps
+    ), "core-and-mobile must upload platform-independent mobile-wasm-dist"
+
+    mac = jobs["macos-gpu-verify"]
+    assert mac.get("needs") == "core-and-mobile" or "core-and-mobile" in (mac.get("needs") or [])
+    mac_text = "\n".join(str(step) for step in mac["steps"])
+    assert "mobile-wasm-dist" in mac_text
+    assert "pnpm -C mobile install --frozen-lockfile" in mac_text
+    assert "macos_ci_files" in mac_text
+    assert any(step.get("env", {}).get("GXR_REQUIRE_GPU_TEST") == "1" for step in mac["steps"])
+
+    # 2. 对 gate 与 full 两档真实收集一次，验证零漏收：
+    #    - 100% exclusive 所属文件（含 test_mobile_crop_fill_browser.py）进入 macos-gpu-verify
+    #    - 100% 必跑 GPU / mapAsync / darwin-GPU 文件（含 test_mobile_shell_browser.py 等）进入 macos-gpu-verify
+    #    - 全部 normal/browser/alone/exclusive 合集 100% 落在 (test-compute ∪ test-browser ∪ macos-gpu-verify)
+    required_gpu_files = {
+        "tests/test_mobile_crop_fill_browser.py",
+        "tests/test_mobile_shell_browser.py",
+        "tests/test_mobile_ui_browser.py",
+        "tests/test_mobile_gpu_device_loss_browser.py",
+        "tests/test_crop_handles_browser.py",
+        "tests/test_lut_scene_bridge.py",
+        "tests/test_g258.py",
+        "tests/test_viewer_browser.py",
+        "tests/test_histogram_browser.py",
+        "tests/test_frame_navigation_browser.py",
+    }
+    for tier in ("gate", "full"):
+        env = {**os.environ, "GXR_TEST_TIER": tier}
+        col = subprocess.check_output(
+            [sys.executable, "-I", str(ROOT / "scripts" / "run_tests.py"), "--collect-ids", "--collect-only", "-p", "no:cacheprovider"],
+            cwd=ROOT,
+            text=True,
+            env=env,
+            timeout=120,
+        )
+        by_kind: dict[str, list[str]] = {"normal": [], "browser": [], "alone": [], "exclusive": []}
+        for line in col.splitlines():
+            if line.startswith("NODEID "):
+                _, kind, nid = line.split(" ", 2)
+                by_kind[kind].append(nid)
+        all_ids = [nid for ids in by_kind.values() for nid in ids]
+        excl_ids = by_kind["exclusive"]
+        assert excl_ids, f"{tier}: expected non-empty exclusive tests"
+
+        mac_files = plan_mod.macos_ci_files(ROOT, all_ids, excl_ids)
+        mac_set = set(mac_files)
+        assert all((ROOT / rel).is_file() for rel in mac_files), f"{tier}: missing file in macos_ci_files"
+        for nid in excl_ids:
+            fp = nid.split("::", 1)[0]
+            assert fp in mac_set, f"{tier}: exclusive test {nid} missing from macos-gpu-verify"
+        collected_files = {nid.split("::", 1)[0] for nid in all_ids}
+        for req in required_gpu_files & collected_files:
+            assert req in mac_set, f"{tier}: required GPU/mobile file {req} missing from macos-gpu-verify"
+
+        covered = (
+            set(by_kind["normal"])
+            | set(by_kind["browser"])
+            | set(by_kind["alone"])
+            | {nid for nid in all_ids if nid.split("::", 1)[0] in mac_set}
+        )
+        assert covered == set(all_ids), f"{tier}: orphaned tests not covered by any CI channel: {set(all_ids) - covered}"

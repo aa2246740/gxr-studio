@@ -111,6 +111,13 @@ jobs:
             core/target/release/gxr-cli
             mobile/src/wasm-pkg
             mobile/dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-wasm-dist
+          retention-days: 1
+          path: |
+            mobile/src/wasm-pkg
+            mobile/dist
 
   test-compute:
     name: Compute shards (${{ matrix.shard }}/3)
@@ -307,55 +314,61 @@ jobs:
 
   macos-gpu-verify:
     name: macOS WebGPU & exclusive checks
+    needs: core-and-mobile
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
           python-version: "3.14"
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.33.2
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-wasm-dist
       - run: uv sync --frozen
+      - run: pnpm -C mobile install --frozen-lockfile
+      # 动态收集当前档位（gate/full）全部 exclusive 用例与 WebGPU/macOS 显卡测试文件，避免手写名单漏收。
+      # 跨平台 WASM（mobile/src/wasm-pkg）与 mobile/dist 经 mobile-wasm-dist 就绪，mobile/node_modules 经 pnpm 安装。
+      # 托管 GitHub runner 上未预装 ~/.codex/playwright-runtime 与私有 captures/ 样本，且不私装浏览器：
+      # 依赖这些前置的用例按项目既有契约跳过或受 GXR_REQUIRE_GPU_TEST 约束，不在 CI 内伪造跳过。
       - name: Run macOS WebGPU and exclusive checks
         env:
-          PYTEST_ADDOPTS: >-
-            --force-reruns 0 --durations=20 -o faulthandler_timeout=300
-            tests/test_gpu_parity.py
-            tests/test_gpu_warp_parity.py
-            tests/test_gpu_export_size.py
-            tests/test_gpu_frontend.py
-            tests/test_gpu_browser_selection.py
-            tests/test_histogram_gpu.py
-            tests/test_hdr_preview_shader.py
-            tests/test_hdr_preview_canvas.py
-            tests/test_halfframe_p1b_gpu.py
-            tests/test_halfframe_p1b_gpu_field.py
-            tests/test_halfframe_p1a_editor_browser.py
-            tests/test_unit_calibration_gpu.py
-            tests/test_lut_scene_bridge.py
-            tests/test_crop_handles_browser.py
-            tests/test_viewer_browser.py
-            tests/test_histogram_browser.py
-            tests/test_warp_browser.py
-            tests/test_look_cards_browser.py
-            tests/test_frame_navigation_browser.py
-            tests/test_custom_logo_browser.py
-            tests/test_g258.py
-            tests/test_crop_property.py
-            tests/test_raw_export.py
-            tests/test_render.py
-            tests/test_lut.py
-            tests/test_platform_io.py
-            tests/test_mobile_ui_group_unit.py
           GXR_REQUIRE_GPU_TEST: "1"
           GXR_CHROME: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
           GXR_BROWSER_LANES: "2"
           GXR_NO_COV: "1"
           GXR_TEST_WEIGHTS: "scripts/test_weights.json"
-        run: uv run --frozen python -I scripts/run_tests.py
+        run: |
+          uv run --frozen python - <<'PY'
+          import os, shlex, subprocess, sys
+          from pathlib import Path
+
+          sys.path.insert(0, "scripts")
+          import run_tests_plan as plan_mod
+
+          col = subprocess.check_output(
+              [sys.executable, "-I", "scripts/run_tests.py", "--collect-ids", "--collect-only", "-p", "no:cacheprovider"],
+              text=True,
+          )
+          all_ids = [line.split(" ", 2)[2] for line in col.splitlines() if line.startswith("NODEID ")]
+          excl_ids = [line.split(" ", 2)[2] for line in col.splitlines() if line.startswith("NODEID exclusive ")]
+          files = plan_mod.macos_ci_files(Path("."), all_ids, excl_ids)
+          print(f"macos-gpu-verify selected {len(files)} files ({len(excl_ids)} exclusive nodeids).", flush=True)
+          if not files:
+              sys.exit(1)
+          addopts = ["--force-reruns", "0", "--durations=20", "-o", "faulthandler_timeout=300", *files]
+          env = {**os.environ, "PYTEST_ADDOPTS": shlex.join(addopts)}
+          sys.exit(subprocess.call([sys.executable, "-I", "scripts/run_tests.py"], env=env))
+          PY
 
   security-report:
     name: Bandit report artifact

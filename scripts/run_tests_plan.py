@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import math
 import os
@@ -345,3 +346,67 @@ def final_status(codes: list[int], stop: bool) -> int:
             return positive[0]
         return 1 if any(codes) else 0
     return next((code for code in codes if code != 0), 0)
+
+
+_MACOS_GPU_EXCLUDED = frozenset(
+    {
+        "test_busy.py",
+        "test_frame_nav_walk.py",
+        "test_gpu_api.py",
+        "test_gpu_harness.py",
+        "test_sample_paths.py",
+    }
+)
+_MACOS_GPU_EXTRA = frozenset(
+    {
+        "tests/test_crop_handles_browser.py",
+        "tests/test_gpu_frontend.py",
+        "tests/test_mobile_gpu_device_loss_browser.py",
+    }
+)
+_GPU_CALL_NAMES = frozenset({"run_engine", "gpu_support", "find_chrome", "require_chrome"})
+_GPU_STRING_TOKENS = ("GXR_REQUIRE_GPU_TEST", "mapAsync", "gpu_preview", "webgpu", "WebGPU")
+
+
+def _strip_docstrings(node: ast.AST) -> None:
+    if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
+        first = node.body[0]
+        if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
+            node.body = node.body[1:]
+    for child in ast.iter_child_nodes(node):
+        _strip_docstrings(child)
+
+
+def macos_ci_gpu_files(root: Path) -> set[str]:
+    """扫描 tests/test_*.py 的可执行代码（剥离文档字符串与注释），找出依赖真实 WebGPU / macOS 显卡通道的测试文件。"""
+    found: set[str] = set()
+    for path in sorted((root / "tests").glob("test_*.py")):
+        if path.name in _MACOS_GPU_EXCLUDED:
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        _strip_docstrings(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and node.id in _GPU_CALL_NAMES:
+                found.add(f"tests/{path.name}")
+                break
+            if isinstance(node, ast.Attribute) and node.attr in _GPU_CALL_NAMES:
+                found.add(f"tests/{path.name}")
+                break
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and any(tok in node.value for tok in _GPU_STRING_TOKENS):
+                found.add(f"tests/{path.name}")
+                break
+    for rel in _MACOS_GPU_EXTRA:
+        if (root / rel).is_file():
+            found.add(rel)
+    return found
+
+
+def macos_ci_files(root: Path, collected_nodeids: list[str], exclusive_nodeids: list[str]) -> list[str]:
+    """macOS CI 作业实际要跑的测试文件清单：100% 已收集的 exclusive 用例所属文件 ∪ 本档收集到的 WebGPU/macOS 显卡文件。"""
+    collected_files = {_file_of(nid) for nid in collected_nodeids}
+    excl_files = {_file_of(nid) for nid in exclusive_nodeids}
+    gpu_files = macos_ci_gpu_files(root) & collected_files
+    return sorted(excl_files | gpu_files)
