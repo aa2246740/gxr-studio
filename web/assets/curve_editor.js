@@ -86,7 +86,7 @@ export function curveEditor(view) {
   };
 
   const save = () => {
-    persist(view, { curve: curveBody(ed) }).then(() => endChange(view));
+    persist(view, { curve: curveBody(ed) });
     schedulePreview(view, { full: true });
     draw();
   };

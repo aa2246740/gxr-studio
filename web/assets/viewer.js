@@ -15,7 +15,7 @@ import { stampPanel } from './stamp_panel.js';
 import { infoPanel } from './info_panel.js';
 import { paintStage, paintBox } from './stage.js';
 import {
-  ensureEdit, loadCrop, schedulePreview, disposeEdit, undoChange, redoChange, beginChange, endChange,
+  ensureEdit, loadCrop, schedulePreview, disposeEdit, undoChange, redoChange, beginChange,
   persist, reloadEdit, applyRetried, refreshCaps, resetCropRemote, adjustBody,
   saveStatus, retrySaves, discardFailed,
 } from './preview.js';
@@ -449,11 +449,9 @@ async function resetAll() {
   if (view !== v || v.ed !== ed) return;
   if (!results.every(Boolean)) {
     // 没写进去的那部分已经记在保存记录里，底栏会显示；撤销记录照常留着
-    endChange(v);
     refreshPanes();
     return;
   }
-  endChange(v);
   schedulePreview(v, { full: true });
   refreshPanes();
 }

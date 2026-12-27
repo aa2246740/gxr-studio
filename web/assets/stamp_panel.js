@@ -2,7 +2,7 @@
 // 选项的 id 和后端 /api/frames 的 stamp 对象对应；接口没有 stamp 时显示「暂不可用」，不写假选项。
 
 import { h } from './dom.js';
-import { beginChange, endChange, persist } from './preview.js';
+import { beginChange, persist } from './preview.js';
 import { normalizeStamp, stampDateText, isDateString, clipText, TEXT_MAX } from './finish.js';
 import { seg, toggle, swatch, notReady } from './controls.js';
 import { liveText } from './live_text.js';
@@ -36,7 +36,7 @@ function change(view, patch) {
 }
 
 function save(view, ed) {
-  persist(view, { stamp: ed.stamp }).then(() => endChange(view));
+  persist(view, { stamp: ed.stamp });
 }
 
 function update(view, patch) {

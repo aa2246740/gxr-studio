@@ -27,10 +27,6 @@ fn tri(x: f64, y_mid: f64, size: i64, fill: [i64; 3]) -> Result<Val, CoreError> 
     ]))
 }
 
-fn zero_division() -> CoreError {
-    CoreError::new("zero_division_error", "division by zero")
-}
-
 /// Port of gxr_studio/finish/frame_objects.py:23 _strip
 pub fn strip(
     w: i64,
@@ -110,33 +106,32 @@ pub fn strip(
             ]),
         ];
         if kind == "135" {
-            if pitch == 0 {
-                return Err(zero_division());
-            }
-            let cnt = (strip_w - 2 * round(0.03 * s)?).div_euclid(pitch);
-            let x0 = (strip_w - ((cnt - 1) * pitch + hw)).div_euclid(2);
-            let hole_r = round(0.2 * f(hh))?;
-            for i in 0..cnt.max(0) {
-                for yy in [hy, strip_h - hy - hh] {
-                    if light {
-                        under.push(obj(vec![
-                            ("k", text("hole")),
-                            ("x", int(x0 + i * pitch)),
-                            ("y", int(yy)),
-                            ("w", int(hw)),
-                            ("h", int(hh)),
-                            ("radius", int(hole_r)),
-                        ]));
-                    } else {
-                        under.push(obj(vec![
-                            ("k", text("rect")),
-                            ("x", int(x0 + i * pitch)),
-                            ("y", int(yy)),
-                            ("w", int(hw)),
-                            ("h", int(hh)),
-                            ("fill", rgb([232, 228, 218])),
-                            ("radius", int(hole_r)),
-                        ]));
+            if pitch > 0 {
+                let cnt = (strip_w - 2 * round(0.03 * s)?).div_euclid(pitch);
+                let x0 = (strip_w - ((cnt - 1) * pitch + hw)).div_euclid(2);
+                let hole_r = round(0.2 * f(hh))?;
+                for i in 0..cnt.max(0) {
+                    for yy in [hy, strip_h - hy - hh] {
+                        if light {
+                            under.push(obj(vec![
+                                ("k", text("hole")),
+                                ("x", int(x0 + i * pitch)),
+                                ("y", int(yy)),
+                                ("w", int(hw)),
+                                ("h", int(hh)),
+                                ("radius", int(hole_r)),
+                            ]));
+                        } else {
+                            under.push(obj(vec![
+                                ("k", text("rect")),
+                                ("x", int(x0 + i * pitch)),
+                                ("y", int(yy)),
+                                ("w", int(hw)),
+                                ("h", int(hh)),
+                                ("fill", rgb([232, 228, 218])),
+                                ("radius", int(hole_r)),
+                            ]));
+                        }
                     }
                 }
             }

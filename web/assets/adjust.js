@@ -30,7 +30,7 @@ function adjRow(view, { key, label, min, max, step = 1, fmt = fmtSigned }) {
     },
     onCommit: (v) => {
       ed.adj[key] = v;
-      persist(view, { adjust: adjustBody(ed) }).then(() => endChange(view));
+      persist(view, { adjust: adjustBody(ed) });
       schedulePreview(view, { full: true });
     },
   }).el;
@@ -85,7 +85,7 @@ function resetButton(view) {
       denoise_luma: 0, denoise_chroma: 0, vignette: 0,
     });
     ed.curve = null;
-    persist(view, { adjust: adjustBody(ed), curve: null }).then(() => endChange(view));
+    persist(view, { adjust: adjustBody(ed), curve: null });
     schedulePreview(view, { full: true });
     view.redrawSide?.();
   });

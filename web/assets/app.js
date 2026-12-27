@@ -67,8 +67,9 @@ function copyPasteKey(paste) {
 function bindGlobalKeys() {
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
-    // 撤销：⌘Z；重做：⇧⌘Z / Ctrl+Y（视图里自己判断能不能做）
+    // 撤销：⌘Z；重做：⇧⌘Z / Ctrl+Y（视图里自己判断能不能做；弹窗打开时不改背后照片）
     if (mod && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y') && !isTyping(e.target)) {
+      if (modalOpen()) return;
       const keys = router.keys();
       const redo = e.key === 'y' || e.key === 'Y' || e.shiftKey;
       const fn = keys && (redo ? keys.redo : keys.undo);

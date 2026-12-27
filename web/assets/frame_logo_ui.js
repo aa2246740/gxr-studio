@@ -221,8 +221,11 @@ export function openUploadDialog(view, setFrame) {
   keyInput.addEventListener('change', refreshPreview);
   tolInput.addEventListener('input', refreshPreview);
 
+  let fileSeq = 0;
+
   async function handleFile(file) {
     if (!file) return;
+    const seq = ++fileSeq;
     currentFile = null;
     origData = null;
     saveBtn.disabled = true;
@@ -237,6 +240,7 @@ export function openUploadDialog(view, setFrame) {
     }
     try {
       const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+      if (seq !== fileSeq) return;
       if (!sniffImageMagic(head)) {
         refreshPreview();
         hintSlot.replaceChildren(notice('grey', ERR_UNREADABLE));
@@ -244,6 +248,7 @@ export function openUploadDialog(view, setFrame) {
         return;
       }
       const decoded = await decodePreviewImage(file);
+      if (seq !== fileSeq) return;
       currentFile = file;
       origData = decoded.imgData;
       whiteBg = hasWhiteBackground(origData);
@@ -258,6 +263,7 @@ export function openUploadDialog(view, setFrame) {
       refreshPreview();
       if (origOpaque && !whiteBg) toast(WARN_OPAQUE, 'info');
     } catch {
+      if (seq !== fileSeq) return;
       refreshPreview();
       hintSlot.replaceChildren(notice('grey', ERR_UNREADABLE));
       toast(ERR_UNREADABLE, 'error');
@@ -324,7 +330,7 @@ export function openUploadDialog(view, setFrame) {
   );
 
   const foot = h('div', { class: 'modal-foot' }, cancelBtn, saveBtn);
-  closeDialog = openModal('添加标志', body, { wide: true, foot, initialFocus: pickBtn });
+  closeDialog = openModal('添加标志', body, { wide: true, foot, initialFocus: pickBtn, onClose: () => { fileSeq += 1; } });
 }
 
 export function openManageDialog(view, setFrame) {

@@ -70,16 +70,25 @@ def _strip(w: int, h: int, meta: Meta, ratio: tuple[int, int] | None, kind: str,
             },
         ]
         if kind == "135":
-            cnt = (strip_w - 2 * round(0.03 * short)) // pitch
-            x0 = (strip_w - ((cnt - 1) * pitch + hw)) // 2
-            for i in range(cnt):
-                for yy in (hy, strip_h - hy - hh):
-                    if light:
-                        under.append({"k": "hole", "x": x0 + i * pitch, "y": yy, "w": hw, "h": hh, "radius": round(0.2 * hh)})
-                    else:
-                        under.append(
-                            {"k": "rect", "x": x0 + i * pitch, "y": yy, "w": hw, "h": hh, "fill": (232, 228, 218), "radius": round(0.2 * hh)}
-                        )
+            if pitch > 0:
+                cnt = (strip_w - 2 * round(0.03 * short)) // pitch
+                x0 = (strip_w - ((cnt - 1) * pitch + hw)) // 2
+                for i in range(cnt):
+                    for yy in (hy, strip_h - hy - hh):
+                        if light:
+                            under.append({"k": "hole", "x": x0 + i * pitch, "y": yy, "w": hw, "h": hh, "radius": round(0.2 * hh)})
+                        else:
+                            under.append(
+                                {
+                                    "k": "rect",
+                                    "x": x0 + i * pitch,
+                                    "y": yy,
+                                    "w": hw,
+                                    "h": hh,
+                                    "fill": (232, 228, 218),
+                                    "radius": round(0.2 * hh),
+                                }
+                            )
         else:
             for yy in (round(0.012 * short), strip_h - round(0.012 * short)):
                 under.append(

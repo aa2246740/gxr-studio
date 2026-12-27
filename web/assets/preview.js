@@ -49,12 +49,36 @@ function live(view) {
   return !view.disposed;
 }
 
-// 放弃没写进去的修改：按服务端现在的内容重读
+// 放弃没写进去的修改：先原子重读编辑和裁切，两者都成功且期间无新写入/失败，才一起落视图并清掉失败标记
 export async function discardFailed(view) {
+  const ed = view.ed;
+  if (!ed) return;
+  const rec = saveRecord(view.photo.id);
+  const failedBefore = rec.failed;
+  const genBefore = rec.gen;
+  let edit;
+  let caps;
+  let crop;
+  try {
+    [edit, , caps, crop] = await readFresh(view.photo.id, () => Promise.all([
+      fetchEdit(view),
+      loadCatalog({ refresh: true }),
+      loadPhotoCaps(view.photo.id, { refresh: true }),
+      api(`/api/photos/${view.photo.id}/crop`),
+    ]));
+  } catch (e) {
+    if (live(view) && view.ed === ed) toastError(e, '无法重新读取这张照片的编辑记录。');
+    return;
+  }
+  if (!live(view) || view.ed !== ed) return;
+  if (rec.failed !== failedBefore || rec.gen !== genBefore) return;
+  applyEdit(ed, edit);
+  ed.caps = capsFrom(view.photo, caps);
+  setCrop(view, crop);
+  if (ed.rev != null) syncRev(view, Math.max(ed.rev, crop?.rev ?? ed.rev));
   clearFailed(view.photo.id);
-  await reloadEdit(view);
-  await loadCrop(view).catch(() => {});
   view.redrawSide?.();
+  schedulePreview(view, { full: true });
   view.onChange?.();
 }
 
@@ -171,6 +195,7 @@ export async function reloadEdit(view, { refreshCatalog = true } = {}) {
 const EDIT_FIELD_PROPS = {
   recipe: ['recipe', 'memory'],
   lut: ['lut'],
+  lut_gr4_bridge: ['lutGr4Bridge'],
   adjust: ['adj'],
   curve: ['curve'],
   geometry: ['geometry'],
