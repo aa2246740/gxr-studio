@@ -35,7 +35,16 @@ Size = Literal["thumb", "preview", "full"]
 Stage = Literal["final", "slot_a", "slot_b"]
 Quality = Annotated[int, Query(ge=1, le=100)]
 Mode = Literal["dblx_avg", "dblx_bright", "dblx_dark", "dblx_screen", "wide_diptych", "clone_shot"]
-JPEG: dict[int | str, dict[str, Any]] = {200: {"content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}}}
+JPEG: dict[int | str, dict[str, Any]] = {
+    200: {"content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}},
+    404: {"description": "作品不存在"},
+    409: {"description": "版本冲突或渲染不可用"},
+}
+ITEM_ERRORS: dict[int | str, dict[str, Any]] = {404: {"description": "作品不存在"}}
+MUTATE_ERRORS: dict[int | str, dict[str, Any]] = {
+    404: {"description": "作品不存在"},
+    409: {"description": "版本冲突或渲染不可用"},
+}
 
 
 class CompositeRequest(BaseModel):
@@ -152,28 +161,28 @@ def list_composites(request: Request) -> Record:
         return {"composites": [_describe(c, record) for record in c.composites.list()]}
 
 
-@router.post("", status_code=201, response_model=CompositeView)
+@router.post("", status_code=201, response_model=CompositeView, responses={404: {"description": "原照片不存在"}})
 def create_composite(request: Request, body: CreateComposite) -> Record:
     c = ctx(request)
     with _errors(creating=True):
         return _describe(c, c.composites.create(body.source_a, body.source_b, body.mode, body.title))
 
 
-@router.get("/{composite_id}", response_model=CompositeView)
+@router.get("/{composite_id}", response_model=CompositeView, responses=ITEM_ERRORS)
 def get_composite(request: Request, composite_id: str) -> Record:
     c = ctx(request)
     with _errors():
         return _describe(c, c.composites.get(composite_id))
 
 
-@router.put("/{composite_id}", response_model=CompositeView)
+@router.put("/{composite_id}", response_model=CompositeView, responses=MUTATE_ERRORS)
 def update_composite(request: Request, composite_id: str, body: CompositePatch) -> Record:
     c = ctx(request)
     with _errors():
         return _describe(c, c.composites.update(composite_id, body.model_dump(exclude_unset=True)))
 
 
-@router.delete("/{composite_id}")
+@router.delete("/{composite_id}", responses=ITEM_ERRORS)
 def delete_composite(request: Request, composite_id: str) -> Record:
     with _errors():
         ctx(request).composites.delete(composite_id)
@@ -219,7 +228,7 @@ def preview_composite(
         return _render(c, record, size, stage, quality)
 
 
-@router.post("/{composite_id}/export", response_model=CompositeFile)
+@router.post("/{composite_id}/export", response_model=CompositeFile, responses=MUTATE_ERRORS)
 def export_composite(request: Request, composite_id: str, body: CompositeExport = CompositeExport()) -> Record:
     c = ctx(request)
     with _errors():

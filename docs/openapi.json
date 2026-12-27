@@ -2452,6 +2452,9 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "原照片不存在"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2493,6 +2496,9 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "作品不存在"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2529,6 +2535,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "description": "作品不存在"
           },
           "422": {
             "content": {
@@ -2576,6 +2585,12 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "description": "作品不存在"
+          },
+          "409": {
+            "description": "版本冲突或渲染不可用"
           },
           "422": {
             "content": {
@@ -2628,6 +2643,12 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "description": "作品不存在"
+          },
+          "409": {
+            "description": "版本冲突或渲染不可用"
           },
           "422": {
             "content": {
@@ -2728,6 +2749,12 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "作品不存在"
+          },
+          "409": {
+            "description": "版本冲突或渲染不可用"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2817,6 +2844,12 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "description": "作品不存在"
+          },
+          "409": {
+            "description": "版本冲突或渲染不可用"
           },
           "422": {
             "content": {

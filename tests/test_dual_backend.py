@@ -342,6 +342,39 @@ def test_failed_export_cleans_up_claimed_file(studio, tmp_path, monkeypatch):
     assert c.exports.first(saved["export_id"])[1] == path
 
 
+def test_quality_tiers_corrupt_listing_and_desktop_dng_dual(studio, tmp_path):
+    c, client, _, _ = studio
+    good = _create(studio)
+    export_url = f"{API}/{good['id']}/export"
+    low_str = client.post(export_url, json={"dest_dir": str(tmp_path), "quality": "low"}).json()
+    low_num = client.post(export_url, json={"dest_dir": str(tmp_path), "quality": 70}).json()
+    tier_high = client.post(export_url, json={"dest_dir": str(tmp_path), "quality": 70, "quality_tier": "high"}).json()
+    assert (tmp_path / low_str["filename"]).read_bytes() == (tmp_path / low_num["filename"]).read_bytes()
+    assert tier_high["bytes"] > low_num["bytes"]
+    # 损坏单份作品文件不应拖垮其余可读作品的列表查询。
+    (c.composites.root / "deadbeef00000001.gxrc.json").write_text("{broken", encoding="utf-8")
+    listed = client.get(API).json()["composites"]
+    assert [item["id"] for item in listed] == [good["id"]]
+    # 桌面端纯 DNG 合成：新建、渲染与导出均可正常走中性解码链。
+    folder = c.lib.root / "2026-01-03"
+    folder.mkdir()
+    for name, seed in (("RawA", 11), ("RawB", 12)):
+        mosaic = np.random.default_rng(seed).integers(250, 3600, (128, 192), dtype=np.uint16)
+        (folder / f"{name}.DNG").write_bytes(write_dng(mosaic, white=4095, orientation=1))
+    c.lib.rebuild()
+    raw_shots = [s for s in c.lib.list_shots() if s["name"] in ("RawA", "RawB")]
+    assert len(raw_shots) == 2
+    dng_comp = client.post(API, json={"source_a": raw_shots[0]["shot_id"], "source_b": raw_shots[1]["shot_id"], "mode": "wide_diptych"})
+    assert dng_comp.status_code == 201, dng_comp.text
+    cid = dng_comp.json()["id"]
+    assert all(slot["capabilities"] == {"raw": True, "jpg": False} for slot in dng_comp.json()["sources"])
+    rendered = client.get(f"{API}/{cid}/render?size=preview")
+    assert rendered.status_code == 200 and rendered.headers["content-type"] == "image/jpeg"
+    exported = client.post(f"{API}/{cid}/export", json={"dest_dir": str(tmp_path)})
+    assert exported.status_code == 200, exported.text
+    _exif(tmp_path / exported.json()["filename"], "wide_diptych", (exported.json()["width"], exported.json()["height"]))
+
+
 def _json(tmp_path, name, value):
     path = tmp_path / f"{name}.json"
     path.write_text(json.dumps(value))
@@ -455,7 +488,7 @@ def test_two_stage_parity(tmp_path, mode, kind, mismatch):
         dual = Dual(mode, swap, -0.65, 0.33, 0.41, 0.17)
         actual, _ = _native_finish(tmp_path, a, b, dual, shared)
         expected = apply_creative_rgb(compose_aligned(first, second, dual), creative)
-        _parity(actual, expected, 1 if mismatch else 0)
+        _parity(actual, expected, 0)
         assert actual.shape == (second if swap else first).shape
 
 
@@ -474,7 +507,7 @@ def test_cover_and_center_rounding(tmp_path, shape):
     x, y = (nw - 53) // 2, (nh - 37) // 2
     expected = np.asarray(image.crop((x, y, x + 53, y + 37)))
     np.testing.assert_array_equal(align_second(source, 53, 37), expected)
-    _parity(actual, compose_dual_rgb(reference, expected, dual), 1)
+    _parity(actual, compose_dual_rgb(reference, expected, dual), 0)
 
 
 def test_edited_slots_and_final_parity(studio, tmp_path):
@@ -507,7 +540,7 @@ def test_edited_slots_and_final_parity(studio, tmp_path):
         _parity(actual, expected, 0)
         files.append(path)
     actual, _ = _native_finish(tmp_path, *files, Dual(**record["dual"]), {"creative": record["creative"]}, long_edge=127)
-    _parity(actual, render_dual(c.render, c.lib, record), 1)
+    _parity(actual, render_dual(c.render, c.lib, record), 0)
 
 
 @pytest.mark.parametrize("style", sorted(FRAME_STYLES - {"none"}))
@@ -567,7 +600,7 @@ def test_ink_and_custom_logo_parity(studio, tmp_path, monkeypatch, style):
     if style == "blur_fill":
         assert prepared["canvas"] == "photo"
     with patched_pil_fonts(fonts):
-        _parity(actual, render_dual(c.render, c.lib, updated), 1)
+        _parity(actual, render_dual(c.render, c.lib, updated), 0)
 
 
 def test_wasm_sequential_full_resolution_dng_export(tmp_path):

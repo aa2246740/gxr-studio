@@ -15,7 +15,7 @@ from ..export import FORMATS, ExportError, ExportOptions, ExportResult, _finish,
 from ..library.composites import Record, SourceMissing, source_status
 from ..library.store import Library
 from ..render.params import Creative, EditState, parse_creative, parse_edit
-from ..render.service import RenderService
+from ..render.service import RenderService, RenderUnavailable
 from .compose import finish_array, finish_unframed
 from .creative import Dual, compose_dual_rgb
 from .meta_text import photo_meta
@@ -87,7 +87,14 @@ def render_slot(render: RenderService, lib: Library, slot: Record, *, max_edge: 
     edit = replace(parse_edit(slot["edit"]), creative=Creative(), stamp=None, frame=None)
     crop = slot["edit"].get("crop") or {}
     try:
-        rgb, from_raw, _labels = color_image(render, shot, edit, lib=lib, max_edge=max_edge, quality=quality, full=max_edge is None)
+        try:
+            rgb, from_raw, _labels = color_image(render, shot, edit, lib=lib, max_edge=max_edge, quality=quality, full=max_edge is None)
+        except RenderUnavailable:
+            if edit.recipe is not None or edit.lut is not None:
+                raise
+            rgb, from_raw, _labels = color_image(
+                render, shot, edit, lib=lib, max_edge=max_edge, quality=quality, base="neutral", full=max_edge is None
+            )
     except OSError as exc:
         raise SourceMissing from exc
     photo, _ = finish_unframed(
