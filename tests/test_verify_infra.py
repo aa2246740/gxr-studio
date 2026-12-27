@@ -254,8 +254,100 @@ def test_timing_redlines_support_full_tier_and_parallel_efficiency() -> None:
     assert full_limits["make_check_wall"] >= 3600.0
 
 
+def test_macos_ci_gpu_files_discriminates_gpu_signals_from_false_positives(tmp_path: Path) -> None:
+    """macos_ci_gpu_files 只收真显卡/GPU 门控文件，不把配置检查、关预览或纯剪贴板 Chrome 测试扫进去。"""
+    if str(ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(ROOT / "scripts"))
+    import run_tests_plan as plan_mod
+
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_pos_env_get.py").write_text(
+        'import os\ndef test_a(): assert os.environ.get("GXR_REQUIRE_GPU_TEST") != "x"\n',
+        encoding="utf-8",
+    )
+    (tests_dir / "test_pos_env_sub.py").write_text(
+        'import os\ndef test_a(): assert os.environ["GXR_REQUIRE_GPU_TEST"]\n',
+        encoding="utf-8",
+    )
+    (tests_dir / "test_pos_run_engine.py").write_text(
+        "from gpu_support import run_engine\ndef test_a(): run_engine()\n",
+        encoding="utf-8",
+    )
+    (tests_dir / "test_pos_mapasync_browser.py").write_text(
+        'def test_a(): assert "mapAsync" in "mapAsync"\n',
+        encoding="utf-8",
+    )
+    (tests_dir / "test_neg_step_env_check.py").write_text(
+        '"""Checks GXR_REQUIRE_GPU_TEST and WebGPU workflow config."""\n'
+        'def test_a(step): assert step.get("env", {}).get("GXR_REQUIRE_GPU_TEST") == "1"\n',
+        encoding="utf-8",
+    )
+    (tests_dir / "test_neg_meta_string.py").write_text(
+        'def test_a(): assert "WebGPU" in "WebGPU" and "mapAsync" in "mapAsync"\n',
+        encoding="utf-8",
+    )
+    (tests_dir / "test_neg_gpu_disabled.py").write_text(
+        'def test_a(): cfg = {"gpu_preview": False}; assert not cfg["gpu_preview"]\n',
+        encoding="utf-8",
+    )
+    (tests_dir / "test_neg_clipboard_chrome.py").write_text(
+        "from gpu_support import require_chrome\ndef test_a(): require_chrome()\n",
+        encoding="utf-8",
+    )
+
+    got = plan_mod.macos_ci_gpu_files(tmp_path)
+    assert got == {
+        "tests/test_pos_env_get.py",
+        "tests/test_pos_env_sub.py",
+        "tests/test_pos_run_engine.py",
+        "tests/test_pos_mapasync_browser.py",
+    }
+
+
+def _check_ci_workflow_contract(ci: dict[str, object]) -> None:
+    from typing import Any
+
+    triggers: Any = ci.get(True) if True in ci else ci.get("on")
+    assert isinstance(triggers, dict) and set(triggers.keys()) == {"workflow_dispatch"}, (
+        f"ci.yml must remain workflow_dispatch-only, got {triggers!r}"
+    )
+
+    jobs: Any = ci["jobs"]
+    assert isinstance(jobs, dict)
+    core_steps = jobs["core-and-mobile"]["steps"]
+    assert any(
+        step.get("with", {}).get("name") == "mobile-wasm-dist"
+        and "mobile/src/wasm-pkg" in str(step.get("with", {}).get("path", ""))
+        and "mobile/dist" in str(step.get("with", {}).get("path", ""))
+        for step in core_steps
+    ), "core-and-mobile must upload platform-independent mobile-wasm-dist"
+
+    compute_text = "\n".join(str(step) for step in jobs["test-compute"]["steps"])
+    assert "NODEID normal " in compute_text and "shard_plan" in compute_text
+    browser_text = "\n".join(str(step) for step in jobs["test-browser"]["steps"])
+    assert "NODEID browser " in browser_text and "NODEID alone " in browser_text and "lane_plan" in browser_text
+
+    mac = jobs["macos-gpu-verify"]
+    assert mac.get("needs") == "core-and-mobile" or "core-and-mobile" in (mac.get("needs") or [])
+    mac_timeout = mac.get("timeout-minutes")
+    assert isinstance(mac_timeout, int) and not isinstance(mac_timeout, bool) and 1 <= mac_timeout <= 20, (
+        f"macos-gpu-verify must declare timeout-minutes in 1..20, got {mac_timeout!r}"
+    )
+    assert any(
+        step.get("with", {}).get("name") == "mobile-wasm-dist" and step.get("with", {}).get("path") == "mobile" for step in mac["steps"]
+    ), "mobile-wasm-dist download must extract into path: mobile (upload-artifact strips shared mobile/ prefix)"
+    mac_text = "\n".join(str(step) for step in mac["steps"])
+    assert "test -f mobile/src/wasm-pkg/gxr_wasm.js" in mac_text
+    assert "test -f mobile/dist/index.html" in mac_text
+    assert "test -d mobile/node_modules" in mac_text
+    assert "pnpm -C mobile install --frozen-lockfile" in mac_text
+    assert "macos_ci_files" in mac_text and "*files" in mac_text
+    assert any(step.get("env", {}).get("GXR_REQUIRE_GPU_TEST") == "1" for step in mac["steps"])
+
+
 def test_ci_channels_cover_all_exclusive_and_gpu_tests_in_gate_and_full() -> None:
-    """防漏收守护：gate 与 full 两档的每个 exclusive、必跑 WebGPU 与移动端 GPU 用例都必须有可执行 CI 通道且依赖就绪。"""
+    """防漏收与防误扫守护：gate/full 两档的 exclusive 与必跑 WebGPU 用例全部有可执行 CI 通道且不误扫非显卡文件。"""
     import os
 
     import yaml
@@ -265,34 +357,8 @@ def test_ci_channels_cover_all_exclusive_and_gpu_tests_in_gate_and_full() -> Non
     import run_tests_plan as plan_mod
 
     ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
-    jobs = ci["jobs"]
+    _check_ci_workflow_contract(ci)
 
-    # 1. core-and-mobile 必须导出跨平台 mobile-wasm-dist；macos-gpu-verify 必须消费它并安装 mobile/node_modules 且动态调用 macos_ci_files
-    core_steps = jobs["core-and-mobile"]["steps"]
-    assert any(
-        step.get("with", {}).get("name") == "mobile-wasm-dist"
-        and "mobile/src/wasm-pkg" in str(step.get("with", {}).get("path", ""))
-        and "mobile/dist" in str(step.get("with", {}).get("path", ""))
-        for step in core_steps
-    ), "core-and-mobile must upload platform-independent mobile-wasm-dist"
-
-    mac = jobs["macos-gpu-verify"]
-    assert mac.get("needs") == "core-and-mobile" or "core-and-mobile" in (mac.get("needs") or [])
-    assert int(mac.get("timeout-minutes", 0)) <= 20, "macos-gpu-verify must respect the 20m redline"
-    assert any(
-        step.get("with", {}).get("name") == "mobile-wasm-dist" and step.get("with", {}).get("path") == "mobile" for step in mac["steps"]
-    ), "mobile-wasm-dist download must extract into path: mobile (upload-artifact strips shared mobile/ prefix)"
-    mac_text = "\n".join(str(step) for step in mac["steps"])
-    assert "test -f mobile/src/wasm-pkg/gxr_wasm.js" in mac_text
-    assert "test -f mobile/dist/index.html" in mac_text
-    assert "pnpm -C mobile install --frozen-lockfile" in mac_text
-    assert "macos_ci_files" in mac_text
-    assert any(step.get("env", {}).get("GXR_REQUIRE_GPU_TEST") == "1" for step in mac["steps"])
-
-    # 2. 对 gate 与 full 两档真实收集一次，验证零漏收：
-    #    - 100% exclusive 所属文件（含 test_mobile_crop_fill_browser.py）进入 macos-gpu-verify
-    #    - 100% 必跑 GPU / mapAsync / darwin-GPU 文件（含 test_mobile_shell_browser.py 等）进入 macos-gpu-verify
-    #    - 全部 normal/browser/alone/exclusive 合集 100% 落在 (test-compute ∪ test-browser ∪ macos-gpu-verify)
     required_gpu_files = {
         "tests/test_mobile_crop_fill_browser.py",
         "tests/test_mobile_shell_browser.py",
@@ -304,6 +370,12 @@ def test_ci_channels_cover_all_exclusive_and_gpu_tests_in_gate_and_full() -> Non
         "tests/test_viewer_browser.py",
         "tests/test_histogram_browser.py",
         "tests/test_frame_navigation_browser.py",
+    }
+    forbidden_non_gpu_files = {
+        "tests/test_verify_infra.py",
+        "tests/test_off_image_desktop_browser.py",
+        "tests/test_halfframe_p1b_ui_browser.py",
+        "tests/test_paste_browser.py",
     }
     for tier in ("gate", "full"):
         env = {**os.environ, "GXR_TEST_TIER": tier}
@@ -323,20 +395,30 @@ def test_ci_channels_cover_all_exclusive_and_gpu_tests_in_gate_and_full() -> Non
         excl_ids = by_kind["exclusive"]
         assert excl_ids, f"{tier}: expected non-empty exclusive tests"
 
+        shards = plan_mod.shard_plan(by_kind["normal"], 4, ROOT, {})
+        lanes, solo = plan_mod.lane_plan(by_kind["browser"] + by_kind["alone"], by_kind["alone"], 2, ROOT, {})
         mac_files = plan_mod.macos_ci_files(ROOT, all_ids, excl_ids)
         mac_set = set(mac_files)
-        assert all((ROOT / rel).is_file() for rel in mac_files), f"{tier}: missing file in macos_ci_files"
+        assert all("::" not in rel and (ROOT / rel).is_file() for rel in mac_files), f"{tier}: macos_ci_files must return plain file paths"
+        assert mac_set.isdisjoint(forbidden_non_gpu_files), f"{tier}: false positives in macos_ci_files: {mac_set & forbidden_non_gpu_files}"
+
         for nid in excl_ids:
-            fp = nid.split("::", 1)[0]
-            assert fp in mac_set, f"{tier}: exclusive test {nid} missing from macos-gpu-verify"
+            assert nid.split("::", 1)[0] in mac_set, f"{tier}: exclusive test {nid} missing from macos-gpu-verify"
         collected_files = {nid.split("::", 1)[0] for nid in all_ids}
         for req in required_gpu_files & collected_files:
             assert req in mac_set, f"{tier}: required GPU/mobile file {req} missing from macos-gpu-verify"
 
-        covered = (
-            set(by_kind["normal"])
-            | set(by_kind["browser"])
-            | set(by_kind["alone"])
-            | {nid for nid in all_ids if nid.split("::", 1)[0] in mac_set}
-        )
+        # 动态反漏收：凡含真实 pytest.skip(...) 且原因为 Linux 无头 Chrome 无法呈现 WebGPU 画布的文件，必须落在 macos-gpu-verify 中
+        for rel in sorted(collected_files):
+            if rel == "tests/test_verify_infra.py":
+                continue
+            for line in (ROOT / rel).read_text(encoding="utf-8").splitlines():
+                if "pytest.skip(" in line and ("WebGPU 画布" in line or "WebGPU canvas" in line):
+                    assert rel in mac_set, f"{tier}: WebGPU Linux-skip file {rel} missing from macos-gpu-verify"
+                    break
+
+        planned_compute = {nid for shard in shards for nid in shard}
+        planned_browser = {nid for lane in lanes for nid in lane} | set(solo)
+        planned_macos = {nid for nid in all_ids if nid.split("::", 1)[0] in mac_set}
+        covered = planned_compute | planned_browser | planned_macos
         assert covered == set(all_ids), f"{tier}: orphaned tests not covered by any CI channel: {set(all_ids) - covered}"

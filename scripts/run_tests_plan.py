@@ -348,24 +348,18 @@ def final_status(codes: list[int], stop: bool) -> int:
     return next((code for code in codes if code != 0), 0)
 
 
-_MACOS_GPU_EXCLUDED = frozenset(
-    {
-        "test_busy.py",
-        "test_frame_nav_walk.py",
-        "test_gpu_api.py",
-        "test_gpu_harness.py",
-        "test_sample_paths.py",
-    }
-)
+_MACOS_GPU_EXCLUDED = frozenset({"test_gpu_harness.py"})
 _MACOS_GPU_EXTRA = frozenset(
     {
         "tests/test_crop_handles_browser.py",
+        "tests/test_gpu_browser_selection.py",
         "tests/test_gpu_frontend.py",
+        "tests/test_halfframe_p1a_editor_browser.py",
         "tests/test_mobile_gpu_device_loss_browser.py",
     }
 )
-_GPU_CALL_NAMES = frozenset({"run_engine", "gpu_support", "find_chrome", "require_chrome"})
-_GPU_STRING_TOKENS = ("GXR_REQUIRE_GPU_TEST", "mapAsync", "gpu_preview", "webgpu", "WebGPU")
+_GPU_CALL_NAMES = frozenset({"run_engine"})
+_GPU_STRING_TOKENS = ("mapAsync", "webgpu", "WebGPU")
 
 
 def _strip_docstrings(node: ast.AST) -> None:
@@ -377,27 +371,58 @@ def _strip_docstrings(node: ast.AST) -> None:
         _strip_docstrings(child)
 
 
+def _is_env_gpu_flag(node: ast.AST) -> bool:
+    """只把 os.environ.get('GXR_REQUIRE_GPU_TEST') / os.environ['GXR_REQUIRE_GPU_TEST'] 判为运行时显卡门控。"""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
+        target = node.func.value
+        if isinstance(target, ast.Attribute) and target.attr == "environ" and node.args:
+            arg0 = node.args[0]
+            return isinstance(arg0, ast.Constant) and arg0.value == "GXR_REQUIRE_GPU_TEST"
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "environ":
+        sl = node.slice
+        return isinstance(sl, ast.Constant) and sl.value == "GXR_REQUIRE_GPU_TEST"
+    return False
+
+
+def _imports_gpu_support(tree: ast.AST) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(alias.name == "gpu_support" for alias in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom) and node.module == "gpu_support":
+            return True
+    return False
+
+
+def _file_uses_gpu(path: Path) -> bool:
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError):
+        return False
+    _strip_docstrings(tree)
+    check_str = path.name.endswith("_browser.py") or _imports_gpu_support(tree)
+    for node in ast.walk(tree):
+        if _is_env_gpu_flag(node):
+            return True
+        if isinstance(node, ast.Name) and node.id in _GPU_CALL_NAMES:
+            return True
+        if isinstance(node, ast.Attribute) and node.attr in _GPU_CALL_NAMES:
+            return True
+        if (
+            check_str
+            and isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and any(tok in node.value for tok in _GPU_STRING_TOKENS)
+        ):
+            return True
+    return False
+
+
 def macos_ci_gpu_files(root: Path) -> set[str]:
     """扫描 tests/test_*.py 的可执行代码（剥离文档字符串与注释），找出依赖真实 WebGPU / macOS 显卡通道的测试文件。"""
     found: set[str] = set()
     for path in sorted((root / "tests").glob("test_*.py")):
-        if path.name in _MACOS_GPU_EXCLUDED:
-            continue
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except (OSError, SyntaxError):
-            continue
-        _strip_docstrings(tree)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Name) and node.id in _GPU_CALL_NAMES:
-                found.add(f"tests/{path.name}")
-                break
-            if isinstance(node, ast.Attribute) and node.attr in _GPU_CALL_NAMES:
-                found.add(f"tests/{path.name}")
-                break
-            if isinstance(node, ast.Constant) and isinstance(node.value, str) and any(tok in node.value for tok in _GPU_STRING_TOKENS):
-                found.add(f"tests/{path.name}")
-                break
+        if path.name not in _MACOS_GPU_EXCLUDED and _file_uses_gpu(path):
+            found.add(f"tests/{path.name}")
     for rel in _MACOS_GPU_EXTRA:
         if (root / rel).is_file():
             found.add(rel)
