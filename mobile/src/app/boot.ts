@@ -237,8 +237,8 @@ class App implements AppApi {
     clearChunkError(this.shell);
     return this.nav;
   }
-
   photos(): Photo[] { return this.ordered(); }
+  openDual(list: Photo[]): void { const ticket = this.navigate(); this.loadEditor().then(mod => { if (ticket === this.nav) mod.openDual(this.shell, this, list); }, () => showToast(this.shell, '双张工具加载失败')); }
   photo(id: string): Photo | undefined { return this.byId.get(id); }
   order(): Order { return this.sortOrder; }
   gap(): GapMinutes { return this.gapMinutes; }

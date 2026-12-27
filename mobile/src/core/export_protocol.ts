@@ -1,5 +1,6 @@
 // 主线程和导出 Worker 之间的消息。导出 Worker 只有一个、一份 WASM、一次做一张（不是 M1/M2 的那组 Worker）。
 
+import type { DualSpec } from '../../../frontend/src/index';
 import type { ExportRequest } from '../lib/export_request';
 import type { HalfframeSource } from '../lib/halfframe';
 
@@ -56,7 +57,17 @@ export interface SizesJob {
   fontPack?: ArrayBuffer | null;
 }
 
+export interface DualExportJob {
+  id: number;
+  slots: [ExportJob, ExportJob];
+  dual: DualSpec;
+  shared: Record<string, unknown>;
+  name: string;
+}
+
 export type ExportIn =
+  | { op: 'run-dual'; job: DualExportJob }
+  | { op: 'dual-preview'; job: ExportJob }
   | { op: 'setup'; setup: ExportSetup }
   | { op: 'run'; job: ExportJob }
   | { op: 'sizes'; job: SizesJob }
@@ -64,7 +75,7 @@ export type ExportIn =
 
 /** 内存：WASM 线性内存的大小（只增不减），和这一刻 JS 里拿着的字节。 */
 export interface ExportMemory {
-  stage: 'prepare' | 'ink' | 'complete';
+  stage: 'slot_a' | 'slot_b' | 'prepare' | 'ink' | 'complete';
   wasm: number;
   js: number;
 }
@@ -73,6 +84,7 @@ export interface ExportMemory {
 export type FailKind = 'core' | 'read' | 'trap';
 
 export type ExportOut =
+  | { op: 'slot-preview'; id: number; ok: true; image: ImageBitmap }
   | { op: 'mem'; id: number; mem: ExportMemory }
   | {
       op: 'done';

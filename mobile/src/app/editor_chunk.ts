@@ -2,6 +2,7 @@
 // 和关机图都由这里静态带进来。打开编辑器以后，里面的面板彼此都是静态导入，不再有懒加载。
 // 显卡引擎在主包里（boot_lazy.ts），开始页空闲时就建，点开第一张照片不用等它。
 
+export { openDual } from './dual_view';
 export { EditorView } from './editor';
 export { cancelGridThumbPass, scheduleGridThumbPass } from './edited_thumb_render';
 export { openPhotoInfoSheet } from './editor_nav';

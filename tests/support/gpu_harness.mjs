@@ -19,7 +19,33 @@ try {
     await post('/done', JSON.stringify({ error: 'no WebGPU adapter' }));
   } else {
     await progress('ready', null, engine.info);
+    const dualUrls = [];
     for (const c of cases) {
+      if (c.dual) {
+        for (const [i, url] of c.slots.entries()) {
+          if (dualUrls[i] === url) continue;
+          const image = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none' });
+          engine.setDualSlot(i, image);
+          image.close();
+          dualUrls[i] = url;
+        }
+        engine.setDual(c.dual);
+        engine.setLook({ creative: c.creative ?? null });
+        const rb = await engine.readback();
+        await post(`/result/${c.id}?w=${rb.w}&h=${rb.h}`, rb.data);
+        if (c.clear) {
+          const histogram = await engine.histogram();
+          if (histogram?.version !== engine.contentVersion) throw new Error('成片直方图版本不匹配');
+          const display = await engine.readPresent(rb.w, rb.h);
+          if (!display.data.every((v, i) => v === rb.data[i])) throw new Error('成片与显示不一致');
+          engine.clearDual();
+          dualUrls.length = 0;
+          if (engine.dual || engine.finalTex || engine.geoTex || engine.finalSize() || engine.creative.buffers.length) {
+            throw new Error('双张资源未释放');
+          }
+        }
+        continue;
+      }
       if (c.hdr) {
         await progress('hdr', c.id, engine.info);
         c.hdr.sdr = new Uint8Array(c.hdr.sdr);

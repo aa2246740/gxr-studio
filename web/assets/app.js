@@ -1,5 +1,7 @@
 // 入口：启动、路由（#/photos、#/photo/<id>、#/recipes、#/camera）、全局快捷键、定时刷新。
 
+import { renderComposites } from './dual_gallery.js';
+import { renderComposite, leaveComposite, compositeKeys } from './dual_view.js';
 import { api } from './api.js';
 import { state, emit, on } from './state.js';
 import { toast, modalOpen, closeTopModal, isTyping, toastError, modKey } from './dom.js';
@@ -18,9 +20,14 @@ import { createRouter } from './router.js';
 import { every } from './poll.js';
 
 const router = createRouter({
-  before: (r) => setTabs(r.name === 'viewer' ? 'photos' : r.name, r.name),
+  before: (r) => setTabs(['viewer', 'composite', 'composites'].includes(r.name) ? 'photos' : r.name, r.name),
   pages: {
     photos: { enter: async (r, isCurrent) => { await renderGallery(viewRoot(), isCurrent); return null; } },
+    composites: { enter: (r, isCurrent) => renderComposites(viewRoot(), isCurrent) },
+    composite: {
+      enter: async (r, isCurrent) => { await renderComposite(viewRoot(), r.id, isCurrent); return compositeKeys(); },
+      leave: leaveComposite,
+    },
     viewer: {
       enter: async (r, isCurrent) => { await renderViewer(viewRoot(), r.id, isCurrent); return isCurrent() ? viewerKeys() : null; },
       leave: () => leaveViewer(),
@@ -46,6 +53,7 @@ function setTabs(name, page) {
 
 // ⌘E：大图里导出这一张；图库里导出选中的；没选的话，在按日期筛选时导出这一天，否则说明怎么选
 function exportCurrent() {
+  if (router.current() === 'composite') return router.keys()?.export();
   if (router.current() === 'viewer') {
     exportCurrentPhoto();
     return;
@@ -94,6 +102,8 @@ function bindGlobalKeys() {
     }
     if (e.key === 'Escape') {
       if (modalOpen()) closeTopModal();
+      else if (router.current() === 'composite') router.keys()?.back();
+      else if (router.current() === 'composites') location.hash = '#/photos';
       else if (router.current() === 'photos' && galleryKeys(e)) e.preventDefault();
       else if (router.current() === 'viewer' && !isTyping(e.target)) location.hash = '#/photos';
       return;

@@ -4,6 +4,9 @@
 
 export function parseHash(hash) {
   const h = hash || '#/photos';
+  const composite = /^#\/composite\/([0-9a-f]{16})$/.exec(h);
+  if (composite) return { name: 'composite', id: composite[1] };
+  if (h === '#/composites') return { name: 'composites' };
   const m = /^#\/photo\/([0-9a-f]+)$/.exec(h);
   if (m) return { name: 'viewer', id: m[1] };
   if (h === '#/recipes' || h.startsWith('#/recipes?')) return { name: 'recipes' }; // 带 ?unit=… 时配方页预选这个镜头单元

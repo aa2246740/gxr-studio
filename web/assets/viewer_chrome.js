@@ -1,5 +1,6 @@
 // 编辑器外壳控件：顶栏、视图工具栏（含半格视图切换）、胶片条、画面标签、标签红点、单张只读态。
 
+import { openSecondPhotoPicker } from './dual_gallery.js';
 import { state } from './state.js';
 import { h, button, icon, fmtClock, fmtDate, modKey } from './dom.js';
 import { pairTag } from './gallery.js';
@@ -84,6 +85,7 @@ export function renderTitlebar(v) {
     undo,
     redo,
     ...editorCopyPaste(v),
+    h('button', { class: 'btn ghost', type: 'button', 'data-act': 'viewer-dual', onclick: () => openSecondPhotoPicker(p) }, '双张合成…'),
     h('div', { class: 'tb-title' },
       h('span', { class: 'name' }, titleName),
       h('span', { class: 'meta' }, titleMeta),

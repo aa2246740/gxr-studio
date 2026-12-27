@@ -216,6 +216,7 @@ export function photoMs(photo: Photo): number {
 
 export interface AppApi {
   photos(): Photo[];
+  openDual(photos: Photo[]): void;
   photo(id: string): Photo | undefined;
   order(): Order;
   gap(): GapMinutes;

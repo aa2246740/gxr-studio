@@ -1,4 +1,4 @@
-// 「更多」工作表：聚焦成品整理的四项入口（创意外观、边框、时间戳、导出选项）；曲线在「调整」内，校准与配方文件在顶栏「⋯」与图库菜单。
+// 「更多」工作表：聚焦成品整理的五项入口（创意外观、边框、时间戳、导出选项、双张合成）；曲线在「调整」内，校准与配方文件在顶栏「⋯」与图库菜单。
 
 import { getActiveExportPreset } from '../lib/export_presets';
 import { FRAME_NAMES, stampSummary } from '../lib/frame_spec';
@@ -14,6 +14,7 @@ export interface MoreSheetHooks {
   onFrame(): void;
   onStamp(): void;
   onExport(): void;
+  onDual(): void;
 }
 
 export function openMoreSheet(shell: HTMLElement, photo: Photo, hooks: MoreSheetHooks): () => void {
@@ -56,6 +57,7 @@ export function openMoreSheet(shell: HTMLElement, photo: Photo, hooks: MoreSheet
     { key: 'frame', title: '边框', sub: frameName, run: hooks.onFrame },
     { key: 'stamp', title: '时间戳', sub: stampText, run: hooks.onStamp },
     { key: 'export', title: '导出选项', sub: presetText ? `样式：${presetText}` : '', run: hooks.onExport },
+    { key: 'dual', title: '双张合成', sub: '选择第二张照片', run: hooks.onDual },
   ];
 
   const list = el('div', 'more-list');

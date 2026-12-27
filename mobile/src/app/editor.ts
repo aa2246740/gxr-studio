@@ -503,6 +503,7 @@ export class EditorView {
 
   private moreHooksOf(photo: Photo) {
     return {
+      onDual: () => this.api.openDual([photo]),
       onCreative: () => this.selectBandTool('creative', true),
       onFrame: () => this.selectBandTool('frame', true),
       onStamp: () => this.selectBandTool('stamp', true),

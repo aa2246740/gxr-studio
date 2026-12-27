@@ -1,3 +1,4 @@
+import { dualSelection } from './dual_store';
 import { formatDay, groupByGap, groupCount, layoutRows, visibleRange, type GapMinutes, type TimeGroup, type VRow } from '../lib/group';
 import { cardHelpTitle } from '../lib/device';
 import { calibDetail, camFilesRowState } from './calib_ui';
@@ -547,7 +548,7 @@ export class GridView {
     exp.dataset.act = 'export';
     exp.disabled = this.selected.size === 0;
     exp.addEventListener('click', () => this.api.exportPhotos([...this.selected], () => this.toggleSelect(false)));
-    this.bar.append(apply, exp);
+    this.bar.append(apply, ...dualSelection(this.api, this.selected), exp);
     this.paintTitle();
   }
 
