@@ -91,6 +91,18 @@ fetch(url, { method, body, headers })
     return int(payload["status"]), base64.b64decode(payload["body"])
 
 
+def _report_token() -> str:
+    """为 dev-guard 符号链接测试生成进程内唯一前缀，避免碰撞或误删既有 guard.* 报告。"""
+    return f"guard_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+
+
+def _cleanup_created_links(created_links: list[tuple[Path, Path]]) -> None:
+    """只删除本次测试创建且仍指向预期目标的符号链接，不动普通文件或已改指他处的链接。"""
+    for p, expected_target in created_links:
+        if p.is_symlink() and os.readlink(p) == str(expected_target):
+            p.unlink()
+
+
 def test_dev_samples_and_reports_do_not_follow_symlinks(tmp_path: Path) -> None:
     node_modules = REPO / "mobile" / "node_modules"
     _need(node_modules.is_dir(), "mobile/node_modules is missing")
@@ -110,7 +122,7 @@ def test_dev_samples_and_reports_do_not_follow_symlinks(tmp_path: Path) -> None:
 
     reports = REPO / "mobile" / ".reports"
     reports.mkdir(exist_ok=True)
-    token = f"guard_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    token = _report_token()
     secret = tmp_path / "secret.json"
     secret.write_text("untouched", encoding="utf-8")
     link = reports / f"{token}.json"
@@ -177,9 +189,7 @@ def test_dev_samples_and_reports_do_not_follow_symlinks(tmp_path: Path) -> None:
         assert secret_bin.read_bytes() == b"untouched-bin"
     finally:
         _stop(vite)
-        for p, expected_target in created_links:
-            if p.is_symlink() and os.readlink(p) == str(expected_target):
-                p.unlink()
+        _cleanup_created_links(created_links)
 
 
 def test_mobile_check_rejects_leaked_ricoh_content_in_ordinary_file(tmp_path: Path) -> None:

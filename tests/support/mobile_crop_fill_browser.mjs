@@ -1020,8 +1020,8 @@ async function webkitTiming() {
 try {
   const browser = await launchPinnedChromium({ args: GPU_ARGS });
   try {
-    let canPresent = true;
-    if (process.platform !== 'darwin' && process.env.GXR_REQUIRE_GPU_TEST !== '1') {
+    let canPresent = manifest.gpu ?? true;
+    if (manifest.gpu === undefined && process.platform !== 'darwin' && process.env.GXR_REQUIRE_GPU_TEST !== '1') {
       const probe = await browser.newPage();
       await probe.goto(URL0, { waitUntil: 'domcontentloaded' });
       canPresent = await canPresentWebGpuCanvas(probe);
