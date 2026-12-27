@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { waitForPage } from './browser_wait.mjs';
 
 const [runtime, url, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(manifestPath ?? 0, 'utf8'));
@@ -99,7 +100,7 @@ async function desktop(page) {
   assert.notEqual(await input.inputValue(), '41293');
   await page.locator('#tb-edit button[title^="撤销"]').click();
   assert.equal(await input.inputValue(), '41293');
-  await page.waitForFunction(async (id) => {
+  await waitForPage(page, async (id) => {
     const edit = await (await fetch('/api/photos/' + id + '/edit')).json();
     return edit.creative?.kind === 'light_leak' && edit.creative.seed === 41293;
   }, manifest.photo);
@@ -108,7 +109,7 @@ async function desktop(page) {
   assert.equal(after.geo, before.geo);
   assert.equal(after.color, before.color);
   assert.deepEqual(renders, []);
-  await page.waitForFunction(async () => {
+  await waitForPage(page, async () => {
     const { gpuEngineForTests } = await import('/assets/gpu_stage.js');
     const engine = gpuEngineForTests();
     if (engine.pending) return false;
@@ -130,19 +131,19 @@ async function desktop(page) {
   await page.keyboard.down('Space');
   await page.locator('.pv[data-mode="orig"]').waitFor();
   await page.keyboard.up('Space');
-  await page.waitForFunction(async () => {
+  await waitForPage(page, async () => {
     const { gpuEngineForTests } = await import('/assets/gpu_stage.js');
     const engine = gpuEngineForTests();
-    return document.querySelector('.pv')?.dataset.mode === 'gpu' && engine?.look.creative?.seed === 41293;
+    return Boolean(document.querySelector('.pv-gpu') && !document.querySelector('.pv[data-mode="orig"]') && engine?.look.creative?.seed === 41293);
   });
   await page.reload();
   await page.locator('#tab-creative').click();
   await input.waitFor();
   assert.equal(await input.inputValue(), '41293');
-  await page.waitForFunction(async () => {
+  await waitForPage(page, async () => {
     const { gpuEngineForTests } = await import('/assets/gpu_stage.js');
     const engine = gpuEngineForTests();
-    return engine?.geoTex && !engine.pending && engine.look.creative?.seed === 41293;
+    return Boolean(engine?.geoTex && !engine.pending && engine.look.creative?.seed === 41293);
   });
   // 滑杆拖到 0 时拖动中保持控件可见并实时关闭效果，松手提交后规范化为关闭。
   const sBox = await slider.boundingBox();
@@ -152,15 +153,15 @@ async function desktop(page) {
   assert.equal(await slider.inputValue(), '0');
   assert.equal(await panel.locator('output').innerText(), '0%');
   assert.equal(await panel.locator('.creative-controls').isVisible(), true);
-  await page.waitForFunction(async () => {
+  await waitForPage(page, async () => {
     const { gpuEngineForTests } = await import('/assets/gpu_stage.js');
     const engine = gpuEngineForTests();
-    return engine && !engine.pending && !engine.geoTex;
+    return Boolean(engine && !engine.pending && !engine.geoTex);
   });
   await page.mouse.up();
   await page.locator('.creative-controls').waitFor({ state: 'hidden' });
   await page.locator('#tab-creative .mod').waitFor({ state: 'hidden' });
-  await page.waitForFunction(async (id) => {
+  await waitForPage(page, async (id) => {
     const edit = await (await fetch('/api/photos/' + id + '/edit')).json();
     return edit.creative == null;
   }, manifest.photo);
@@ -169,10 +170,10 @@ async function desktop(page) {
   await page.locator('#tab-creative .mod').waitFor();
   await click('重置创意效果');
   await page.locator('#tab-creative .mod').waitFor({ state: 'hidden' });
-  await page.waitForFunction(async () => {
+  await waitForPage(page, async () => {
     const { gpuEngineForTests } = await import('/assets/gpu_stage.js');
     const engine = gpuEngineForTests();
-    return engine && !engine.pending && !engine.geoTex;
+    return Boolean(engine && !engine.pending && !engine.geoTex);
   });
   await page.locator('#tab-frame').click();
   for (const [id, label] of [['camera_white', '机内白边'], ['camera_film', '机内胶片']]) {
