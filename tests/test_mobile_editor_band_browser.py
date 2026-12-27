@@ -122,3 +122,9 @@ def test_mobile_editor_band_photo_rect_reachability_and_behaviour(tmp_path: Path
 
     assert result.returncode == 0, report.get("failures")
     assert report["ok"], report.get("failures")
+    # S2a-188：裁剪页有 20 px 边距重排，toolDeltas.crop 必须是相对打开态的真实非零位移（不能再被 openPwa 掩成恒 0）。
+    for vp in ("390x844", "440x956"):
+        crop_delta = report["photoRects"][vp]["toolDeltas"]["crop"]
+        assert isinstance(crop_delta, (int, float)) and crop_delta > 1.0, (
+            f"{vp}: toolDeltas.crop 应反映裁剪页相对打开态的真实位移（>1px），实得 {crop_delta!r}"
+        )

@@ -4,8 +4,9 @@
 同一份内容，放回索引记着的原位置。原位置上被改过的文件不删，改名成 `<原名>.modified-<时间>` 留在旁边。
 索引不用改（SHA 本来就对），照片的编辑记录和照片 id 都不变。
 
-发布前在隐藏暂存区再次核验普通文件属性、SHA-256 与落盘刷写（fsync），避免把损坏暂存件发布到目标位；
-发布后由 `lib.note_verified` 复核并写入 `filecheck`，通过后再对目录执行 `_sync_dir`。
+发布前在隐藏暂存区再次核验普通文件属性与 SHA-256（拒绝坏暂存件，避免把坏字节发布到目标位），并设时间戳与
+`os.fsync(fd)`（面向掉电场景，避免重命名后的目录项指向未落盘数据块）；发布后由 `lib.note_verified` 复核并写入
+`filecheck`，通过后再对目录执行 `_sync_dir`。
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from typing import Any
 
 
 def _prepare_staged(path: Path, expected_sha: str, mtime_ns: int) -> bool:
-    """在替换目标位之前，确认暂存文件是普通文件、字节哈希相符、设好时间戳并刷盘。"""
+    """在替换目标位之前，确认暂存路径是普通文件、字节哈希相符、设好时间戳并刷盘。"""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
         fd = os.open(path, flags)
@@ -41,12 +42,16 @@ def _prepare_staged(path: Path, expected_sha: str, mtime_ns: int) -> bool:
             os.utime(fd, ns=(mtime_ns, mtime_ns))
         else:
             os.utime(path, ns=(mtime_ns, mtime_ns))
-        try:
-            os.fsync(fd)
-        except OSError:
-            pass
+        os.fsync(fd)
         st_after = os.fstat(fd)
-        return (st_after.st_dev, st_after.st_ino, st_after.st_size) == (st.st_dev, st.st_ino, st.st_size)
+        st_path = os.lstat(path)
+        return stat.S_ISREG(st_path.st_mode) and (
+            st_path.st_dev,
+            st_path.st_ino,
+            st_path.st_size,
+            st_path.st_mtime_ns,
+            st_path.st_ctime_ns,
+        ) == (st_after.st_dev, st_after.st_ino, st_after.st_size, st_after.st_mtime_ns, st_after.st_ctime_ns)
     except OSError:
         return False
     finally:

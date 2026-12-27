@@ -666,21 +666,29 @@ def test_repair_prepublish_rejects_corrupt_staged_and_rolls_back_replace_error(
     assert list(dest.parent.glob("R0000901.JPG.modified-*")) == []
     assert list(lib.staging_dir.iterdir()) == []
 
-    # 2) os.replace(s.path, dest) 异常时，已改名的 .modified-* 自动回滚回 dest，避免目标位丢失
+    # 2) os.replace(s.path, dest) 异常时，已改名的 .modified-* 自动回滚回 dest，且由 restore_damaged 自身清理 .part
     monkeypatch.setattr(imp_mod, "stage_file", real_stage)
     real_replace = repair_mod.os.replace
+    real_clean = lib.clean_staging
+    staging_before_clean: list[int] = []
+
+    def spy_clean_staging() -> None:
+        staging_before_clean.append(len(list(lib.staging_dir.iterdir())))
+        real_clean()
 
     def fail_second_replace(src: Any, dst: Any) -> None:
         if Path(dst) == dest and Path(src).parent == lib.staging_dir:
             raise OSError(errno.EIO, "simulated replace failure")
         real_replace(src, dst)
 
+    monkeypatch.setattr(lib, "clean_staging", spy_clean_staging)
     monkeypatch.setattr(repair_mod.os, "replace", fail_second_replace)
     with pytest.raises(OSError, match="simulated replace failure"):
         run_import(lib, _one_card(ctx["vol"]), ImportOptions(**OPTS))
     assert dest.exists() and dest.read_bytes() == ctx["user_mod"]
     assert list(dest.parent.glob("R0000901.JPG.modified-*")) == []
-    assert list(lib.staging_dir.iterdir()) == []
+    assert staging_before_clean and staging_before_clean[-1] == 0, "restore_damaged 自身异常分支应已清掉 .part，而非依赖 clean_staging"
+    monkeypatch.setattr(lib, "clean_staging", real_clean)
 
     # 3) 正对照：恢复正常后一次修复成功，保留用户修改副本与编辑记录
     monkeypatch.setattr(repair_mod.os, "replace", real_replace)
@@ -699,7 +707,8 @@ def test_repair_abrupt_exit_before_note_verified_and_post_tamper_recovery(
 ) -> None:
     """隔离临时图库实测：发布后、note_verified 前异常退出（os._exit）与发布后并发篡改在重启/rebuild 后的保全与恢复。"""
     # A) 正常修复在 os.replace(s.path, dest) 后、note_verified 前进程硬退出（os._exit）
-    #    因为暂存件已在发布前核验并刷盘，重启与 rebuild(verify=False/True) 均直接看到完整原件，不产生重复照片与二次 .modified-*。
+    #    因为暂存件在发布前已完成字节哈希核验（不向目标位发布坏暂存件），进程退出后新进程与 rebuild(verify=False/True)
+    #    直接看到完整原件，不产生重复照片与二次 .modified-*。（注：此用例验证的是进程退出可见性，不替代掉电层验证。）
     lib_root = tmp_path / f"lib_crash_{int(verify_rebuild)}"
     lib = Library(lib_root).open()
     try:

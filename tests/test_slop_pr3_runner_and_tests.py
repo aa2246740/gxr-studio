@@ -3,11 +3,12 @@
 PR #271 全部 17 项改动的真实回归锁分布（逐项核对，无虚报）：
 - 本文件 Python 单测直接锁住 10 项（gate/full 均运行）：
   S6-27, S6-23, S1a-139, S1a-86, S1b-140, S1b-10, S1b-93, S1a-16, S1b-85, S1b-124；
-- 本文件经 Node 行为反例单测（tests/support/slop_pr3_helpers_unit.mjs）直接锁住 5 项（gate/full 均运行）：
-  S2a-152, S2a-161, S2a-163, S2a-188, S2b-81；
-- 其余 2 项由各自真实浏览器回归用例行为断言锁住（位于 FULL_ONLY_BROWSER_FILES，full 档或按 nodeid 指定运行）：
+- 本文件经 Node 行为反例单测（tests/support/slop_pr3_helpers_unit.mjs）直接锁住 4 项（gate/full 均运行）：
+  S2a-152, S2a-161, S2a-163, S2b-81（同时对该文件测 S2a-188 辅助的位移计算与 null 缺省分支）；
+- 其余 3 项由各自真实浏览器回归用例行为断言直接锁住调用处（位于 FULL_ONLY_BROWSER_FILES，full 档或按 nodeid 指定运行）：
   S2a-168（tests/test_mobile_desktop_stage_browser.py::test_desktop_curves_delete_with_mouse 断言 dragBack offMark/backMark）、
-  S2a-126（tests/test_mobile_crop_fill_browser.py::test_mobile_crop_fill_no_gpu_gesture_photo_swap 无 WebGPU 手势换图）。
+  S2a-126（tests/test_mobile_crop_fill_browser.py::test_mobile_crop_fill_no_gpu_gesture_photo_swap 无 WebGPU 手势换图）、
+  S2a-188（tests/test_mobile_editor_band_browser.py::test_mobile_editor_band 断言两视口实测 toolDeltas.crop > 1.0）。
 """
 
 from __future__ import annotations
