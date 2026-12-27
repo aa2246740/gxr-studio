@@ -257,10 +257,15 @@ class PrivateDir:
 
     def write(self, rel: str, data: bytes) -> None:
         """排他创建一个新文件（已存在就失败，不覆盖），写完 fsync。"""
+        self._write_exclusive(rel, data)
+
+    def _write_exclusive(self, rel: str, data: bytes, created_flag: list[bool] | None = None) -> None:
         self.verify()
         with self._at(rel, create=True) as (dfd, name):
             self.check_fd(dfd)  # 创建之前核对最终要用的父目录 fd
             fd = osplat.open_file_at(dfd, name, create=True)
+            if created_flag is not None:
+                created_flag[0] = True
             try:
                 try:
                     view = memoryview(data)
@@ -291,18 +296,20 @@ class PrivateDir:
         return PrivatePathError("private_path_changed", f"{exc.detail}；{left}（不再对已移走的目录做删除等操作）")
 
     def replace_file(self, rel: str, data: bytes) -> None:
-        """原子替换一个文件：同目录写临时文件、fsync、改名、同步目录。失败不留临时文件。"""
+        """原子替换一个文件：同目录写临时文件、fsync、改名、同步目录。失败不留本次创建的临时文件。"""
         parts = _parts(rel)
         tmp = "/".join([*parts[:-1], f".{parts[-1]}.{secrets.token_hex(6)}.tmp"])
+        created = [False]
         try:
-            self.write(tmp, data)
+            self._write_exclusive(tmp, data, created)
             self.verify()
             with self._at(rel) as (dfd, name):
                 self.check_fd(dfd)
                 osplat.rename_at(dfd, tmp.rsplit("/", 1)[-1], name)
                 osplat.sync_dir(dfd)
-        except BaseException:
-            self.remove(tmp)
+        except BaseException as exc:
+            if created[0] and not (isinstance(exc, PrivatePathError) and exc.code == "private_path_changed"):
+                self.remove(tmp)
             raise
 
     def remove(self, rel: str) -> None:

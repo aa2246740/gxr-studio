@@ -23,6 +23,10 @@ KINDS = {".dng": "dng", ".jpg": "jpg"}
 # GXR 的录像：固件字符串里有 ".AVI" 和 RIFF 的 "avih"（research/color_injection/jlaunch3-strings.txt）。
 # 原样复制，不解码。还没在真卡上见过录像文件，别的扩展名不猜。
 VIDEO_KINDS = {".avi": "avi"}
+# 名字像照片或视频的后缀：这样的文件没被收进来时，不能算系统元数据，也不能说"照片都已导入"
+MEDIA_SUFFIXES = frozenset(
+    {".jpg", ".jpeg", ".dng", ".avi", ".mov", ".mp4", ".mpg", ".m4v", ".png", ".tif", ".tiff", ".heic", ".raw", ".cr2", ".nef", ".arw"}
+)
 # 卡根这一层可以不管的系统项（只认这些名字，只在卡根）。DCIM 里面没有任何例外。
 ROOT_SYSTEM_ITEMS = frozenset({".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems", ".DS_Store", ".metadata_never_index"})
 # macOS 在访达里看过卡之后留下的元数据：DCIM 里出现它们不导入，也不挡"都已导入"。
@@ -303,8 +307,9 @@ def _entry_type(st: os.stat_result) -> str:
 
 
 def looks_like_media(head: bytes) -> bool:
-    """开头像 JPEG、TIFF/DNG 或 AVI。"""
-    return head[:3] == b"\xff\xd8\xff" or head[:4] in (b"II*\x00", b"MM\x00*") or (head[:4] == b"RIFF" and head[8:12] == b"AVI ")
+    """开头像 JPEG、TIFF/DNG、AVI 或 ISO BMFF/QuickTime（MOV/MP4/HEIC）。"""
+    is_bmff = len(head) >= 12 and head[4:8] == b"ftyp" and int.from_bytes(head[:4], "big") >= 12
+    return head[:3] == b"\xff\xd8\xff" or head[:4] in (b"II*\x00", b"MM\x00*") or (head[:4] == b"RIFF" and head[8:12] == b"AVI ") or is_bmff
 
 
 def _system_name(relpath: str) -> bool:
@@ -328,7 +333,7 @@ def is_system_file(relpath: str, head: bytes = b"") -> bool:
     if name.startswith("._"):
         return head[:4] in APPLEDOUBLE_MAGIC
     ext = os.path.splitext(name)[1].lower()
-    return ext not in KINDS and ext not in VIDEO_KINDS and not looks_like_media(head)
+    return ext not in MEDIA_SUFFIXES and not looks_like_media(head)
 
 
 def importable_kind(relpath: str) -> str | None:

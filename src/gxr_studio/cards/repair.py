@@ -31,8 +31,10 @@ def restore_damaged(lib: Any, staged: list[Any], known: dict[str, str], progress
         os.replace(s.path, dest)
         os.utime(dest, ns=(s.card_file.mtime_ns, s.card_file.mtime_ns))
         _sync_dir(dest.parent)
+        staged.remove(s)
         if not lib.note_verified(rel, s.sha256):  # 放回去以后读回来不是原件：不算修好
             progress.verify_failed.append(s.card_file.relpath)
+            continue
         progress.add(copied_files=1, bytes_copied=s.size)
         lib.log(
             {
@@ -44,7 +46,6 @@ def restore_damaged(lib: Any, staged: list[Any], known: dict[str, str], progress
                 "kept_modified": kept.name if kept else None,
             }
         )
-        staged.remove(s)
         known[s.card_file.relpath] = s.sha256
         fixed += 1
     return fixed

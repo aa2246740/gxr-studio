@@ -358,11 +358,14 @@ def _compute_missing_for_shot(
         "relpath": jpg["relpath"],
         "sha256": sha,
     }
-    by_num = {num: [self_entry]}
     for sec in next_list:
         if verdict_store.get(sec["sha256"]) is False:
             continue
-        rec = _try_pair_for_second(sec, by_num, pair_store, abspath, coalesce=coalesce)
+        prev_names = hfp.neighbor_names(sec["name"], -1)
+        prev_list = [c for c in _fetch_target_jpg_by_names(db, lock, prev_names) if c["number"] == num]
+        if not any(c["sha256"] == sha for c in prev_list):
+            prev_list.append(self_entry)
+        rec = _try_pair_for_second(sec, {num: prev_list}, pair_store, abspath, coalesce=coalesce)
         if rec is not None and verdict_store.get(sec["sha256"]) is not True:
             verdict_store.put(str(sec["sha256"]), True, save=not coalesce, coalesce=coalesce, strict=False)
     return {}

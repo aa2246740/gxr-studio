@@ -163,16 +163,16 @@ def look_of(shot: dict[Any, Any], render: Any = None, lib: Library | None = None
 def _edited_cache(lib: Library, shot: dict[Any, Any], size: int, render: Any, link: LutLink | None = None) -> Path | None:
     """有编辑或默认装饰时缩略图走成片。缓存名带 sidecar、默认装饰和 LUT 空间版本。"""
     from ..finish.compose import has_visible_edit, resolved_frame, resolved_stamp
-    from ..finish.serve import defaults_token, load_defaults
+    from ..finish.serve import load_defaults_snapshot
     from ..render.params import parse_edit
 
-    rev = int(shot.get("sidecar_rev") or 0)
-    token = defaults_token(render.home) if render is not None else "0"
     if render is None:
         return None
     side, _problem = lib.read_sidecar_or_default(shot)
+    rev_raw = side.get("rev")
+    rev = rev_raw if isinstance(rev_raw, int) and not isinstance(rev_raw, bool) else int(shot.get("sidecar_rev") or 0)
     edit = parse_edit(side)
-    frame_default, stamp_default = load_defaults(render.home)
+    frame_default, stamp_default, token = load_defaults_snapshot(render.home)
     frame = resolved_frame(edit.frame, frame_default)
     stamp = resolved_stamp(edit.stamp, stamp_default)
     if not has_visible_edit(edit, side, frame, stamp):
@@ -194,7 +194,7 @@ def _edited_cache(lib: Library, shot: dict[Any, Any], size: int, render: Any, li
         from ..finish.serve import edited_jpeg
 
         shot = lib.resolve_diptych(shot)
-        data = edited_jpeg(render, lib, shot, size)
+        data = edited_jpeg(render, lib, shot, size, side=side, defaults=(frame_default, stamp_default))
     except Exception:
         return None
     if not data:

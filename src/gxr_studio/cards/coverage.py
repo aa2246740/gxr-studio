@@ -25,14 +25,10 @@ from typing import Any, Callable
 
 from .. import osplat
 from ..library.store import Library
-from .discovery import Card, CardFile, CardReader, StrictEntry, StrictScan, scan_card, scan_card_strict
+from .discovery import MEDIA_SUFFIXES, Card, CardFile, CardReader, StrictEntry, StrictScan, scan_card, scan_card_strict
 
 SEEN_TRUST_UUID = False
 
-# 名字像照片或视频的后缀：这样的文件没被收进来时，不能说"照片都已导入"
-MEDIA_SUFFIXES = frozenset(
-    {".jpg", ".jpeg", ".dng", ".avi", ".mov", ".mp4", ".mpg", ".m4v", ".png", ".tif", ".tiff", ".heic", ".raw", ".cr2", ".nef", ".arw"}
-)
 # 明显不是照片或视频的后缀（Windows 缩略图库、说明文本、目录文件等）。不会被导入的文件只有这些时，才能说"照片都已导入"：
 # 没有后缀、后缀不认识的文件可能就是照片（比如改过名），证明不了它不是，就不说
 NON_MEDIA_SUFFIXES = frozenset({".db", ".txt", ".ini", ".xml", ".log", ".json", ".csv", ".md", ".htm", ".html", ".pdf", ".url", ".lnk", ".ctg"})

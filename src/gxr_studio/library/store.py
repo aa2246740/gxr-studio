@@ -625,12 +625,14 @@ class Library:
         if not self.log_path.exists():
             return []
         out = []
-        with open(self.log_path, encoding="utf-8") as fh:
-            for line in fh:
+        with open(self.log_path, "rb") as fh:
+            for raw in fh:
                 try:
-                    out.append(json.loads(line))
-                except ValueError:
-                    continue  # 被打断的最后一行
+                    entry = json.loads(raw.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError):
+                    continue  # 被打断的最后一行（含截在多字节 UTF-8 中间）
+                if isinstance(entry, dict):
+                    out.append(entry)
         return out
 
     # ---- 重建 -------------------------------------------------------------
@@ -711,17 +713,17 @@ class Library:
                 side = None
                 kept = sc.backup_corrupt(sc_path)  # 下面会写一份新的：先把坏的留着，别悄悄覆盖
                 report.corrupt_backups.append(kept.relative_to(self.root).as_posix())
-        known = (side or {}).get("source", {})
+        known = side["source"] if side and isinstance(side.get("source"), dict) else {}
+        imp = side["import"] if side and isinstance(side.get("import"), dict) else {}
+        sizes = imp["sizes"] if isinstance(imp.get("sizes"), dict) else {}
         files: list[FileRecord] = []
         for kind in ("dng", "jpg"):
-            p = media.get(kind)
-            if p is None:
+            if (p := media.get(kind)) is None:
                 continue
-            st = p.stat()
-            sha = known.get(f"{kind}_sha256")
-            trusted = sha and known.get(kind) == p.name and not verify
-            recorded_size = ((side or {}).get("import", {}).get("sizes") or {}).get(kind)
-            if trusted and recorded_size is not None and recorded_size != st.st_size:
+            st, raw_sha = p.stat(), known.get(f"{kind}_sha256")
+            sha = raw_sha if isinstance(raw_sha, str) and raw_sha else ""
+            trusted = bool(sha and known.get(kind) == p.name and not verify)
+            if trusted and (recorded_size := sizes.get(kind)) is not None and recorded_size != st.st_size:
                 trusted = False
             if not trusted:
                 actual = sha256_file(p)
@@ -743,7 +745,6 @@ class Library:
         if pm.error:
             pm = pm_dng
         tag_meta = pm if pm.copyright is not None else pm_dng
-        imp = (side or {}).get("import", {})
         folder_date = Path(rel_dir).name if _DATE_DIR.match(Path(rel_dir).name) else None
         date = imp.get("date", folder_date)
         if side is None:
@@ -755,6 +756,7 @@ class Library:
                 "captured_at": taken.isoformat() if taken else None,
                 "added_at": datetime.now().isoformat(timespec="seconds"),
                 "shot_id": shot_id,
+                "sizes": {f.kind: f.size for f in files},
             }
             side = sc.new_sidecar(
                 dng=dng.name if dng else None,
@@ -768,8 +770,8 @@ class Library:
             )
             sc.write_atomic(sc_path, side, bump=False, tmp_dir=self.tmp_dir)
             report.sidecars_created += 1
-        frame = side.get("frame", {})
-        crop = side.get("crop")
+        frame = side["frame"] if isinstance(side.get("frame"), dict) else {}
+        ori, rev_raw = frame.get("orientation"), side.get("rev", 0)
         rec = ShotRecord(
             shot_id=shot_id,
             name=any_path.stem,
@@ -780,13 +782,13 @@ class Library:
             unit=metamod.unit_from_lens(pm.lens or pm_dng.lens),
             lens=pm.lens or pm_dng.lens,
             iso=pm.iso or pm_dng.iso,
-            orientation=frame.get("orientation", pm.orientation),
-            width=frame.get("width"),
-            height=frame.get("height"),
+            orientation=ori if isinstance(ori, int) and not isinstance(ori, bool) else pm.orientation,
+            width=frame.get("width") if frame else (pm.width or pm_dng.width),
+            height=frame.get("height") if frame else (pm.height or pm_dng.height),
             added_at=imp.get("added_at") or datetime.now().isoformat(timespec="seconds"),
             files=files,
-            sidecar_rev=int(side.get("rev", 0)),
-            crop=crop,
+            sidecar_rev=rev_raw if isinstance(rev_raw, int) and not isinstance(rev_raw, bool) else 0,
+            crop=side.get("crop") if isinstance(side.get("crop"), dict) else None,
             copyright=tag_meta.copyright,
             recipe_tag=tag_meta.recipe_tag,
         )
