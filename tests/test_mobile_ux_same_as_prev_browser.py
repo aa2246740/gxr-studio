@@ -93,7 +93,7 @@ def _build_fixture(tmp_path: Path) -> dict[str, Any]:
             "pack": str(pack_zip),
             "hasDat": True,
         }
-    except BaseException:
+    except pytest.skip.Exception:
         base_ts = 1_760_000_000
         specs_fb = (
             ("R9995001", (40, 60, 90), 0),

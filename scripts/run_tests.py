@@ -14,6 +14,7 @@ JUnit 和覆盖率报告由父进程按合并后的数据写出。门槛 85。
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shlex
 import shutil
@@ -360,30 +361,29 @@ def _descendants(table: dict[int, tuple[int, str, str]], roots: list[int]) -> li
 
 
 def _allowed(comm: str) -> bool:
-    name = comm.lower()
-    return any(token in name for token in _ALLOWED)
+    return any(token in comm.lower() for token in _ALLOWED)
 
 
 def _comm(pid: int) -> str | None:
     listed = subprocess.run(["/bin/ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True, check=False)
-    if listed.returncode != 0:
-        return None
-    comm = listed.stdout.strip()
-    return comm or None
+    return (listed.stdout.strip() or None) if listed.returncode == 0 else None
 
 
 def _kill(pid: int, signum: int) -> None:
-    try:
+    with contextlib.suppress(OSError):
         os.kill(pid, signum)
-    except OSError:
-        pass
 
 
 def _killpg(pgid: int, signum: int) -> None:
-    try:
+    with contextlib.suppress(OSError):
         os.killpg(pgid, signum)
-    except OSError:
-        pass
+
+
+def _pgid(pid: int) -> int | None:
+    try:
+        return os.getpgid(pid)
+    except ProcessLookupError:
+        return None
 
 
 def _signalable(pid: int, table: dict[int, tuple[int, str, str]], groups: set[int]) -> bool:
@@ -392,49 +392,51 @@ def _signalable(pid: int, table: dict[int, tuple[int, str, str]], groups: set[in
     _ppid, stat, comm = table[pid]
     if stat.startswith("Z") or not _allowed(comm):
         return False
-    try:
-        pgid = os.getpgid(pid)
-    except ProcessLookupError:
-        return False
-    return pgid in groups or _allowed(comm)
+    pgid = _pgid(pid)
+    return pgid is not None and (pgid in groups or _allowed(comm))
 
 
 def _reap() -> None:
-    """结束已跟踪的子进程组，以及脱离进程组但仍挂在这棵树上的孙进程。"""
+    """结束已跟踪的活跃子进程组，以及脱离进程组但仍挂在树上或原组内的受控后代进程。"""
     if not _children:
         return
-    roots = [child.proc.pid for child in _children]
-    groups = {child.pgid for child in _children}
+    live = [c for c in _children if c.proc.poll() is None]
+    roots, groups = [c.proc.pid for c in live], {c.pgid for c in live}
+    reaped_pg = {c.pgid for c in _children if c.proc.poll() is not None} - groups
     table = _ps_table()
-    targets = [(pid, table[pid][2]) for pid in _descendants(table, roots) if _signalable(pid, table, groups)]
-    for pid, _comm_name in targets:
+    # 活跃子进程尚未 wait，内核保证 PID 不复用；已回收子进程不再按 PID/PGID 盲发信号，只清理原组内受控存活后代。
+    target_pids = set(_descendants(table, roots))
+    if reaped_pg:
+        target_pids.update(pid for pid in table if _signalable(pid, table, reaped_pg) and _pgid(pid) in reaped_pg)
+    targets = [(pid, table[pid][2]) for pid in target_pids if _signalable(pid, table, groups | reaped_pg)]
+    if not roots and not targets:
+        _children[:] = live
+        return
+    for pid, _ in targets:
         _kill(pid, signal.SIGTERM)
     for pgid in groups:
         _killpg(pgid, signal.SIGTERM)
     for pid in roots:
         _kill(pid, signal.SIGTERM)
     deadline = time.monotonic() + _GRACE_S
-    pending = [pid for pid, _comm_name in targets] + roots
+    pending = [pid for pid, _ in targets] + roots
     while time.monotonic() < deadline and any(_comm(pid) for pid in pending):
-        for child in _children:
-            child.proc.poll()  # 自己的 Popen 退出了就马上回收，不然僵尸会被 _comm 当成还活着，白等满 grace
+        for child in live:
+            child.proc.poll()
         time.sleep(0.05)
     for pid, comm in targets:
         if _comm(pid) == comm:
             _kill(pid, signal.SIGKILL)
-    for child in _children:
-        if _comm(child.proc.pid) and _allowed(_comm(child.proc.pid) or ""):
-            try:
-                if os.getpgid(child.proc.pid) == child.pgid:
-                    _kill(child.proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+    for child in live:
+        if child.proc.poll() is not None:
+            continue
+        comm = _comm(child.proc.pid)
+        if comm and _allowed(comm) and _pgid(child.proc.pid) == child.pgid:
+            _kill(child.proc.pid, signal.SIGKILL)
         _killpg(child.pgid, signal.SIGKILL)
-        if child.proc.poll() is None:
-            try:
-                child.proc.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                pass
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            child.proc.wait(timeout=2)
+    _children[:] = [c for c in live if c.proc.poll() is None]
 
 
 def _read_pipe(stream: object, bucket: list[str]) -> None:

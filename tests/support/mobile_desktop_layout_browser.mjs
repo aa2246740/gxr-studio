@@ -235,16 +235,26 @@ function measureClip(page) {
       let box = { l: 0, t: 0, r: vw, b: vh };
       let scrollX = false;
       let scrollY = false;
+      let clippedX = false;
+      let clippedY = false;
       for (let p = n.parentElement; p && p !== document.body; p = p.parentElement) {
         const cs = getComputedStyle(p);
         const pr = p.getBoundingClientRect();
-        if (/(auto|scroll)/.test(cs.overflowX)) scrollX = true;
-        else if (cs.overflowX !== 'visible' && !scrollX) box = { ...box, l: Math.max(box.l, pr.left), r: Math.min(box.r, pr.right) };
-        if (/(auto|scroll)/.test(cs.overflowY)) scrollY = true;
-        else if (cs.overflowY !== 'visible' && !scrollY) box = { ...box, t: Math.max(box.t, pr.top), b: Math.min(box.b, pr.bottom) };
+        if (/(auto|scroll)/.test(cs.overflowX)) {
+          if (p.scrollWidth > p.clientWidth + 1) scrollX = true;
+        } else if (cs.overflowX !== 'visible' && !scrollX) {
+          if (r.left < pr.left - 1 || r.right > pr.right + 1) clippedX = true;
+          box = { ...box, l: Math.max(box.l, pr.left), r: Math.min(box.r, pr.right) };
+        }
+        if (/(auto|scroll)/.test(cs.overflowY)) {
+          if (p.scrollHeight > p.clientHeight + 1) scrollY = true;
+        } else if (cs.overflowY !== 'visible' && !scrollY) {
+          if (r.top < pr.top - 1 || r.bottom > pr.bottom + 1) clippedY = true;
+          box = { ...box, t: Math.max(box.t, pr.top), b: Math.min(box.b, pr.bottom) };
+        }
       }
-      const outX = !scrollX && (r.left < box.l - 1 || r.right > box.r + 1);
-      const outY = !scrollY && (r.top < box.t - 1 || r.bottom > box.b + 1);
+      const outX = clippedX || (!scrollX && (r.left < box.l - 1 || r.right > box.r + 1));
+      const outY = clippedY || (!scrollY && (r.top < box.t - 1 || r.bottom > box.b + 1));
       if (outX || outY) clipped.push(`${desc(n)} ${(n.getAttribute('aria-label') || n.textContent || '').trim().slice(0, 12)}`);
     }
     const strip = (sel) => {

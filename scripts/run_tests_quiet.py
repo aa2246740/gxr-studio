@@ -525,15 +525,26 @@ def run_exclusive(gate: QuietGate, work: Path, node_ids: list[str], launch: Laun
     if "failed" in result.outcomes.values():
         print("exclusive 第一次里还有不是墙钟预算的失败，不重跑，这一阶段照样失败。", flush=True)
         return first
-    if code != 0 and second is not None and "failed" not in second.outcomes.values():
+    if code == 1 and second is not None and "failed" not in second.outcomes.values():
         still_speed = [nodeid for nodeid in retry if second.outcomes.get(nodeid) == "speed"]
         if still_speed and set(second.outcomes) == set(retry):
-            retry_noisy = (retry_gate_quiet is False) or any(second.quiet_before.get(nodeid) is False for nodeid in still_speed)
-            if retry_noisy:
+
+            def _is_noisy(nodeid: str) -> bool:
+                before = second.quiet_before.get(nodeid)
+                if before is True:
+                    return False  # 该用例执行前已实测安静，不得被同批其它繁忙用例掩盖
+                if before is False:
+                    return True
+                return retry_gate_quiet is False
+
+            noisy_speed = [nodeid for nodeid in still_speed if _is_noisy(nodeid)]
+            quiet_speed = [nodeid for nodeid in still_speed if nodeid not in noisy_speed]
+            if noisy_speed:
                 detail = gate.last_seen or second.last_seen or "负载采样持续不安静"
-                mark_junit_inconclusive(work / "exclusive-retry" / "junit.xml", still_speed, detail)
+                mark_junit_inconclusive(work / "exclusive-retry" / "junit.xml", noisy_speed, detail)
+            if noisy_speed and not quiet_speed:
                 print(
-                    f"速度预算不确定（inconclusive）：{', '.join(still_speed)} 仅墙钟预算未过且负载采样显示机器一直不安静"
+                    f"速度预算不确定（inconclusive）：{', '.join(noisy_speed)} 仅墙钟预算未过且负载采样显示机器一直不安静"
                     f"（{detail}），判为不确定，不判失败。",
                     flush=True,
                 )

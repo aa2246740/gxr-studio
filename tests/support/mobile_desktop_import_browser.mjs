@@ -16,6 +16,14 @@ verifyPinnedRuntime();
 const BROWSER_DIRS = [process.env.PLAYWRIGHT_BROWSERS_PATH, pinnedRuntime.browsersPath].filter(Boolean);
 
 const out = { pageErrors: [], steps: {}, flowErrors: {}, error: null };
+/** 报告里不出照片名：每个 R+数字 的 id 换成 p1、p2…（同一张始终同一个）。 */
+const anonIds = new Map();
+const anon = (_key, value) => {
+  if (typeof value !== 'string' || !/^r\d{4,}$/i.test(value)) return value;
+  const k = value.toLowerCase();
+  if (!anonIds.has(k)) anonIds.set(k, `p${anonIds.size + 1}`);
+  return anonIds.get(k);
+};
 const GPU_ARGS = ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader'];
 const IPAD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
 const W = 1440;
@@ -140,7 +148,6 @@ async function dropFlow(browser) {
     await page.locator('input.filepick:not(.calibpick)').setInputFiles(manifest.startDrop);
     await waitCells(page, 2);
   }
-  step.ids = await page.evaluate(() => [...document.querySelectorAll('.cell')].map((c) => c.dataset.id));
   await page.waitForFunction(() => window.__gxrBook?.dat && !window.__gxrBook.datBusy, null, { timeout: 60_000 }).catch(() => {});
   step.camfiles = await page.evaluate(() => ({ generation: window.__gxrBook?.dat?.generation ?? null, library: Boolean(window.__gxrBook?.dat?.library), saved: window.__gxrBook?.dat?.savedAt != null }));
 
@@ -423,5 +430,5 @@ try {
 } catch (err) {
   out.error = String(err?.message ?? err).split('\n')[0].slice(0, 300);
 }
-writeFileSync(manifest.reportPath, JSON.stringify(out));
+writeFileSync(manifest.reportPath, JSON.stringify(out, anon));
 process.stdout.write(`${JSON.stringify({ done: true, error: out.error !== null })}\n`);
