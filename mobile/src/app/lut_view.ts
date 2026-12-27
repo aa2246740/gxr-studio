@@ -632,6 +632,7 @@ export class LutView {
       const recKey = mode === 'raw' ? this.hooks.recipeGpuKey() || NEUTRAL_BAKE_KEY : null;
       const out = await engine.thumb({
         source,
+        // 移动端 LUT 卡同配方卡只展示底图 + LUT 基色（不叠加创意 / 曲线 / 调整）以复用缓存。
         look: { recipe: recKey, lut: built.token, lutStrength: 1, creative: null, curve: null, adjust: ADJUST },
         geometry: GEOMETRY,
         aspect: null,

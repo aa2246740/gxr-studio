@@ -85,7 +85,7 @@ def test_creative_readback(tmp_path: Path) -> None:
     for name, reference in expected.items():
         diff = np.abs(actual[name].astype(np.int16) - reference)
         print(f"{name}: max={diff.max()}, mean={diff.mean():.6f} LSB")
-        assert diff.max() <= 4 and diff.mean() <= 0.5, name
+        assert diff.max() == 0 and diff.mean() == 0.0, name
     np.testing.assert_array_equal(actual["off"], detail)
     np.testing.assert_array_equal(actual["repeat"], actual["leak41293"])
     assert not np.array_equal(actual["leak1"], actual["leak65535"])

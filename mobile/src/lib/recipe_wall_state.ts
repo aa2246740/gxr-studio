@@ -22,6 +22,7 @@ export interface WallVisualEditCheck {
   lut: string | null;
   hasCurve: boolean;
   knobs: Record<string, number>;
+  hasCreative?: boolean;
 }
 
 const MIN_CARD_ASPECT = 2 / 3;
@@ -63,9 +64,9 @@ export function initialWallShelf(list: Shelves, preferred: Shelf): Shelf {
   return options.some((item) => item.id === preferred) ? preferred : 'all';
 }
 
-/** `renderCardThumb` 仅展示配方基色（含裁剪几何）而不叠加 LUT / 曲线 / 调整；存在这些编辑时诚实显示柔和提示。 */
+/** `renderCardThumb` 仅展示配方基色（含裁剪几何）而不叠加 LUT / 创意 / 曲线 / 调整；存在这些编辑时诚实显示柔和提示。 */
 export function hasNonRecipeVisualEdits(input: WallVisualEditCheck): boolean {
-  if (input.lut !== null || input.hasCurve) return true;
+  if (input.lut !== null || input.hasCurve || input.hasCreative) return true;
   return Object.values(input.knobs).some((value) => value !== 0);
 }
 

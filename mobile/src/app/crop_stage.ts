@@ -74,6 +74,7 @@ export interface CropStageHost {
   requestHist(): void;
   swipe(id: string, dir: -1 | 1): void;
   onCommitted(photo: Photo, changed: boolean): void;
+  onStillPainted?(): void;
   restLabelText(): string;
   resetZoom?(): void;
   onScrub?(text: string | null): void;
@@ -320,7 +321,11 @@ export class CropStage {
     if (placeholder) placeholder.hidden = true;
     still.hidden = false;
     const photo = this.host.photo();
-    if (photo) this.stillPreview.paint(still, bitmap, photo, this.liveStraighten(), this.host.active(), this.host.holding());
+    if (photo) {
+      this.stillPreview.paint(still, bitmap, photo, this.liveStraighten(), this.host.active(), this.host.holding(), () => {
+        this.host.onStillPainted?.();
+      });
+    }
   }
 
   paintTabDot(): void {

@@ -50,6 +50,7 @@ async function filter(ctx: CanvasRenderingContext2D, spec: CreativeSpec): Promis
 // 一次只转移一帧。拖动、按住看原图或换片时，已在途的旧帧不能覆盖最新画面。
 export class StillPreview {
   private generation = 0;
+  private paintedRev = 0;
   private busy = false;
   private next?: () => Promise<void>;
 
@@ -58,12 +59,22 @@ export class StillPreview {
     this.next = undefined;
   }
 
-  paint(still: HTMLCanvasElement, bitmap: ImageBitmap, photo: Photo, angle: number, uncropped: boolean, holding: boolean): void {
+  paint(
+    still: HTMLCanvasElement,
+    bitmap: ImageBitmap,
+    photo: Photo,
+    angle: number,
+    uncropped: boolean,
+    holding: boolean,
+    onPainted?: () => void,
+  ): void {
     this.cancel();
     const generation = this.generation;
+    drawStill(still, bitmap, photo, angle, uncropped);
+    still.dataset.paintRev = String(++this.paintedRev);
     const spec = holding ? null : normalizeCreative(photo.creative);
     if (!spec) {
-      drawStill(still, bitmap, photo, angle, uncropped);
+      if (!holding) onPainted?.();
       return;
     }
     this.next = async () => {
@@ -74,6 +85,8 @@ export class StillPreview {
       if (still.width !== result.width) still.width = result.width;
       if (still.height !== result.height) still.height = result.height;
       still.getContext('2d')?.putImageData(result, 0, 0);
+      still.dataset.paintRev = String(++this.paintedRev);
+      onPainted?.();
     };
     void this.drain();
   }

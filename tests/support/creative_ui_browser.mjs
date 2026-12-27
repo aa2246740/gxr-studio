@@ -125,6 +125,16 @@ async function desktop(page) {
   if (process.env.GXR_CREATIVE_SHOTS) {
     await page.locator('.panel').first().screenshot({ path: process.env.GXR_CREATIVE_SHOTS + '/desktop.png' });
   }
+  // 按住空格临时看原图时绕过创意滤镜，松开后恢复。
+  await page.locator('.pv').click({ position: { x: 20, y: 20 } });
+  await page.keyboard.down('Space');
+  await page.locator('.pv[data-mode="orig"]').waitFor();
+  await page.keyboard.up('Space');
+  await page.waitForFunction(async () => {
+    const { gpuEngineForTests } = await import('/assets/gpu_stage.js');
+    const engine = gpuEngineForTests();
+    return document.querySelector('.pv')?.dataset.mode === 'gpu' && engine?.look.creative?.seed === 41293;
+  });
   await page.reload();
   await page.locator('#tab-creative').click();
   await input.waitFor();
@@ -134,6 +144,29 @@ async function desktop(page) {
     const engine = gpuEngineForTests();
     return engine?.geoTex && !engine.pending && engine.look.creative?.seed === 41293;
   });
+  // 滑杆拖到 0 时拖动中保持控件可见并实时关闭效果，松手提交后规范化为关闭。
+  const sBox = await slider.boundingBox();
+  await page.mouse.move(sBox.x + sBox.width * 0.5, sBox.y + sBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sBox.x, sBox.y + sBox.height / 2, { steps: 4 });
+  assert.equal(await slider.inputValue(), '0');
+  assert.equal(await panel.locator('output').innerText(), '0%');
+  assert.equal(await panel.locator('.creative-controls').isVisible(), true);
+  await page.waitForFunction(async () => {
+    const { gpuEngineForTests } = await import('/assets/gpu_stage.js');
+    const engine = gpuEngineForTests();
+    return engine && !engine.pending && !engine.geoTex;
+  });
+  await page.mouse.up();
+  await page.locator('.creative-controls').waitFor({ state: 'hidden' });
+  await page.locator('#tab-creative .mod').waitFor({ state: 'hidden' });
+  await page.waitForFunction(async (id) => {
+    const edit = await (await fetch('/api/photos/' + id + '/edit')).json();
+    return edit.creative == null;
+  }, manifest.photo);
+  // 再次开启并验证「重置创意效果」同样清理 geoTex 与改标。
+  await click('HDF 柔光');
+  await page.locator('#tab-creative .mod').waitFor();
   await click('重置创意效果');
   await page.locator('#tab-creative .mod').waitFor({ state: 'hidden' });
   await page.waitForFunction(async () => {
@@ -212,6 +245,27 @@ async function mobile(page) {
   } else {
     await page.waitForFunction(() => window.__gxrEngine?.look.creative?.level === 3 && !window.__gxrEngine.pending);
   }
+  // 按住反斜杠看原图：临时关闭创意效果，松开后恢复 HDF 3。
+  await page.keyboard.down('\\');
+  if (wasm) {
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('canvas.still');
+      const pixel = canvas.getContext('2d').getImageData(258, 175, 1, 1).data;
+      return pixel[0] < 40;
+    });
+  } else {
+    await page.waitForFunction(() => window.__gxrEngine?.look.creative === null && !window.__gxrEngine.pending);
+  }
+  await page.keyboard.up('\\');
+  if (wasm) {
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('canvas.still');
+      const pixel = canvas.getContext('2d').getImageData(258, 175, 1, 1).data;
+      return pixel[0] > 45;
+    });
+  } else {
+    await page.waitForFunction(() => window.__gxrEngine?.look.creative?.level === 3 && !window.__gxrEngine.pending);
+  }
   if (manifest.mode === 'gpu') {
     // 离屏小图应跟随显式参数，生成另一张小图也不能改写舞台或直方图的数据源。
     const parity = await page.evaluate(async () => {
@@ -229,8 +283,24 @@ async function mobile(page) {
     });
     assert.deepEqual(parity, { matches: true, filtered: true, intact: true });
   }
-  const strength = await drag(page, band.getByRole('slider'));
+  const mSlider = band.getByRole('slider');
+  const strength = await drag(page, mSlider);
   assert.equal(await band.locator('output').innerText(), strength + '%');
+  // 移动端滑杆拖到 0：拖动中保留控件显示 0%，松手规范化为关闭并清掉草稿与改标。
+  const mBox = await mSlider.boundingBox();
+  await page.mouse.move(mBox.x + mBox.width * 0.5, mBox.y + mBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(mBox.x, mBox.y + mBox.height / 2, { steps: 4 });
+  assert.equal(await mSlider.inputValue(), '0');
+  assert.equal(await band.locator('output').innerText(), '0%');
+  assert.equal(await band.locator('.creative-levels').isVisible(), true);
+  await page.mouse.up();
+  await band.locator('.creative-levels').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => !document.querySelector('.editor .toolbar [data-tool="more"]')?.classList.contains('edited'));
+  await page.waitForFunction(() => {
+    const drafts = JSON.parse(localStorage.getItem('gxr.mobile.edit_drafts_v1') || '{}');
+    return Object.values(drafts).every(row => !row.creative);
+  });
   await click('漏光');
   const readSeed = () => band.locator('.creative-seed').innerText();
   const original = await readSeed();
@@ -264,12 +334,75 @@ async function mobile(page) {
   }
   await click('‹ 更多');
   assert.match(await rows.first().innerText(), new RegExp('漏光 · ' + changed));
+  if (wasm) {
+    // 无 GPU 路径：叠加模糊背景边框，确认草稿恢复立即绘制底图不留白，WASM 完成后背景层同步刷新，且换片取消在途旧帧。
+    await rows.nth(1).click();
+    await page.locator('.panel.frame .rc[data-style="blur_fill"]').click();
+    await page.waitForFunction(() => document.querySelector('.pv canvas.pv-deco')?.dataset.key?.includes('blur_fill'));
+    await page.waitForFunction(() => {
+      const drafts = JSON.parse(localStorage.getItem('gxr.mobile.edit_drafts_v1') || '{}');
+      return Object.values(drafts).some(row => row.border?.style === 'blur_fill');
+    });
+  }
   await page.reload();
   await importGrid(page);
   await page.locator('[data-act="restore-drafts"]').click();
   await page.locator('.gscroll .cell[data-edited-thumb="1"]').first().click();
+  if (wasm) {
+    // 刚打开带创意草稿的照片时，still 画布必须立刻有真实尺寸与像素，不能停在默认 300x150 空白画布。
+    const immediate = await page.waitForFunction(() => {
+      const c = document.querySelector('canvas.still');
+      if (!c || c.hidden) return null;
+      const p = c.getContext('2d').getImageData(200, 175, 1, 1).data;
+      return { w: c.width, h: c.height, r: p[0], rev: Number(c.dataset.paintRev || '0') };
+    });
+    const imm = await immediate.jsonValue();
+    assert.ok(imm.w > 300 && imm.h > 150 && imm.r > 200 && imm.rev >= 1, JSON.stringify(imm));
+    // 等待 WASM 完成与模糊背景叠层同步到同一个 paintRev。
+    await page.waitForFunction(() => {
+      const still = document.querySelector('canvas.still');
+      const decor = document.querySelector('.pv canvas.pv-deco');
+      const rev = Number(still?.dataset.paintRev || '0');
+      return rev >= 2 && decor?.dataset.key?.includes('blur_fill') && decor.dataset.key.includes(':' + rev + ':');
+    });
+  }
   await more.click();
   assert.match(await rows.first().innerText(), new RegExp('漏光 · ' + changed));
+  if (wasm) {
+    // 留在带 blur_fill 边框的舞台上：切 HDF 3 后背景叠层跟随滤镜刷新，切回「关」后背景叠层同步退回原图。
+    await rows.first().click();
+    const beforeKey = await page.evaluate(() => document.querySelector('.pv canvas.pv-deco')?.dataset.key || '');
+    await click('HDF 柔光');
+    await click('3');
+    await page.waitForFunction((prevKey) => {
+      const still = document.querySelector('canvas.still');
+      const decor = document.querySelector('.pv canvas.pv-deco');
+      const px = still?.getContext('2d').getImageData(258, 175, 1, 1).data;
+      const rev = Number(still?.dataset.paintRev || '0');
+      return px && px[0] > 45 && decor?.dataset.key && decor.dataset.key !== prevKey && decor.dataset.key.includes(':' + rev + ':');
+    }, beforeKey);
+    const hdfKey = await page.evaluate(() => document.querySelector('.pv canvas.pv-deco')?.dataset.key || '');
+    await click('关');
+    await page.waitForFunction((prevKey) => {
+      const still = document.querySelector('canvas.still');
+      const decor = document.querySelector('.pv canvas.pv-deco');
+      const px = still?.getContext('2d').getImageData(258, 175, 1, 1).data;
+      const rev = Number(still?.dataset.paintRev || '0');
+      return px && px[0] < 40 && decor?.dataset.key && decor.dataset.key !== prevKey && decor.dataset.key.includes(':' + rev + ':');
+    }, hdfKey);
+    // 触发 HDF 3 的 WASM 绘制后不等返回立刻切到第二张无创意照片，确认旧帧不会污染新图。
+    await click('HDF 柔光');
+    await click('3');
+    await page.locator('.editor .stage').click({ position: { x: 20, y: 20 } });
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelector('.editor')?.dataset.photo === 'R0002402');
+    await page.waitForTimeout(300);
+    const secondPx = await page.evaluate(() => {
+      const c = document.querySelector('canvas.still');
+      return Array.from(c.getContext('2d').getImageData(258, 175, 1, 1).data);
+    });
+    assert.ok(secondPx[0] < 40, 'Photo 2 must not receive stale HDF pixels: ' + JSON.stringify(secondPx));
+  }
 }
 
 try {

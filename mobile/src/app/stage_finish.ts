@@ -193,7 +193,8 @@ export function buildBackdropCanvas(
     cv.height = 0;
     return null;
   }
-  const sig = `${photo.id}:${photo.version}:${photo.rev}:${mode}:${engine?.contentVersion ?? 0}:${w}x${h}`;
+  const paintRev = stillCanvas && !stillCanvas.hidden ? (stillCanvas.dataset.paintRev ?? '0') : '0';
+  const sig = `${photo.id}:${photo.version}:${photo.rev}:${mode}:${engine?.contentVersion ?? 0}:${paintRev}:${w}x${h}`;
   return { canvas: cv, key: sig };
 }
 
@@ -315,7 +316,10 @@ export class StageDecorController {
     const hasDecor = this.host.photo.border.style !== 'none' || this.host.photo.stamp.enabled;
     if (!needsBackdrop && !hasDecor) return;
     if (!dragging) {
-      if (needsBackdrop) void this.refreshGpuBackdrop();
+      if (needsBackdrop) {
+        if (!this.host.engine || this.host.mode() === 'still') this.host.onBackdrop?.();
+        else void this.refreshGpuBackdrop();
+      }
       if (this.lastDeco) void this.sync();
       return;
     }

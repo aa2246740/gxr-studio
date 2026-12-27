@@ -255,7 +255,7 @@ export class EditorView {
       enterDrag: () => this.enterDrag(),
       leaveDrag: () => this.leaveDrag(),
       dragging: () => this.dragging,
-      requestHist: () => this.requestHist(),
+      requestHist: () => this.requestHist(), onStillPainted: () => this.decor?.onLookChanged(false),
       swipe: (id, dir) => this.api.swipe(id, dir),
       resetZoom: () => this.stageZoom?.reset(),
       onScrub,
