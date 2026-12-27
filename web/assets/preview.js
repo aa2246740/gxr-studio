@@ -49,28 +49,37 @@ function live(view) {
   return !view.disposed;
 }
 
-// 放弃没写进去的修改：先按服务端重读编辑和裁切，都读到且期间没有新的写入/失败，才清掉失败标记
+// 放弃没写进去的修改：先原子重读编辑和裁切，两者都成功且期间无新写入/失败，才一起落视图并清掉失败标记
 export async function discardFailed(view) {
+  const ed = view.ed;
+  if (!ed) return;
   const rec = saveRecord(view.photo.id);
   const failedBefore = rec.failed;
   const genBefore = rec.gen;
-  const editOk = await reloadEdit(view);
-  let cropOk = true;
-  if (editOk) {
-    try {
-      await loadCrop(view, { force: () => rec.failed === failedBefore && rec.gen === genBefore });
-    } catch (e) {
-      cropOk = false;
-      if (live(view)) toastError(e, '无法重新读取这张照片的裁切记录。');
-    }
+  let edit;
+  let caps;
+  let crop;
+  try {
+    [edit, , caps, crop] = await readFresh(view.photo.id, () => Promise.all([
+      fetchEdit(view),
+      loadCatalog({ refresh: true }),
+      loadPhotoCaps(view.photo.id, { refresh: true }),
+      api(`/api/photos/${view.photo.id}/crop`),
+    ]));
+  } catch (e) {
+    if (live(view) && view.ed === ed) toastError(e, '无法重新读取这张照片的编辑记录。');
+    return;
   }
-  if (editOk && cropOk && rec.failed === failedBefore && rec.gen === genBefore) {
-    clearFailed(view.photo.id);
-  }
-  if (live(view)) {
-    view.redrawSide?.();
-    view.onChange?.();
-  }
+  if (!live(view) || view.ed !== ed) return;
+  if (rec.failed !== failedBefore || rec.gen !== genBefore) return;
+  applyEdit(ed, edit);
+  ed.caps = capsFrom(view.photo, caps);
+  setCrop(view, crop);
+  if (ed.rev != null) syncRev(view, Math.max(ed.rev, crop?.rev ?? ed.rev));
+  clearFailed(view.photo.id);
+  view.redrawSide?.();
+  schedulePreview(view, { full: true });
+  view.onChange?.();
 }
 
 
@@ -162,7 +171,7 @@ export async function ensureEdit(view) {
 // 免得旧的内容和旧的 rev 盖掉刚写进去的（F04）。
 export async function reloadEdit(view, { refreshCatalog = true } = {}) {
   const ed = view.ed;
-  if (!ed) return false;
+  if (!ed) return;
   let edit;
   let caps;
   try {
@@ -171,15 +180,14 @@ export async function reloadEdit(view, { refreshCatalog = true } = {}) {
     ]));
   } catch (e) {
     if (live(view) && view.ed === ed) toastError(e, '无法重新读取这张照片的编辑记录。');
-    return false;
+    return;
   }
-  if (!live(view) || view.ed !== ed) return false;
+  if (!live(view) || view.ed !== ed) return;
   applyEdit(ed, edit);
   ed.caps = capsFrom(view.photo, caps);
   syncRev(view, ed.rev);
   view.redrawSide?.();
   schedulePreview(view, { full: true });
-  return true;
 }
 
 // 编辑记录的顶层字段 → ed 上对应的属性（重试只采用补写进去、界面之后又没改过的字段）。
@@ -224,12 +232,11 @@ export function applyRetried(view, { kind, response, fields = [], rev = null } =
   return true;
 }
 
-export async function loadCrop(view, { force = false } = {}) {
+export async function loadCrop(view) {
   const pre = view.crop ? JSON.stringify(view.crop.rect) : null; // 开始读的时候界面上的框
   const c = await readFresh(view.photo.id, () => api(`/api/photos/${view.photo.id}/crop`), (stale) => staleCropForRedo(view, stale, pre));
   const unsaved = saveRecord(view.photo.id).failed; // 界面上有一个还没保存的框：不能拿服务器的旧框盖掉它
-  const allowOverwrite = typeof force === 'function' ? force() : force;
-  if (live(view)) { if (!allowOverwrite && unsaved && unsaved.crop) view.boxStale = view.boxStale && !unsaved.cropShape; else setCrop(view, c); } // 被拒的框留着；它之后的拖动照常严格校验（不再带 fit）
+  if (live(view)) { if (unsaved && unsaved.crop) view.boxStale = view.boxStale && !unsaved.cropShape; else setCrop(view, c); } // 被拒的框留着；它之后的拖动照常严格校验（不再带 fit）
 }
 
 // 接口的 rect 是数组，这里转成 {x, y, w, h}（写回时再转回数组，见 cropDraft / saveCrop 的调用方）

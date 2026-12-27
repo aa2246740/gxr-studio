@@ -142,11 +142,12 @@ if (scenario === 's3-111') {
   assert.equal(saves.saveStatus('p111'), 'failed', 'GET /edit 失败后必须保持 failed');
   await assert.rejects(() => saves.flushPhotos(['p111']));
 
-  // 2) GET /edit 成功但 GET /crop 失败：不得清除 failed 状态
+  // 2) GET /edit 成功但 GET /crop 失败：不得清除 failed，也不得提前用服务端编辑覆盖未保存滑块值
   failEditGet = false;
   failCropGet = true;
   await preview.discardFailed(view);
   assert.equal(saves.saveStatus('p111'), 'failed', 'GET /crop 失败后必须保持 failed');
+  assert.equal(view.ed.adj.exposure_ev, 1.5, 'GET /crop 失败时不得把未保存曝光覆盖回服务端值');
 
   // 3) 两者都成功且有裁剪失败记录时：恢复服务端裁剪并清除 failed
   failCropGet = false;
@@ -182,6 +183,8 @@ if (scenario === 's3-111') {
   await newer;
   await discarding;
   assert.equal(saves.saveStatus('p111'), 'failed', '放弃期间的新失败不能被旧放弃清除');
+  assert.equal(view.ed.adj.exposure_ev, 2.0, '放弃期间有新失败写入时不得回写旧服务端曝光');
+  assert.equal(view.ed.adj.contrast, 35, '放弃期间有新失败写入时不得回写旧服务端对比度');
   console.log(JSON.stringify({ ok: true }));
 } else if (scenario === 's3-106') {
   const preview = await load('preview.js');
@@ -342,6 +345,44 @@ if (scenario === 's3-111') {
   await newer;
   assert.equal(target.ed.adj.exposure_ev, 2.5, '粘贴回包不得用旧曝光覆盖粘贴在途后用户改的新曝光');
   assert.equal(target.ed.frame.style, 'gallery', '未被后续编辑的粘贴组（边框）仍应生效');
+
+  // 2) 粘贴含 geometry 并附带服务端收框，但在途期间用户改过 geometry（即使写失败）：不得把旧粘贴几何对应的框套进本地
+  const target2 = makeView('p113b');
+  preview.syncRev(target2, 1);
+  location.hash = '#/photo/p113b';
+  const geomGate = defer();
+  globalThis.apiStub = async (url, opts = {}) => {
+    if (url === '/api/edits/paste') {
+      await geomGate.promise;
+      return {
+        results: [{
+          id: 'p113b',
+          status: 'applied',
+          applied: ['geometry'],
+          skipped: [],
+          rev: 2,
+          edit: baseEdit(2, { geometry: { straighten: 5, vertical: 0, horizontal: 0, distortion: 0 } }),
+          crop: baseCrop(2, 'free', [0.2, 0.2, 0.6, 0.6]),
+        }],
+      };
+    }
+    if (url.endsWith('/edit') && opts.method === 'PUT') throw new Error('offline');
+    return {};
+  };
+  pasteCore.setClipboard({
+    source: { geometry: { straighten: 5, vertical: 0, horizontal: 0, distortion: 0 } },
+    groups: ['geometry'],
+    from: { id: 'src113', name: 'src' },
+  });
+  const pasting2 = pasteEdits.pasteEdits(target2);
+  await flushTicks();
+  target2.ed.geometry = { straighten: -3, vertical: 0, horizontal: 0, distortion: 0 };
+  const newerGeom = preview.persist(target2, { geometry: target2.ed.geometry });
+  geomGate.resolve();
+  await pasting2;
+  await newerGeom;
+  assert.equal(target2.ed.geometry.straighten, -3, '粘贴在途修改几何后不得被旧粘贴几何覆盖');
+  assert.equal(target2.crop.preset, 'original', '粘贴在途修改几何后不得被旧粘贴几何对应的裁切框覆盖');
   console.log(JSON.stringify({ ok: true }));
 } else if (scenario === 's3-17') {
   const preview = await load('preview.js');

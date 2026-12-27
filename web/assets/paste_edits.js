@@ -167,7 +167,12 @@ function applyToView(view, item, since = null) {
   const rev = rec.rev ?? item.rev;
   const freshField = (f) => !since || (rec.fieldGen[f] || 0) === (since[f] || 0);
   const fields = item.applied.flatMap((g) => EDIT_FIELDS[g] || []).filter(freshField);
-  const wantCrop = !!(item.crop && (item.applied.includes('crop') || item.applied.includes('geometry')) && freshField('crop'));
+  const wantCrop = !!(
+    item.crop
+    && (item.applied.includes('crop') || item.applied.includes('geometry'))
+    && freshField('crop')
+    && (!item.applied.includes('geometry') || freshField('geometry'))
+  );
   if (!fields.length && !wantCrop) {
     if (rev !== null && rev !== undefined) syncRev(view, rev);
     return;
