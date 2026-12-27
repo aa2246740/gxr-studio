@@ -704,7 +704,10 @@ async function guarded(name, fn) {
     await fn();
   } catch (err) {
     out.steps[`${name}Error`] = String(err?.message ?? err).split('\n').slice(0, 2).join(' | ').slice(0, 400);
-    if (manifest.debugShots && lastPage) await lastPage.screenshot({ path: path.join(manifest.debugShots, `${name}-error.png`) }).catch(() => {});
+    if (manifest.debugShots && lastPage) {
+      const masked = await redact(lastPage).then(() => true, () => false);
+      if (masked) await lastPage.screenshot({ path: path.join(manifest.debugShots, `${name}-error.png`) }).catch(() => {});
+    }
   }
 }
 

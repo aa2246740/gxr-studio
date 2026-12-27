@@ -16,6 +16,7 @@ import importlib.util
 import io
 import lzma
 import os
+import sys
 import tarfile
 import zipfile
 from pathlib import Path
@@ -226,31 +227,58 @@ def _zip_with(prefix: bytes = b"", gap: bytes = b"", suffix: bytes = b"") -> byt
     return data
 
 
-def _cases() -> dict[str, bytes]:
-    out = {}
-    for comp in ("gzip", "bzip2", "xz", "zstd"):
-        for inner in ("tar", "zip"):
-            out[f"{inner}_then_stream_{comp}"] = _compress(comp, _archive(inner)) + _compress(comp, RESTRICTED)
-    out["tar_with_trailing_bytes_in_one_gzip"] = gzip.compress(_archive("tar") + RESTRICTED, mtime=0)
-    out["tar_with_trailing_bytes"] = _archive("tar") + RESTRICTED
-    out["zip_with_prefix"] = _zip_with(prefix=RESTRICTED)
-    out["zip_with_gap"] = _zip_with(gap=RESTRICTED)
-    out["zip_with_suffix"] = _zip_with(suffix=RESTRICTED)
-    out["stream_then_tar_then_stream"] = (
-        gzip.compress(b"notes\n", mtime=0) + gzip.compress(_archive("tar"), mtime=0) + gzip.compress(RESTRICTED, mtime=0)
-    )
-    # 前面带着别的字节的 zip（自解压脚本那样）：受限文件压缩后放在成员里，原始字节里看不到魔数
-    deflated = io.BytesIO()
-    with zipfile.ZipFile(deflated, "w", compression=zipfile.ZIP_DEFLATED) as z:
-        z.writestr("camera.dat", RESTRICTED)
-    out["zip_after_stub_with_member"] = b"#!/bin/sh\nexit 0\n" * 8 + deflated.getvalue()
-    return out
+def _has_zstd() -> bool:
+    try:
+        return importlib.util.find_spec("compression.zstd") is not None
+    except ModuleNotFoundError:
+        return False
 
 
-@pytest.mark.parametrize("name", list(_cases()))
+CASE_NAMES: tuple[str, ...] = (
+    *(f"{inner}_then_stream_{comp}" for comp in ("gzip", "bzip2", "xz", "zstd") for inner in ("tar", "zip")),
+    "tar_with_trailing_bytes_in_one_gzip",
+    "tar_with_trailing_bytes",
+    "zip_with_prefix",
+    "zip_with_gap",
+    "zip_with_suffix",
+    "stream_then_tar_then_stream",
+    "zip_after_stub_with_member",
+)
+
+
+def _case_data(name: str) -> bytes:
+    if "_then_stream_" in name:
+        inner, comp = name.split("_then_stream_", 1)
+        return _compress(comp, _archive(inner)) + _compress(comp, RESTRICTED)
+    if name == "tar_with_trailing_bytes_in_one_gzip":
+        return gzip.compress(_archive("tar") + RESTRICTED, mtime=0)
+    if name == "tar_with_trailing_bytes":
+        return _archive("tar") + RESTRICTED
+    if name == "zip_with_prefix":
+        return _zip_with(prefix=RESTRICTED)
+    if name == "zip_with_gap":
+        return _zip_with(gap=RESTRICTED)
+    if name == "zip_with_suffix":
+        return _zip_with(suffix=RESTRICTED)
+    if name == "stream_then_tar_then_stream":
+        return gzip.compress(b"notes\n", mtime=0) + gzip.compress(_archive("tar"), mtime=0) + gzip.compress(RESTRICTED, mtime=0)
+    if name == "zip_after_stub_with_member":
+        # 前面带着别的字节的 zip（自解压脚本那样）：受限文件压缩后放在成员里，原始字节里看不到魔数
+        deflated = io.BytesIO()
+        with zipfile.ZipFile(deflated, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            z.writestr("camera.dat", RESTRICTED)
+        return b"#!/bin/sh\nexit 0\n" * 8 + deflated.getvalue()
+    raise KeyError(name)
+
+
+@pytest.mark.parametrize("name", CASE_NAMES)
 def test_r3_every_segment_and_trailing_byte_is_checked(tmp_path, name):
+    if name.endswith("_zstd") and not _has_zstd():
+        if sys.version_info >= (3, 14):
+            pytest.fail("Python 3.14+ 必须提供标准库 compression.zstd")
+        pytest.skip("compression.zstd 需要 Python 3.14+")
     pb = _checker()
-    data = _cases()[name]
+    data = _case_data(name)
     p = tmp_path / name
     p.write_bytes(data)
     hits = pb.scan_paths([p])

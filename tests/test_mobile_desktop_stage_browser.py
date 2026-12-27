@@ -156,7 +156,10 @@ def test_desktop_curves_delete_with_mouse(chromium_steps: dict[str, Any]) -> Non
     check(o["offMark"] is True, "the point is marked while it is off the graph")
     check(o["before"] == 3 and o["after"] == 2 and o["modelEmpty"] is True, f"dragging off the graph deletes the point: {o}")
     check(abs(o["mean"] - base) <= 0.5, f"the preview is back to identity after drag-off: {base} vs {o['mean']}")
-    check(c["dragBack"] == {"before": 3, "after": 3}, f"a drag that comes back keeps the point: {c['dragBack']}")
+    check(
+        c["dragBack"] == {"before": 3, "after": 3, "offMark": True, "backMark": False},
+        f"a drag that goes off-bounds and comes back keeps the point: {c['dragBack']}",
+    )
     end = c["endDragOff"]
     check(end["after"] == end["before"] and end["lastX"] == 255, f"an end point dragged off stays: {end}")
 

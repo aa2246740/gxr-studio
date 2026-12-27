@@ -753,7 +753,7 @@ async function gestureSurface(browser, kind, gpu = true) {
       await frames(page, 6);
       const afterSwap = await editRow(page, stem);
       g.interruptPhoto = { changedPhoto: (await page.locator('.editor').getAttribute('data-photo')) !== stem, revDelta: afterSwap.rev - before2.rev, sameCrop: JSON.stringify(afterSwap.crop) === JSON.stringify(before2.crop) };
-      await openPhoto(page, stem);
+      await openPhoto(page, stem, gpu);
       await enterCrop(page);
     }
 
@@ -853,7 +853,7 @@ async function gestureSurface(browser, kind, gpu = true) {
       await page.waitForFunction((s) => document.querySelector('.editor')?.dataset.photo !== s, stem, { timeout: 30_000 });
       await frames(page, 4);
       g.raceBoost = { mode, boosted, afterSwap: await page.evaluate(() => window.__gxrPresentBoost ?? null) };
-      await openPhoto(page, stem);
+      await openPhoto(page, stem, gpu);
       await enterCrop(page);
     }
 

@@ -421,18 +421,21 @@ async function chromiumCurves(page) {
   const afterOff = await curveFacts(page);
   step.dragOff = { before: third.points.length, after: afterOff.points.length, modelEmpty: afterOff.modelEmpty, offMark, mean: await stageMean(page) };
 
-  // 4. 拖出去又拖回框里松手：点留着。
+  // 4. 拖出框外超过 24px 阈值（出现待删标记）又拖回框里（标记清除）再松手：点留着。
   const fourth = await addPoint(page, 128, 200);
   const fp = fourth.points.find((p, i) => i > 0 && i < fourth.points.length - 1) ?? [128, 200];
   const f4 = curveScreen(fourth.box, fp[0], fp[1]);
+  const outsideY = fourth.box.top + fourth.box.height + 60;
   await page.mouse.move(f4.x, f4.y);
   await page.mouse.down();
-  for (let i = 1; i <= 6; i += 1) await page.mouse.move(f4.x, f4.y + i * 30);
+  for (let i = 1; i <= 8; i += 1) await page.mouse.move(f4.x, f4.y + ((outsideY - f4.y) * i) / 8);
+  const offMark4 = await page.evaluate(() => Boolean(document.querySelector('.curves-sheet svg.curve circle[data-off]')));
   await page.mouse.move(f4.x, fourth.box.top + fourth.box.height * 0.6);
+  const backMark4 = await page.evaluate(() => Boolean(document.querySelector('.curves-sheet svg.curve circle[data-off]')));
   await page.mouse.up();
   await frames(page);
   await page.waitForTimeout(450);
-  step.dragBack = { before: fourth.points.length, after: (await curveFacts(page)).points.length };
+  step.dragBack = { before: fourth.points.length, after: (await curveFacts(page)).points.length, offMark: offMark4, backMark: backMark4 };
 
   // 5. 端点拖出框外：留着。
   const five = await curveFacts(page);

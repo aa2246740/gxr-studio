@@ -339,7 +339,7 @@ async function runPhotoRectChecks(page, session, vp) {
     if (key === 'crop') {
       const fill = await cropFillCheck(page, pAspect);
       check(fill.ok, `${vp.label}: crop box centred and filling the stage to the 20 px margin: ${JSON.stringify(fill)}`);
-      toolRects[key] = openPwa;
+      toolRects[key] = fill.photo ?? null;
       return;
     }
     const m = await measurePhoto(page, pAspect);
@@ -466,7 +466,7 @@ async function runPhotoRectChecks(page, session, vp) {
     },
     toolDeltas: {
       adjust: r1(rectDiff(openPwa, toolRects.adjust)),
-      crop: r1(rectDiff(openPwa, toolRects.crop)),
+      crop: toolRects.crop ? r1(rectDiff(openPwa, toolRects.crop)) : null,
       frame: r1(rectDiff(openPwa, toolRects.frame)),
     },
   };

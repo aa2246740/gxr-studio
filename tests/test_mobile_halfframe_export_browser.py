@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import shutil
 import struct
 from pathlib import Path
@@ -47,17 +48,37 @@ def _capture_dir(*parts: str) -> Path:
     return folder
 
 
+def _redact_text(text: str) -> str:
+    cleaned = re.sub(r"/(?:Volumes|Users|private|var/folders|tmp)/\S+", "[path]", text)
+    cleaned = re.sub(r"\bR\d{4,}[A-Za-z0-9._-]*", "[photo]", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip()
+
+
 def _run_driver(tmp_path: Path, manifest: dict[str, Any], *, timeout: int = 600) -> dict[str, Any]:
     out = tmp_path / f"{manifest['mode']}-report.json"
     path = tmp_path / f"{manifest['mode']}-manifest.json"
     path.write_text(json.dumps({**manifest, "out": str(out)}), encoding="utf-8")
     result = _drive(DRIVER, path, tmp_path, "", timeout=timeout)
     if result.returncode != 0 or not out.is_file():
-        detail = out.read_text(encoding="utf-8") if out.is_file() else (result.stderr or result.stdout)[-400:]
+        if out.is_file():
+            try:
+                partial = json.loads(out.read_text(encoding="utf-8"))
+                summary = {
+                    "mode": manifest.get("mode"),
+                    "returncode": result.returncode,
+                    "error": _redact_text(str(partial.get("error") or "")),
+                    "pageErrors": [_redact_text(str(e)) for e in (partial.get("pageErrors") or [])[:3]],
+                    "completedKeys": sorted(k for k in partial if k not in ("error", "pageErrors")),
+                }
+                detail = json.dumps(summary, ensure_ascii=False)
+            except Exception:
+                detail = f"unparseable report (mode={manifest.get('mode')}, rc={result.returncode})"
+        else:
+            detail = _redact_text((result.stderr or result.stdout)[-400:])
         pytest.fail(f"halfframe export driver failed: {detail}", pytrace=False)
     report: dict[str, Any] = json.loads(out.read_text(encoding="utf-8"))
-    check(report.get("error") is None, f"driver raised: {report.get('error')}")
-    check(report.get("pageErrors") == [], f"no page errors: {report.get('pageErrors')}")
+    check(report.get("error") is None, f"driver raised: {_redact_text(str(report.get('error')))}")
+    check(report.get("pageErrors") == [], f"no page errors: {[_redact_text(str(e)) for e in report.get('pageErrors', [])]}")
     return report
 
 

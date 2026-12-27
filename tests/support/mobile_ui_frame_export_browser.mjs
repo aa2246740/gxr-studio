@@ -91,15 +91,18 @@ async function pickFrameStyle(page, style) {
   );
 }
 
-function collectCanvasBins(prefix, destDir) {
+function collectCanvasBins(runTag, targetPrefix, destDir) {
   const moved = [];
   if (!existsSync(REPORTS_DIR)) return moved;
+  const fromHead = `${runTag}-`;
+  const toHead = `${targetPrefix}-`;
   for (const name of readdirSync(REPORTS_DIR)) {
-    if (name.startsWith(`${prefix}-`) && name.endsWith('.bin')) {
+    if (name.startsWith(fromHead) && name.endsWith('.bin')) {
+      const outName = `${toHead}${name.slice(fromHead.length)}`;
       const src = path.join(REPORTS_DIR, name);
-      const dst = path.join(destDir, name);
+      const dst = path.join(destDir, outName);
       moveReportFile(src, dst);
-      moved.push(name);
+      moved.push(outName);
     }
   }
   return moved;
@@ -118,10 +121,10 @@ async function installFonts(page, files) {
   }, packed);
 }
 
-function cleanResidualReports() {
-  if (!existsSync(REPORTS_DIR)) return;
+function cleanResidualReports(runPrefix) {
+  if (!runPrefix || !existsSync(REPORTS_DIR)) return;
   for (const name of readdirSync(REPORTS_DIR)) {
-    if (name.startsWith('m4_') && name.endsWith('.bin')) {
+    if (name.startsWith(runPrefix) && name.endsWith('.bin')) {
       rmSync(path.join(REPORTS_DIR, name), { force: true });
     }
   }
@@ -205,7 +208,9 @@ async function runBatch(page, { stems, size = '原始尺寸', quality = '高', h
 }
 
 export async function parity({ newPage, manifest, out }) {
-  cleanResidualReports();
+  const runPrefix = `m4_${process.pid}_${Math.random().toString(36).slice(2, 8)}_`;
+  const tagOf = (targetPrefix) => `${runPrefix}${targetPrefix.replace(/^m4_/, '')}`;
+  cleanResidualReports(runPrefix);
   const page = await newPage('record');
   try {
     await page.evaluate(({ binding }) => {
@@ -347,22 +352,22 @@ export async function parity({ newPage, manifest, out }) {
       size: '原始尺寸',
       quality: '高',
       hdr: false,
-      prefix: 'm4_pframe',
+      prefix: tagOf('m4_pframe'),
       outDir: manifest.outDir,
       fileTag: 'pframe-',
     });
-    portraitFrame.bins = collectCanvasBins('m4_pframe', manifest.canvasDir);
+    portraitFrame.bins = collectCanvasBins(tagOf('m4_pframe'), 'm4_pframe', manifest.canvasDir);
     out.steps.portraitFrame = portraitFrame;
     const portraitInstant = await runBatch(page, {
       stems: [s.pInstant],
       size: '原始尺寸',
       quality: '高',
       hdr: false,
-      prefix: 'm4_pinst',
+      prefix: tagOf('m4_pinst'),
       outDir: manifest.outDir,
       fileTag: 'pinst-',
     });
-    portraitInstant.bins = collectCanvasBins('m4_pinst', manifest.canvasDir);
+    portraitInstant.bins = collectCanvasBins(tagOf('m4_pinst'), 'm4_pinst', manifest.canvasDir);
     out.steps.portraitInstant = portraitInstant;
 
     // 1. 全量 7 张导出：原始尺寸 / 高（SDR）
@@ -371,11 +376,11 @@ export async function parity({ newPage, manifest, out }) {
       size: '原始尺寸',
       quality: '高',
       hdr: false,
-      prefix: 'm4_full',
+      prefix: tagOf('m4_full'),
       outDir: manifest.outDir,
       fileTag: 'full-',
     });
-    full.bins = collectCanvasBins('m4_full', manifest.canvasDir);
+    full.bins = collectCanvasBins(tagOf('m4_full'), 'm4_full', manifest.canvasDir);
     out.steps.full = full;
 
     // 2. Pair A 与 Pair B 导出：小 / 低（SDR）
@@ -384,11 +389,11 @@ export async function parity({ newPage, manifest, out }) {
       size: '小',
       quality: '低',
       hdr: false,
-      prefix: 'm4_small',
+      prefix: tagOf('m4_small'),
       outDir: manifest.outDir,
       fileTag: 'small-',
     });
-    small.bins = collectCanvasBins('m4_small', manifest.canvasDir);
+    small.bins = collectCanvasBins(tagOf('m4_small'), 'm4_small', manifest.canvasDir);
     out.steps.small = small;
 
     // 3. Pair A、Pair B 与 JPG-only 开 HDR 导出：原始尺寸 / 高（验证 hdr=true、frame_layout、no_raw）
@@ -397,11 +402,11 @@ export async function parity({ newPage, manifest, out }) {
       size: '原始尺寸',
       quality: '高',
       hdr: true,
-      prefix: 'm4_hdr',
+      prefix: tagOf('m4_hdr'),
       outDir: manifest.outDir,
       fileTag: 'hdr-',
     });
-    hdr.bins = collectCanvasBins('m4_hdr', manifest.canvasDir);
+    hdr.bins = collectCanvasBins(tagOf('m4_hdr'), 'm4_hdr', manifest.canvasDir);
     out.steps.hdr = hdr;
 
     // 4. 全尺寸 blur_fill（标志 + 参数 + 默认时间戳）：SDR 与 HDR 内存高水位。
@@ -424,11 +429,11 @@ export async function parity({ newPage, manifest, out }) {
       size: '原始尺寸',
       quality: '高',
       hdr: false,
-      prefix: 'm4_memsdr',
+      prefix: tagOf('m4_memsdr'),
       outDir: manifest.outDir,
       fileTag: 'memsdr-',
     });
-    memSdr.bins = collectCanvasBins('m4_memsdr', manifest.canvasDir);
+    memSdr.bins = collectCanvasBins(tagOf('m4_memsdr'), 'm4_memsdr', manifest.canvasDir);
     out.steps.memSdr = memSdr;
 
     const memHdr = await runBatch(page, {
@@ -436,11 +441,11 @@ export async function parity({ newPage, manifest, out }) {
       size: '原始尺寸',
       quality: '高',
       hdr: true,
-      prefix: 'm4_memhdr',
+      prefix: tagOf('m4_memhdr'),
       outDir: manifest.outDir,
       fileTag: 'memhdr-',
     });
-    memHdr.bins = collectCanvasBins('m4_memhdr', manifest.canvasDir);
+    memHdr.bins = collectCanvasBins(tagOf('m4_memhdr'), 'm4_memhdr', manifest.canvasDir);
     out.steps.memHdr = memHdr;
 
     // 盖章后模糊进底衬的差异：同一张再用去 hint 的字体导一次，exact 时也交出画布。
@@ -453,22 +458,22 @@ export async function parity({ newPage, manifest, out }) {
       size: '原始尺寸',
       quality: '高',
       hdr: false,
-      prefix: 'm4_memsdr_dh',
+      prefix: tagOf('m4_memsdr_dh'),
       outDir: manifest.outDir,
       fileTag: 'memsdr-dh-',
     });
-    memSdrDehint.bins = collectCanvasBins('m4_memsdr_dh', manifest.canvasDir);
+    memSdrDehint.bins = collectCanvasBins(tagOf('m4_memsdr_dh'), 'm4_memsdr_dh', manifest.canvasDir);
     out.steps.memSdrDehint = memSdrDehint;
     const memHdrDehint = await runBatch(page, {
       stems: [s.b],
       size: '原始尺寸',
       quality: '高',
       hdr: true,
-      prefix: 'm4_memhdr_dh',
+      prefix: tagOf('m4_memhdr_dh'),
       outDir: manifest.outDir,
       fileTag: 'memhdr-dh-',
     });
-    memHdrDehint.bins = collectCanvasBins('m4_memhdr_dh', manifest.canvasDir);
+    memHdrDehint.bins = collectCanvasBins(tagOf('m4_memhdr_dh'), 'm4_memhdr_dh', manifest.canvasDir);
     out.steps.memHdrDehint = memHdrDehint;
     await installFonts(page, manifest.realFonts);
     await page.evaluate(() => {
@@ -530,11 +535,11 @@ export async function parity({ newPage, manifest, out }) {
       size: '原始尺寸',
       quality: '高',
       hdr: false,
-      prefix: 'm4_del',
+      prefix: tagOf('m4_del'),
       outDir: manifest.outDir,
       fileTag: 'del-',
     });
-    deletedExport.bins = collectCanvasBins('m4_del', manifest.canvasDir);
+    deletedExport.bins = collectCanvasBins(tagOf('m4_del'), 'm4_del', manifest.canvasDir);
     out.steps.deletedLogo = {
       toast: deletedToast,
       gxrSelected: gxrSelectedAfterDelete,
@@ -580,7 +585,7 @@ export async function parity({ newPage, manifest, out }) {
     await page.waitForFunction(() => !document.querySelector('.pdock'), null, { timeout: 15_000 });
     out.steps.inkTrap = { first: inkTrapSnap, retry: inkTrapRetry };
   } finally {
-    cleanResidualReports();
+    cleanResidualReports(runPrefix);
     await page.close();
   }
 }
