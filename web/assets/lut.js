@@ -147,7 +147,15 @@ function qualityFields() {
   const disabled = !!flow.busy || flow.job?.state === 'running';
   const field = h('div', { class: 'field' },
     h('label', {}, '训练与质量输入', h('select', { 'aria-label': '私有质量输入', disabled, value: flow.qualitySource,
-      onchange: (e) => { flow.qualitySource = e.target.value; redraw(); } },
+      onchange: (e) => {
+        if (flow.qualitySource === e.target.value) return;
+        flow.qualitySource = e.target.value;
+        if (flow.job?.state !== 'running') {
+          flow.job = flow.saved = null;
+          flow.which = 'lut';
+        }
+        redraw();
+      } },
     h('option', { value: '' }, '请选择已导入的质量包'),
     sources.map((source, index) => h('option', { value: source.id, selected: source.id === flow.qualitySource },
       `质量包 ${index + 1} · 训练 ${source.coverage.train || 0} 点`)))),
@@ -163,12 +171,19 @@ function qualityFields() {
 }
 
 async function importQuality() {
+  if (flow.busy || flow.job?.state === 'running') return;
   flow.busy = '正在核验质量输入…';
   redraw();
   try {
     const source = await api('/api/lut/quality', { method: 'POST', body: { folder: flow.qualityPath } });
     flow.qualitySources = (await api('/api/lut/quality')).sources;
-    flow.qualitySource = source.id;
+    if (flow.qualitySource !== source.id) {
+      flow.qualitySource = source.id;
+      if (flow.job?.state !== 'running') {
+        flow.job = flow.saved = null;
+        flow.which = 'lut';
+      }
+    }
     toast('质量输入已导入', 'ok');
   } catch (e) { toastError(e, '质量输入未能导入。'); }
   finally { flow.busy = null; redraw(); }

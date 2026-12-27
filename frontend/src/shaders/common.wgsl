@@ -218,7 +218,12 @@ fn colorChain(codes: vec3f, jpg: vec3f, pix: vec2f) -> vec3f {
       looked = lutRender(mat3x(min(codes, vec3f(4095.0)), p.inM0, p.inM1, p.inM2));  // 封顶 4095 → 场景 XYZ → LUT 输入色域
     } else {
       // 显示类：底图是 8 位，查精确表（与 _apply 逐像素相同，包括取整平局）
-      base = select(recipeChain(codes, vec3f(1.0), false), jpg, mode == 4u);
+      // 用分支而非 select，避免 JPG + 显示 LUT（mode 4）在没有配方数据时无条件求值 recipeChain
+      if (mode == 4u) {
+        base = jpg;
+      } else {
+        base = recipeChain(codes, vec3f(1.0), false);
+      }
       looked = floor(textureLoad(lut8, vec3i(base), 0).xyz * 255.0 + 0.5);
     }
     u = q8(mix(base, looked, p.flags.w));

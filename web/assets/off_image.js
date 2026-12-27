@@ -262,7 +262,7 @@ export function openOffImageDialog(view) {
     sourceLabel.textContent = target.name || '当前照片';
     paintLoading('正在生成关机图预览…');
     try {
-      await flushPhotos([target.id]).catch(() => {});
+      await flushPhotos([target.id]);
       if (closed || mySeq !== seq) return;
       const res = await api(`/api/off-image/preview?shot_id=${encodeURIComponent(target.id)}`, { method: 'POST' });
       if (closed || mySeq !== seq) return;

@@ -42,8 +42,9 @@ export async function commitStraight(view) {
   } else if (view.crop) {
     const fitted = view.canvas ? fitCrop(view, view.crop.rect).rect : view.crop.rect;
     await saveCrop(view, cropBody(view, { preset: view.crop.preset, rect: rectArray(fitted) }, orientationNow(view)));
+  } else {
+    endChange(view);
   }
-  endChange(view);
 }
 
 // 界面上的框和画布尺寸跟服务器对齐。服务器写几何时已经把框收进新的有效画面，透视、畸变还会换画布尺寸；
@@ -114,7 +115,6 @@ export async function rotate90(view) {
   view.onChange?.();
   view.redrawSide?.();
   await saveTurned(view);
-  endChange(view);
 }
 
 export async function flipHorizontal(view) {
@@ -126,7 +126,6 @@ export async function flipHorizontal(view) {
   schedulePreview(view, { stage: 'uncropped' });
   view.onChange?.();
   await saveTurned(view);
-  endChange(view);
 }
 
 // 垂直、水平、畸变这三个滑块（新版）
@@ -148,7 +147,7 @@ function geomSlider(view, key, label, ends) {
     },
     onCommit: (v) => {
       view.ed.geometry = { ...view.ed.geometry, [key]: v };
-      persist(view, { geometry: view.ed.geometry }).then((ok) => ok && afterGeometry(view)).then(() => endChange(view));
+      persist(view, { geometry: view.ed.geometry }).then((ok) => ok && afterGeometry(view));
     },
   }).el;
 }
@@ -205,7 +204,6 @@ export async function autoCorrect(view) {
       toast(text, 'info');
       await afterGeometry(view);
     }
-    endChange(view);
   } catch (e) {
     toastError(e, '无法自动纠正这张照片。请重试。');
   } finally {
@@ -218,12 +216,14 @@ export async function autoCorrect(view) {
 export async function resetCorrections(view) {
   beginChange(view);
   resetCropLocal(view); // 界面先整个回到原图，第一笔保存一排队，这一步就记进撤销了
+  let geom = null;
   if (view.ed.v2) {
     view.ed.geometry = { ...DEFAULT_GEOMETRY };
-    await persist(view, { geometry: view.ed.geometry });
+    geom = persist(view, { geometry: view.ed.geometry });
   }
-  await resetCropRemote(view);
-  endChange(view);
+  const crop = resetCropRemote(view);
+  if (geom) await geom;
+  await crop;
 }
 
 // ---- 刻度盘 -------------------------------------------------------------------

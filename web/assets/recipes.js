@@ -274,7 +274,7 @@ function applyComputer(view, r) {
   beginChange(view);
   ed.memory = memory;
   ed.recipe = next;
-  persist(view, { recipe: recipeBody(view, { memory: true }) }).then(() => endChange(view));
+  persist(view, { recipe: recipeBody(view, { memory: true }) });
   schedulePreview(view, { full: true });
   view.redrawSide?.();
 }
@@ -346,7 +346,6 @@ function sliderEl(view, { label, levels, control, index, enabled, onChange }) {
       setLevelAt(i);
       persist(view, { recipe: recipeBody(view, { memory: true }) }).then(() => {
         onChange();
-        endChange(view);
       });
       schedulePreview(view, { full: true });
     },
@@ -363,7 +362,7 @@ function switchRecipe(view, target) {
   beginChange(view);
   ed.memory = t.memory;
   ed.recipe = t.next;
-  persist(view, { recipe: recipeBody(view, { memory: true }) }).then(() => endChange(view));
+  persist(view, { recipe: recipeBody(view, { memory: true }) });
   schedulePreview(view, { full: true });
   view.redrawSide?.();
 }
@@ -382,7 +381,7 @@ function resetButton(view, usable) {
     const kept = {};
     if (r.levels.amount !== undefined) kept.amount = r.levels.amount;
     r.levels = kept;
-    persist(view, { recipe: recipeBody(view, { memory: true }) }).then(() => endChange(view));
+    persist(view, { recipe: recipeBody(view, { memory: true }) });
     schedulePreview(view, { full: true });
     view.redrawSide?.();
   });

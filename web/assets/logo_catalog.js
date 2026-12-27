@@ -63,15 +63,19 @@ export function refreshLogos() {
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
     const headers = {};
-    if (logoEtag) headers['If-None-Match'] = logoEtag;
+    if (loaded && logoEtag) headers['If-None-Match'] = logoEtag;
     const res = await fetch('/api/logos', { credentials: 'same-origin', cache: 'no-store', headers });
-    if (res.status === 304) return false;
+    if (res.status === 304) {
+      if (loaded) return false;
+      logoEtag = null;
+      throw new Error('http_304');
+    }
     if (!res.ok) throw new Error(`http_${res.status}`);
     const etag = res.headers.get('ETag');
-    if (etag) logoEtag = etag;
     const before = logoFp;
     const data = await res.json();
     useLogos((data && data.logos) || []);
+    logoEtag = etag || null;
     return logoFp !== before;
   })().finally(() => {
     refreshPromise = null;

@@ -3,7 +3,7 @@
 // 旧版后端：显示「暂不可用」。样式名和选项名按 COPY.md 3.4 的固定写法，不用接口里的任意名字。
 
 import { h, toast, toastError } from './dom.js';
-import { persist, beginChange, endChange, styleOptions } from './preview.js';
+import { persist, beginChange, styleOptions } from './preview.js';
 import { saveDefaults } from './caps.js';
 import { normalizeFrame, frameBody, defaultsPayload, selectFrame, clipText, TEXT_MAX } from './finish.js';
 import { seg, toggle, swatch, notReady } from './controls.js';
@@ -59,7 +59,7 @@ function change(view, patch) {
 }
 
 function save(view, ed) {
-  persist(view, { frame: frameBody(ed.frame, styleOptions(ed, ed.frame.style)) }).then(() => endChange(view));
+  persist(view, { frame: frameBody(ed.frame, styleOptions(ed, ed.frame.style)) });
 }
 
 function setFrame(view, patch, options) {

@@ -242,7 +242,6 @@ export async function applyPreset(view, item) {
     view.onRectDrag?.();
     view.redrawSide?.();
     await saveCrop(view, cropBody(view, { preset: 'free', rect: rectArray(rect) }, orientation));
-    endChange(view);
     return;
   }
   beginChange(view);
@@ -251,7 +250,6 @@ export async function applyPreset(view, item) {
   const orientation = orientable(item) && item.orient === 'portrait' ? 'portrait' : 'landscape';
   showNow(view, item, orientation);
   await saveCrop(view, cropBody(view, { preset: item.id, rect: null }, orientation));
-  endChange(view);
 }
 
 // 横竖切换：同一个比例，换成另一个方向
@@ -264,7 +262,6 @@ export async function toggleOrientation(view) {
   view.zoom = 100;
   showNow(view, item, orientation);
   await saveCrop(view, cropBody(view, { preset: item.id, rect: null }, orientation));
-  endChange(view);
 }
 
 // 框的大小：以「最大框」为 100%，以框的中心为准缩放，再收进能裁的范围。
@@ -295,7 +292,6 @@ export async function applyZoom(view, pct) {
   beginChange(view);
   view.crop.rect = next;
   await saveCrop(view, cropBody(view, { preset: view.crop.preset, rect: rectArray(next) }, orientationNow(view)));
-  endChange(view);
 }
 
 export function orientationNow(view) {
@@ -518,6 +514,7 @@ export function openMenu(anchor, groups, onPick) {
     const i = items.indexOf(document.activeElement);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
+      e.stopPropagation();
       const n = items.length;
       items[(i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n]?.focus();
     } else if (e.key === 'Escape') {

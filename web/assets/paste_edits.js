@@ -5,7 +5,7 @@
 import { on } from './state.js';
 import { h, button, openModal, toast, toastError } from './dom.js';
 import { saveRecord, enqueue, saveStatus } from './saves.js';
-import { applyRetried, endChange, undoChange } from './preview.js';
+import { applyRetried, endChange, syncRev, undoChange } from './preview.js';
 import { snapshot } from './undo_entries.js';
 import {
   PASTE_GROUPS, chosenGroups, rememberGroups, groupsPresent, copyFromView, copyMessage, clipboard,
@@ -14,7 +14,7 @@ import {
 import { isSinglePairView } from './halfframe.js';
 
 // 服务器写了哪些组 → 界面上对应的编辑字段（preview.js 的 applyRetried 认的名字）
-const EDIT_FIELDS = { recipe: ['recipe', 'lut'], adjust: ['adjust', 'curve'], geometry: ['geometry'], frame: ['frame'], stamp: ['stamp'] };
+const EDIT_FIELDS = { recipe: ['recipe', 'lut', 'lut_gr4_bridge'], adjust: ['adjust', 'curve'], geometry: ['geometry'], frame: ['frame'], stamp: ['stamp'] };
 
 // 这张照片有写不进去的修改（失败记录还在）：再粘贴一次，之后「重试」会把那份旧内容写回来盖掉粘贴
 const UNSAVED_TEXT = '这张照片有修改没有保存。先点「重试」或「放弃修改」，再粘贴。';
@@ -124,6 +124,7 @@ export async function pasteEdits(view) {
   let item = null;
   let failure = null;
   let refused = false;
+  const since = { ...rec.fieldGen };
   const written = await enqueue(rec, async () => {
     if (rec.failed) { // 排在它前面的保存刚失败了：不粘贴
       refused = true;
@@ -151,7 +152,7 @@ export async function pasteEdits(view) {
     toast(`${view.photo.name}：${pasteMessage([item])}`, item.applied.length ? 'ok' : 'info'); // 粘贴过程中已经切走了：只说结果
     return true;
   }
-  if (item.applied.length) applyToView(view, item);
+  if (item.applied.length) applyToView(view, item, since);
   const undo = item.applied.length ? { action: { label: '撤销', run: () => undoChange(view) } } : {};
   toast(pasteMessage([item]), item.applied.length ? 'ok' : 'info', undo);
   return true;
@@ -160,12 +161,21 @@ export async function pasteEdits(view) {
 // 把服务器写完的内容一次装进界面，记成撤销里的一步。
 // 「这一步开始前」的快照要在装进去之前拍，装完再交给 endChange：applyRetried 会把进行中的一步的快照也一起改成新内容
 // （那是给重试补写用的），先开始一步再装的话，这一步前后一样，撤销里就没有这一步了。
-function applyToView(view, item) {
-  const fields = item.applied.flatMap((g) => EDIT_FIELDS[g] || []);
+// 粘贴在途期间用户又修改并排队的字段（fieldGen 已前进）以本地新值为准，不用较旧的粘贴回包覆盖。
+function applyToView(view, item, since = null) {
+  const rec = saveRecord(view.photo.id);
+  const rev = rec.rev ?? item.rev;
+  const freshField = (f) => !since || (rec.fieldGen[f] || 0) === (since[f] || 0);
+  const fields = item.applied.flatMap((g) => EDIT_FIELDS[g] || []).filter(freshField);
+  const wantCrop = !!(item.crop && (item.applied.includes('crop') || item.applied.includes('geometry')) && freshField('crop'));
+  if (!fields.length && !wantCrop) {
+    if (rev !== null && rev !== undefined) syncRev(view, rev);
+    return;
+  }
   const before = snapshot(view);
-  if (fields.length) applyRetried(view, { kind: 'edit', response: item.edit, fields, rev: item.rev });
-  if (item.crop && (item.applied.includes('crop') || item.applied.includes('geometry'))) {
-    applyRetried(view, { kind: 'crop', response: item.crop, fields: ['crop'], rev: item.rev }); // 几何会让服务器顺带收框
+  if (fields.length) applyRetried(view, { kind: 'edit', response: item.edit, fields, rev });
+  if (wantCrop) {
+    applyRetried(view, { kind: 'crop', response: item.crop, fields: ['crop'], rev }); // 几何会让服务器顺带收框
   }
   if (!view.pending) view.pending = before; // 正在拖滑块时这一步并进去，不抢它的撤销
   endChange(view);

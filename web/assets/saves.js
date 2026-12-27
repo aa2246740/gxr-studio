@@ -81,20 +81,20 @@ export function enqueue(rec, job) {
   rec.gen += 1;
   announce(rec);
   const run = rec.tail.then(async () => {
+    let ok = false;
     try {
       await job();
-      return true;
+      ok = true;
     } catch {
-      return false;
+      ok = false;
     }
-  });
-  rec.tail = run.then(() => undefined);
-  return run.then((ok) => {
     rec.pending -= 1;
     if (ok) rec.savedAt = Date.now();
     announce(rec);
     return ok;
   });
+  rec.tail = run.then(() => undefined);
+  return run;
 }
 
 function recordFailure(rec, kind, body, error) {
@@ -189,7 +189,12 @@ export async function flushDate(date) {
 export async function readFresh(id, read, onStale = null) {
   const rec = saveRecord(id);
   for (let i = 0; i < 5; i += 1) {
-    await rec.tail;
+    for (let w = 0; w < 20; w += 1) {
+      const tail = rec.tail;
+      await tail;
+      if (rec.tail === tail && !rec.pending) break;
+    }
+    if (rec.pending) continue;
     const gen = rec.gen;
     const out = await read();
     if (rec.gen === gen && !rec.pending) return out;
