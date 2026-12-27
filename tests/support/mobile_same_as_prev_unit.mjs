@@ -101,8 +101,8 @@ test('prevIdInSameGroup honors same-group order and never crosses time-group bou
   assert.equal(prevIdInSameGroup(newest, 'p2'), 'p3');
 });
 
-test('nonCropGroupsPresent excludes crop and geometry while preserving recipe/adjust/frame/stamp order', () => {
-  assert.deepEqual([...NON_CROP_GROUPS], ['recipe', 'adjust', 'frame', 'stamp']);
+test('nonCropGroupsPresent excludes crop and geometry while preserving recipe/adjust/frame/stamp/creative order', () => {
+  assert.deepEqual([...NON_CROP_GROUPS], ['recipe', 'adjust', 'frame', 'stamp', 'creative']);
 
   const untouched = makePhoto('p0');
   assert.deepEqual(nonCropGroupsPresent(untouched), []);

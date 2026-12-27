@@ -70,7 +70,7 @@ test('untouched photo: empty sidecar, camera JPG decoded, no entry', () => {
 test('creative export keeps a snapshot and leaves identity edits out of the sidecar', () => {
   const creative = { kind: 'light_leak', strength: 49, seed: 65535 };
   const request = req.buildRequest(photo({ creative }), CARDS, OPTS, 'b');
-  assert.deepEqual(request.side, { creative });
+  assert.deepEqual(request.side, { creative: { kind: 'light_leak', level: 2, strength: 49, seed: 65535 } });
   creative.seed = 1;
   assert.equal(request.side.creative.seed, 65535);
   assert.deepEqual(req.buildSide(photo({ creative: { kind: 'none' } }), CARDS), {});
