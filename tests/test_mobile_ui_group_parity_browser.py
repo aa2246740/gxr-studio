@@ -82,6 +82,30 @@ def _memory(side: dict[str, Any] | None) -> Any:
     return {key: dict(sorted(levels.items())) for key, levels in sorted((recipe.get("memory") or {}).items())}
 
 
+def _parity_table(
+    targets: list[str],
+    desk_results: list[dict[str, Any]],
+    undone: list[dict[str, Any]],
+    undone2: list[dict[str, Any]],
+    lines: dict[str, Any],
+    source_memory_keys: list[str],
+) -> dict[str, Any]:
+    """生成用于报告和 stdout 打印的分组对拍摘要表，键一律用角色名而非真实照片主名。"""
+    role_of = {
+        targets[0]: "target_1_same_unit_raw_jpg",
+        targets[1]: "target_2_jpg_only",
+        targets[2]: "target_3_other_unit",
+    }
+    return {
+        "targets": {role_of[t]: desc for t, desc in zip(targets, ("same-unit RAW+JPG", "JPG only", "other unit"), strict=True)},
+        "outcomes": {role_of[r["id"]]: _outcome(r) for r in desk_results},
+        "undo": {role_of[r["id"]]: r["status"] for r in undone},
+        "undo_after_edit": {role_of[r["id"]]: r["status"] for r in undone2},
+        "lines": lines,
+        "source_memory_keys": source_memory_keys,
+    }
+
+
 def _run_parity(tmp_path: Path, *, with_lut: bool) -> None:
     from gxr_studio.render import edits, paste
     from gxr_studio.render.params import parse_edit
@@ -278,15 +302,8 @@ def _run_parity(tmp_path: Path, *, with_lut: bool) -> None:
     expected_parts = sorted(["1 张只有 JPG，没有套用配方", "1 张镜头单元不同，没有套用配方"])
     check(parts[0] == "已套用到 3 张" and sorted(parts[1:]) == expected_parts, "paste line as expected")
     check(lines["undoLines"][1] == "已撤销 2 张；1 张粘贴之后又改过，没有撤销", "changed line as expected")
-    # 表格给报告用（只有结构，没有照片数据）。
-    table = {
-        "targets": {targets[0]: "same-unit RAW+JPG", targets[1]: "JPG only", targets[2]: "other unit"},
-        "outcomes": {r["id"]: _outcome(r) for r in desk_results},
-        "undo": {r["id"]: r["status"] for r in undone},
-        "undo_after_edit": {r["id"]: r["status"] for r in undone2},
-        "lines": lines,
-        "source_memory_keys": sorted(_memory(desk_source)),
-    }
+    # 表格给报告用（只有结构，没有照片文件名或数据）。
+    table = _parity_table(targets, desk_results, undone, undone2, lines, sorted(_memory(desk_source)))
     (tmp_path / "parity-table.json").write_text(json.dumps(table, ensure_ascii=False, indent=1), encoding="utf-8")
     print("group paste parity:", json.dumps({k: table[k] for k in ("outcomes", "undo", "undo_after_edit")}, ensure_ascii=False))
 
@@ -613,22 +630,22 @@ def test_mobile_ui_group_frame_and_stamp_paste_matches_desktop(tmp_path: Path) -
             desk_res.append(out_row.to_json())
 
         same_redacted([_outcome(r) for r in pasted["outcomes"]], [_outcome(r) for r in desk_res], "frame paste outcomes")
-        for stem in [source, *targets]:
+        for idx, stem in enumerate([source, *targets]):
             _e, dside = edits.read(desk.lib, shots[stem])
             pside = pasted["sides"][stem]
-            same_redacted(parse_edit(pside).to_json(), parse_edit(dside).to_json(), f"frame paste {stem} parse_edit")
-            same_redacted(pside.get("border"), dside.get("border"), f"frame paste {stem} border")
-            same_redacted(pside.get("stamp"), dside.get("stamp"), f"frame paste {stem} stamp")
-            same_redacted(pside.get("frame"), dside.get("frame"), f"frame paste {stem} size frame")
+            same_redacted(parse_edit(pside).to_json(), parse_edit(dside).to_json(), f"frame paste photo_{idx} parse_edit")
+            same_redacted(pside.get("border"), dside.get("border"), f"frame paste photo_{idx} border")
+            same_redacted(pside.get("stamp"), dside.get("stamp"), f"frame paste photo_{idx} stamp")
+            same_redacted(pside.get("frame"), dside.get("frame"), f"frame paste photo_{idx} size frame")
 
         undone = undo_batch(undo.take("f1") or {})
         check(sorted(r["status"] for r in undone) == ["restored", "restored"], "frame undo restored both targets")
-        for stem in [source, *targets]:
+        for idx, stem in enumerate([source, *targets]):
             _e, dside_u = edits.read(desk.lib, shots[stem])
             pside_u = steps["undo"]["sides"][stem]
-            same_redacted(parse_edit(pside_u).to_json(), parse_edit(dside_u).to_json(), f"frame undo {stem} parse_edit")
-            same_redacted(pside_u.get("border"), dside_u.get("border"), f"frame undo {stem} border")
-            same_redacted(pside_u.get("stamp"), dside_u.get("stamp"), f"frame undo {stem} stamp")
+            same_redacted(parse_edit(pside_u).to_json(), parse_edit(dside_u).to_json(), f"frame undo photo_{idx} parse_edit")
+            same_redacted(pside_u.get("border"), dside_u.get("border"), f"frame undo photo_{idx} border")
+            same_redacted(pside_u.get("stamp"), dside_u.get("stamp"), f"frame undo photo_{idx} stamp")
 
         def counts(rows: list[dict[str, Any]]) -> dict[str, int]:
             return {key: sum(1 for r in rows if r["status"] == key) for key in ("restored", "changed", "error")}

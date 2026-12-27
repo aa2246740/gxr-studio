@@ -15,7 +15,7 @@ use gxr_raw::sha256::sha256_hex;
 #[path = "cmd_export_ink.rs"]
 mod cmd_export_ink;
 
-use crate::common::{self, Failure, Output};
+use crate::common::{self, Failure, Output, opt_option, opt_option as opt};
 
 pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
     if command.starts_with("export-run-") {
@@ -48,14 +48,6 @@ fn run_pipeline(command: &str, args: &[String]) -> Result<Output, Failure> {
 type Ran = Result<Result<Json, ExportFail>, Failure>;
 /// `(w, h, bytes)` of an RGB `.npy`.
 type RgbNpy = (f64, f64, Vec<u8>);
-
-fn opt<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, Failure> {
-    if args.iter().any(|a| a == name) {
-        Ok(Some(common::option(args, name)?))
-    } else {
-        Ok(None)
-    }
-}
 
 fn write(path: &str, data: &[u8]) -> Result<(), Failure> {
     std::fs::write(path, data).map_err(|e| Failure::Usage(format!("cannot write {path}: {e}")))
@@ -471,15 +463,6 @@ fn run_meta(command: &str, args: &[String]) -> Result<Output, Failure> {
         text: json.render(),
         ok: true,
     })
-}
-
-fn opt_option<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, Failure> {
-    let Some(at) = args.iter().position(|a| a == name) else {
-        return Ok(None);
-    };
-    args.get(at + 1)
-        .map(|s| Some(s.as_str()))
-        .ok_or_else(|| Failure::Usage(format!("{name} needs a value")))
 }
 
 fn parse_now_year(args: &[String]) -> Result<i32, Failure> {

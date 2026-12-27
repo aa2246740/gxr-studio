@@ -406,6 +406,7 @@ mod tests {
             default_scale: vec![1.0, 1.0],
             crop_origin: (-4_000_000, 0),
             crop_size: (4_000_006, 4),
+            crop_exact: None,
             orientation: 1,
             as_shot_neutral: Some(vec![1.0, 1.0, 1.0]),
             as_shot_white_xy: None,

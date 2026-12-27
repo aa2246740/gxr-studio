@@ -6,7 +6,7 @@
 // 再走同一个 take(files)。File 对象原样传下去，webkitRelativePath 留着。
 // 有 showDirectoryPicker 的浏览器（Chromium，2026-12-01）先走目录句柄（file_folder.ts）：问的是「查看」，不是误导的「上传」。
 
-import { walkFolder, type FolderHandle } from './file_folder';
+import { rememberFolder, walkFolder, type FolderHandle } from './file_folder';
 import { showToast } from './toast';
 
 /** 拖进文件夹时最多往下走几层、最多收几个文件。到了上限就停下，提示一句。 */
@@ -57,7 +57,7 @@ async function readDir(entry: DropEntry): Promise<DropEntry[]> {
 export async function walkEntries(entries: readonly DropEntry[], maxDepth = DROP_MAX_DEPTH, maxFiles = DROP_MAX_FILES): Promise<Walked> {
   const files: File[] = [];
   let capped = false;
-  const visit = async (list: readonly DropEntry[], depth: number): Promise<void> => {
+  const visit = async (list: readonly DropEntry[], path: string, depth: number): Promise<void> => {
     for (const entry of list) {
       if (files.length >= maxFiles) {
         capped = true;
@@ -66,17 +66,21 @@ export async function walkEntries(entries: readonly DropEntry[], maxDepth = DROP
       if (entry.name.startsWith('.')) continue;
       if (entry.isFile) {
         const file = await readFile(entry);
-        if (file) files.push(file);
+        if (file) {
+          if (path) rememberFolder(file, path);
+          files.push(file);
+        }
       } else if (entry.isDirectory) {
         if (depth >= maxDepth) {
           capped = true;
           continue;
         }
-        await visit(await readDir(entry), depth + 1);
+        const nextPath = path ? `${path}/${entry.name}` : entry.name;
+        await visit(await readDir(entry), nextPath, depth + 1);
       }
     }
   };
-  await visit(entries, 0);
+  await visit(entries, '', 0);
   return { files, capped };
 }
 

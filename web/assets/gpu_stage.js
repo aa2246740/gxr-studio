@@ -374,6 +374,7 @@ export function route(view, ctx, rerun) {
   const bUrl = needBake ? bakeUrl(id, plan.recipe, isPair ? 0 : null) : null;
   const bUrl2 = needBake && isPair ? bakeUrl(id, plan.recipe, 1) : null;
   if ((bUrl && failed.has(bUrl)) || (bUrl2 && failed.has(bUrl2))) return 'server';
+  if (plan.lut && !engine.hasLut(lutMeta.get(plan.lut).key) && failed.has(`lut:${plan.lut}`)) return 'server';
   loads.push(ensureSource(id, info, plan.base));
   if (needBake) {
     loads.push(ensureBake(id, plan.recipe, isPair ? 0 : null));

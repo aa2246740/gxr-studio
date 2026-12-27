@@ -9,6 +9,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { computeCropDelta, cropToolRect } from './mobile_browser_helpers.mjs';
 import { runBehaviourChecks } from './mobile_editor_band_behaviour.mjs';
 import { runReachability } from './mobile_editor_band_reachability.mjs';
 
@@ -339,7 +340,7 @@ async function runPhotoRectChecks(page, session, vp) {
     if (key === 'crop') {
       const fill = await cropFillCheck(page, pAspect);
       check(fill.ok, `${vp.label}: crop box centred and filling the stage to the 20 px margin: ${JSON.stringify(fill)}`);
-      toolRects[key] = openPwa;
+      toolRects[key] = cropToolRect(fill);
       return;
     }
     const m = await measurePhoto(page, pAspect);
@@ -466,7 +467,7 @@ async function runPhotoRectChecks(page, session, vp) {
     },
     toolDeltas: {
       adjust: r1(rectDiff(openPwa, toolRects.adjust)),
-      crop: r1(rectDiff(openPwa, toolRects.crop)),
+      crop: computeCropDelta(openPwa, toolRects.crop, rectDiff, r1),
       frame: r1(rectDiff(openPwa, toolRects.frame)),
     },
   };

@@ -18,6 +18,24 @@ from ..render.params import EditError, EditState
 from ..render.service import NoRaw, RenderService, RenderUnavailable
 from .approx import ENABLED, apply_lut
 from .compose import encode_jpeg, finish_array, has_visible_edit, load_jpeg, resolved_frame, resolved_stamp
+from .defaults import (
+    defaults_path as defaults_path,
+)
+from .defaults import (
+    defaults_token as defaults_token,
+)
+from .defaults import (
+    load_defaults as load_defaults,
+)
+from .defaults import (
+    load_defaults_snapshot as load_defaults_snapshot,
+)
+from .defaults import (
+    save_defaults as save_defaults,
+)
+from .defaults import (
+    time_ns as time_ns,
+)
 from .hdr_export import HdrTrack
 from .hdr_export import finish as finish_hdr
 from .layout import fit_size
@@ -26,60 +44,6 @@ from .spec import factory_frame, factory_stamp
 SIZE_EDGE = {"thumb": 240, "preview": 1600, "full": None}
 NO_RAW = "配方需要 RAW 文件。拍摄时将画质设为 RAW+JPEG。"
 APPROX_LABEL = "近似"
-
-
-def defaults_path(home: Path) -> Path:
-    return Path(home) / "finish-defaults.json"
-
-
-def load_defaults(home: Path) -> tuple[Any, Any]:
-    from .spec import factory_frame, factory_stamp, parse_stamp, stored_frame
-
-    path = defaults_path(home)
-    if not path.is_file():
-        return factory_frame(), factory_stamp()
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return factory_frame(), factory_stamp()
-    if not isinstance(raw, dict):
-        return factory_frame(), factory_stamp()
-    frame = stored_frame(raw.get("frame")) or factory_frame()
-    try:
-        stamp = parse_stamp(raw.get("stamp")) or factory_stamp()
-    except EditError:
-        stamp = factory_stamp()
-    return frame, stamp
-
-
-def save_defaults(home: Path, frame: Any, stamp: Any) -> dict[str, Any]:
-    path = defaults_path(home)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"frame": frame, "stamp": stamp, "rev": int(time_ns())}
-    if path.is_file():
-        try:
-            old = json.loads(path.read_text(encoding="utf-8"))
-            payload["rev"] = int(old.get("rev") or 0) + 1
-        except (OSError, ValueError, TypeError):
-            payload["rev"] = 1
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return payload
-
-
-def defaults_token(home: Path) -> str:
-    """默认装饰的版本。列表链接和图像缓存都带上它，改默认值后旧图失效。"""
-    path = defaults_path(home)
-    if not path.is_file():
-        return "0"
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        return str(int(raw.get("rev") or 0))
-    except (OSError, ValueError, TypeError):
-        return "0"
-
-
-def time_ns() -> int:
-    return int(datetime.now().timestamp() * 1_000_000_000)
 
 
 def _decode(jpeg: bytes) -> np.ndarray:
@@ -350,12 +314,20 @@ def _original_labels(shot: dict[str, Any], max_edge: int | None) -> dict[str, st
 
 
 def _plan(
-    render: RenderService, lib: Library, shot: dict[str, Any], edit: EditState, side: dict[str, Any], *, stage: str, base: str
+    render: RenderService,
+    lib: Library,
+    shot: dict[str, Any],
+    edit: EditState,
+    side: dict[str, Any],
+    *,
+    stage: str,
+    base: str,
+    defaults: tuple[Any, Any] | None = None,
 ) -> tuple[Path | None, Any, Any, EditState]:
     """(成片就是相机 JPG 时它的路径, 边框, 日期戳, 要用的编辑)。没有看得见的编辑、有相机 JPG、底图是自动或相机 JPG，成片就是那张 JPG。"""
     from ..halfframe_pairs import has_pair_raw
 
-    frame_default, stamp_default = load_defaults(render.home)
+    frame_default, stamp_default = load_defaults(render.home) if defaults is None else defaults
     bare = stage == "original"
     frame = factory_frame() if bare else resolved_frame(edit.frame, frame_default)
     stamp = factory_stamp() if bare else resolved_stamp(edit.stamp, stamp_default)
@@ -485,6 +457,7 @@ def render_stage(
     base: str = "auto",
     track: HdrTrack | None = None,
     cache: bool = False,
+    defaults: tuple[Any, Any] | None = None,
 ) -> tuple[bytes, dict[str, str]]:
     """预览和接口用的成片 JPEG。没有编辑的相机 JPG 在全尺寸时原样返回文件字节，其余是 `render_stage_rgb` 编码一次。
 
@@ -492,7 +465,7 @@ def render_stage(
     同一个键还在算时不另算，等它算完拿同样的字节（标注 `cache: joined`）；等的请求都走了，再等 `JOIN_GRACE`（1 秒，
     `render.cancel`）没人接上才取消，免得刷新页面时新请求晚到一点又从头算。
     出图被取消（`render.cancel`）时抛 `RenderCancelled`，不存。"""
-    plan = _plan(render, lib, shot, edit, side, stage=stage, base=base)
+    plan = _plan(render, lib, shot, edit, side, stage=stage, base=base, defaults=defaults)
     original = plan[0]
     if original is not None and max_edge is None:
         raw = original.read_bytes()
@@ -705,15 +678,33 @@ def export_finish(
     )
 
 
-def edited_jpeg(render: RenderService, lib: Library, shot: dict[str, Any], max_edge: int) -> bytes | None:
+def edited_jpeg(
+    render: RenderService,
+    lib: Library,
+    shot: dict[str, Any],
+    max_edge: int,
+    *,
+    side: dict[str, Any] | None = None,
+    defaults: tuple[Any, Any] | None = None,
+) -> bytes | None:
     from ..render.params import parse_edit
 
-    side, _problem = lib.read_sidecar_or_default(shot)
+    if side is None:
+        side, _problem = lib.read_sidecar_or_default(shot)
     edit = parse_edit(side)
-    frame, stamp = load_defaults(render.home)
-    frame = resolved_frame(edit.frame, frame)
-    stamp = resolved_stamp(edit.stamp, stamp)
+    frame_default, stamp_default = load_defaults(render.home) if defaults is None else defaults
+    frame, stamp = resolved_frame(edit.frame, frame_default), resolved_stamp(edit.stamp, stamp_default)
     if not has_visible_edit(edit, side, frame, stamp):
         return None
-    data, _labels = render_stage(render, lib, shot, edit, side, stage="final", max_edge=max_edge, quality=86 if max_edge <= 256 else 88)
+    data, _labels = render_stage(
+        render,
+        lib,
+        shot,
+        edit,
+        side,
+        stage="final",
+        max_edge=max_edge,
+        quality=86 if max_edge <= 256 else 88,
+        defaults=(frame_default, stamp_default),
+    )
     return data

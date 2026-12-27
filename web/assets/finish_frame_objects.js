@@ -22,10 +22,12 @@ export function film(w,h,spec,meta,m,ratio) {
       {k:'rect',x:0,y:0,w:wl,h:hl,fill:stripCol,radius:pyRound(0.006*short)},
       {k:'rect',x:1,y:1,w:wl-2,h:hl-2,fill:null,outline:[46,42,38],stroke_w:1,radius:pyRound(0.006*short)}];
     if(kind==='135') {
-      const cnt=Math.floor((wl-2*pyRound(0.03*short))/pitch),x0=Math.floor((wl-((cnt-1)*pitch+hw))/2);
-      for(let i=0;i<cnt;i++) for(const yy of [hy,hl-hy-hh]) {
-        under.push(light?{k:'hole',x:x0+i*pitch,y:yy,w:hw,h:hh,radius:pyRound(0.2*hh)}:
-          {k:'rect',x:x0+i*pitch,y:yy,w:hw,h:hh,fill:[232,228,218],radius:pyRound(0.2*hh)});
+      if(pitch>0) {
+        const cnt=Math.floor((wl-2*pyRound(0.03*short))/pitch),x0=Math.floor((wl-((cnt-1)*pitch+hw))/2);
+        for(let i=0;i<cnt;i++) for(const yy of [hy,hl-hy-hh]) {
+          under.push(light?{k:'hole',x:x0+i*pitch,y:yy,w:hw,h:hh,radius:pyRound(0.2*hh)}:
+            {k:'rect',x:x0+i*pitch,y:yy,w:hw,h:hh,fill:[232,228,218],radius:pyRound(0.2*hh)});
+        }
       }
     } else for(const yy of [pyRound(0.012*short),hl-pyRound(0.012*short)]) under.push({k:'line',x1:pyRound(0.03*short),y1:yy,x2:wl-pyRound(0.03*short),y2:yy,w:1,fill:[40,37,34]});
     const over=[{k:'rect',x:e-1,y:rebate-1,w:a+2,h:c+2,fill:null,outline:[30,28,26],stroke_w:1}];

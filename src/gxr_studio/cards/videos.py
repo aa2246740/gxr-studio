@@ -39,7 +39,11 @@ def import_video(lib: Any, card: Any, cf: CardFile, opts: Any, progress: Any, ca
         return
     known: dict[str, str] = {}
     staged, failed = imp._read_files(lib, card, [cf], known, opts, progress, cancel, reader, run)
+    before_vf = len(progress.verify_failed)
     restored = repair.restore_damaged(lib, staged, known, progress, {"card_key": card.key, "volume_uuid": run.ident.volume_uuid})
+    if len(progress.verify_failed) > before_vf:
+        progress.add(failed_shots=1)
+        return
     sha = known.get(cf.relpath) or (staged[0].sha256 if staged else None)
     if failed or sha is None:
         return
@@ -62,9 +66,19 @@ def import_video(lib: Any, card: Any, cf: CardFile, opts: Any, progress: Any, ca
         s.path.unlink()
     else:
         os.replace(s.path, dest)
-        progress.add(copied_files=1, bytes_copied=s.size)
     os.utime(dest, ns=(cf.mtime_ns, cf.mtime_ns))
-    imp._confirm_placed(lib, rel, s, progress)
+    placed_ok = imp._confirm_placed(lib, rel, s, progress)
+    if not placed_ok:
+        if not same:
+            try:
+                dest.unlink(missing_ok=True)
+            except OSError:
+                pass
+        imp._fsync_dir(dest.parent)
+        progress.add(failed_shots=1)
+        return
+    if not same:
+        progress.add(copied_files=1, bytes_copied=s.size)
     imp._fsync_dir(dest.parent)
     lib.commit_video(rel, sha, s.size, cf.mtime_ns, seen, seen2)
     lib.log(

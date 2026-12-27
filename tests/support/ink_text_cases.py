@@ -131,6 +131,9 @@ def run_rust_batch(
             pos += length
             out.append((int(px), int(cp), int(w), int(h), int(x_off), int(y_off), chunk))
         assert pos == len(blob)
+        expected_keys = [(int(px), ord(ch)) for px in pxs for ch in chars]
+        actual_keys = [(px, cp) for px, cp, *_ in out]
+        assert actual_keys == expected_keys, f"inktext-batch (px, cp) mismatch: got {len(actual_keys)}, want {len(expected_keys)}"
         return out
     finally:
         cases_path.unlink(missing_ok=True)

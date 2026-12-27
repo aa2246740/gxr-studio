@@ -11,6 +11,8 @@ pub enum Json {
     Null,
     Bool(bool),
     Int(i64),
+    /// An exact base-10 integer outside `i64` (e.g. `2^63` in DNG summary parity with Python).
+    BigInt(String),
     Float(f64),
     Str(String),
     Array(Vec<Json>),
@@ -55,6 +57,7 @@ impl Json {
             Self::Null => out.push_str("null"),
             Self::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Self::Int(i) => out.push_str(&i.to_string()),
+            Self::BigInt(s) => out.push_str(s),
             Self::Float(f) => out.push_str(&float_text(*f)),
             Self::Str(s) => write_str(out, s),
             Self::Array(items) => {

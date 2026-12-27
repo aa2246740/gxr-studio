@@ -74,7 +74,7 @@ def _build_fixture(tmp_path: Path) -> dict[str, Any]:
             "hasDat": True,
             "lut": str(lut_path),
         }
-    except BaseException:
+    except pytest.skip.Exception:
         folder = tmp_path / "photos"
         folder.mkdir(exist_ok=True)
         tints = [(40, 50, 90), (80, 40, 60), (30, 80, 70)]

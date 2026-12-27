@@ -7,26 +7,14 @@ Worker 不做、池子忙和导出时不开始）。`GXR_TEST_CHECKOUT` 指向�
 
 from __future__ import annotations
 
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
+from support.node_test import run_node_ts_or_skip
 
 REPO = Path(__file__).resolve().parents[1]
 UNIT = REPO / "tests" / "support" / "mobile_prebake_unit.mjs"
 
 
 def test_mobile_prebake_units() -> None:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is required")
-    result = subprocess.run(
-        [node, "--experimental-strip-types", "--test", str(UNIT)],
-        cwd=REPO,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    result = run_node_ts_or_skip(REPO, (UNIT,), timeout=120)
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"

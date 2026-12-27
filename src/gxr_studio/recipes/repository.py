@@ -211,9 +211,11 @@ class RecipeRepository:
             except FileExistsError:
                 pass
             fd = osplat.open_file_at(directory.fd, "writer.lock")
+            locked = False
             try:
                 try:
                     osplat.lock_exclusive_nb(fd)
+                    locked = True
                 except OSError as exc:
                     raise RecipeError("recipe_busy", "完整配方正在保存，请稍后重试。") from exc
                 db = sqlite3.connect(":memory:")
@@ -234,8 +236,11 @@ class RecipeRepository:
                 finally:
                     db.close()
             finally:
-                osplat.unlock(fd)
-                os.close(fd)
+                try:
+                    if locked:
+                        osplat.unlock(fd)
+                finally:
+                    os.close(fd)
 
     @staticmethod
     def _put(db: sqlite3.Connection, kind: str, data: bytes) -> str:

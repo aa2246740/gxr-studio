@@ -187,7 +187,7 @@ export function photoLutField(view, { beginChange, persist, endChange, scheduleP
     onchange: () => {
       beginChange(view);
       view.ed.lutGr4Bridge = bridgeInput.checked;
-      persist(view, { lut_gr4_bridge: view.ed.lutGr4Bridge }).then(() => endChange(view));
+      persist(view, { lut_gr4_bridge: view.ed.lutGr4Bridge });
       schedulePreview(view, { full: true });
     },
   });
@@ -210,7 +210,7 @@ export function photoLutField(view, { beginChange, persist, endChange, scheduleP
       patch.lut_gr4_bridge = false;
     }
     syncBridge(latest);
-    persist(view, patch).then(() => endChange(view));
+    persist(view, patch);
     schedulePreview(view, { full: true });
   } });
   const field = h('div', { class: 'field', dataset: { udCheck: 'photo-lut' } },

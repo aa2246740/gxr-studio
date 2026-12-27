@@ -10,7 +10,7 @@ use gxr_finish::geometry::{crop_valid_f32_u64, parse_geometry, warp_float_u64};
 use gxr_hdr::{count, ensure_finite, f32_le_bytes};
 use gxr_raw::Json;
 
-use crate::common::{self, Failure, Output};
+use crate::common::{self, Failure, Output, opt_option as opt_str};
 
 pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
     if command == "hdrtrack-begin-batch" {
@@ -45,14 +45,6 @@ fn usage(message: impl Into<String>) -> Failure {
 
 fn has_flag(args: &[String], name: &str) -> bool {
     args.iter().any(|a| a == name)
-}
-
-fn opt_str<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, Failure> {
-    if has_flag(args, name) {
-        Ok(Some(common::option(args, name)?))
-    } else {
-        Ok(None)
-    }
 }
 
 fn read_text_flag(

@@ -6,6 +6,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { captureRedactedErrorShot, createAnonReplacer } from './mobile_browser_helpers.mjs';
 import { pickAll } from './mobile_ui_export_parity.mjs';
 
 const [runtime, url, manifestPath] = process.argv.slice(2);
@@ -19,12 +20,7 @@ const out = { pageErrors: [], steps: {}, error: null };
 const only = new Set(manifest.only ?? []);
 let lastPage = null;
 /** 报告里不出照片名：每个 R+数字 的 id 换成 p1、p2…（同一张始终同一个）。 */
-const anonIds = new Map();
-const anon = (_key, value) => {
-  if (typeof value !== 'string' || !/^r\d{4,}$/i.test(value)) return value;
-  if (!anonIds.has(value.toLowerCase())) anonIds.set(value.toLowerCase(), `p${anonIds.size + 1}`);
-  return anonIds.get(value.toLowerCase());
-};
+const anon = createAnonReplacer();
 const want = (name) => only.size === 0 || only.has(name);
 
 function ipadTouch() {
@@ -704,7 +700,9 @@ async function guarded(name, fn) {
     await fn();
   } catch (err) {
     out.steps[`${name}Error`] = String(err?.message ?? err).split('\n').slice(0, 2).join(' | ').slice(0, 400);
-    if (manifest.debugShots && lastPage) await lastPage.screenshot({ path: path.join(manifest.debugShots, `${name}-error.png`) }).catch(() => {});
+    if (manifest.debugShots && lastPage) {
+      await captureRedactedErrorShot(lastPage, path.join(manifest.debugShots, `${name}-error.png`), redact);
+    }
   }
 }
 

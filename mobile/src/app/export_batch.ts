@@ -337,6 +337,31 @@ export class ExportBatch {
     this.close();
   }
 
+  /**
+   * 暂停（held）状态下可交出的未共享成片已全部作废且无失败：丢弃已失效待存字节以腾出预算并恢复剩余队列。
+   * 仅把 `savedIds` 中已真实交出的条目记为 `saved`，未交出的作废成片绝不标成已保存。
+   */
+  dropStagedAndResume(savedIds?: ReadonlySet<string>): void {
+    if (this.phase !== 'held') return;
+    for (const s of this.staged) {
+      if (savedIds?.has(s.id)) this.states.set(s.id, 'saved');
+    }
+    this.staged = [];
+    this.stagedBytes = 0;
+    this.fitCap();
+    if (this.queue.length) {
+      this.phase = 'running';
+      this.kick();
+      return;
+    }
+    if (this.failures.size) {
+      this.phase = 'ready';
+      this.host.changed();
+      return;
+    }
+    this.close();
+  }
+
   /** 清空照片（或换了新的一批）：停下，丢掉所有文件，晚到的结果也丢。 */
   cancel(): void {
     this.token += 1;

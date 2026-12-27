@@ -28,6 +28,14 @@ export function camFilesRememberedLabel(generation: number | null): string {
   return typeof generation === 'number' ? `已记住 · 第 ${generation} 代` : '已记住';
 }
 
+export function camFilesSessionLabel(generation: number | null): string {
+  return typeof generation === 'number' ? `仅本次有效（未保存） · 第 ${generation} 代` : '仅本次有效（未保存）';
+}
+
+export function camFilesStatusLabel(generation: number | null, savedAt: number | null): string {
+  return savedAt !== null ? camFilesRememberedLabel(generation) : camFilesSessionLabel(generation);
+}
+
 export function camFilesGenerationText(generation: number | null): string {
   return typeof generation === 'number' ? `第 ${generation} 代` : '当前文件';
 }

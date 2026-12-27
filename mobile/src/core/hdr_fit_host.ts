@@ -113,37 +113,54 @@ export class HdrFitHost {
     return worker;
   }
 
-  private send(job: Pending): void {
-    this.inflight = job;
-    const sdr = copyBytes(job.job.sdr);
-    const dng = copyBuffer(job.job.dng);
-    const jpg = job.job.jpg ? copyBuffer(job.job.jpg) : null;
-    const base = job.job.base ? copyBytes(job.job.base) : null;
-    const transfer: ArrayBuffer[] = [sdr, dng];
-    if (jpg) transfer.push(jpg);
-    if (base) transfer.push(base);
-    this.ensure().postMessage(
-      {
-        id: job.id,
-        op: 'hdr-preview-grid',
-        buffer: sdr,
-        hdrGrid: {
-          width: job.job.width,
-          height: job.job.height,
-          dng,
-          jpg,
-          base,
-          baseWidth: job.job.baseWidth,
-          baseHeight: job.job.baseHeight,
-          geometryJson: job.job.geometryJson,
-          cropJson: job.job.cropJson,
-          box: job.job.box,
-          frameLayoutJson: job.job.frameLayoutJson,
-          factor: job.job.factor,
-        },
-      },
-      transfer,
-    );
+  private send(initial: Pending): void {
+    let job: Pending | null = initial;
+    while (job) {
+      this.inflight = job;
+      try {
+        const sdr = copyBytes(job.job.sdr);
+        const dng = copyBuffer(job.job.dng);
+        const jpg = job.job.jpg ? copyBuffer(job.job.jpg) : null;
+        const base = job.job.base ? copyBytes(job.job.base) : null;
+        const transfer: ArrayBuffer[] = [sdr, dng];
+        if (jpg) transfer.push(jpg);
+        if (base) transfer.push(base);
+        this.ensure().postMessage(
+          {
+            id: job.id,
+            op: 'hdr-preview-grid',
+            buffer: sdr,
+            hdrGrid: {
+              width: job.job.width,
+              height: job.job.height,
+              dng,
+              jpg,
+              base,
+              baseWidth: job.job.baseWidth,
+              baseHeight: job.job.baseHeight,
+              geometryJson: job.job.geometryJson,
+              cropJson: job.job.cropJson,
+              box: job.job.box,
+              frameLayoutJson: job.job.frameLayoutJson,
+              factor: job.job.factor,
+            },
+          },
+          transfer,
+        );
+        return;
+      } catch (err) {
+        if (this.inflight === job) this.inflight = null;
+        if (this.worker) {
+          this.worker.onmessage = null;
+          this.worker.onerror = null;
+          this.worker.terminate();
+          this.worker = null;
+        }
+        job.reject(err instanceof Error ? err : new Error(String(err)));
+        job = this.pending;
+        this.pending = null;
+      }
+    }
   }
 
   private finish(reply: FitReply | undefined): void {

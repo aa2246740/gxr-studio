@@ -208,6 +208,20 @@ def test_mobile_crop_fill_gestures_and_edges(tmp_path: Path) -> None:
     _fill_ok(dip["fill"], "diptych")
 
 
+def test_mobile_crop_fill_no_gpu_gesture_photo_swap(tmp_path: Path) -> None:
+    """S2a-126：无 WebGPU 回退模式在手势换照片后不得错误等待 WebGPU 帧。"""
+    report = _run(
+        tmp_path,
+        {"fill": [], "gestures": ["desk"], "steps": ["interrupt", "races"], "still": False, "webkit": False, "gpu": False},
+        timeout=300,
+    )
+    desk = report["gestures"]["desk"]
+    ip = desk["interruptPhoto"]
+    check(ip["changedPhoto"] and ip["revDelta"] == 0 and ip["sameCrop"], f"no-GPU interruptPhoto swap: {ip}")
+    rb = desk["raceBoost"]
+    check(rb["mode"] == "still", f"no-GPU raceBoost ran in still mode: {rb}")
+
+
 @pytest.mark.exclusive
 def test_mobile_crop_refit_timing(tmp_path: Path) -> None:
     """墙钟：拖角收到约 40% 松手，400 ms 内回到居中最大；钉住的 WebKit 上拖照片每帧都跟手。"""

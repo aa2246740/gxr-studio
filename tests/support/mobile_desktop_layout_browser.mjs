@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { evaluateControlClip } from './mobile_browser_helpers.mjs';
 
 const [runtimePath, manifestPath] = process.argv.slice(2);
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
@@ -218,8 +219,8 @@ async function fitGroup(browser, url, engine, kind, sizes) {
 }
 
 /** 看得见、但被不能滚动的祖先或视口裁掉的控件（能滚到的不算）；页面本身不该有滚动。只写类名和可见文字，不写照片信息。 */
-function measureClip(page) {
-  return page.evaluate(() => {
+async function measureClip(page) {
+  const snap = await page.evaluate(() => {
     const vw = innerWidth;
     const vh = innerHeight;
     const vis = (n) => {
@@ -229,24 +230,28 @@ function measureClip(page) {
     };
     const desc = (n) => `${n.tagName.toLowerCase()}.${String(n.className || '').trim().split(/\s+/).slice(0, 2).join('.')}${n.dataset.tool ? `[${n.dataset.tool}]` : ''}`;
     const controls = [...document.querySelectorAll('.app button, .app input:not([type="file"]), .app [role="slider"], .app [role="tab"], .app [tabindex="0"]')].filter(vis);
-    const clipped = [];
-    for (const n of controls) {
+    const controlSpecs = controls.map((n) => {
       const r = n.getBoundingClientRect();
-      let box = { l: 0, t: 0, r: vw, b: vh };
-      let scrollX = false;
-      let scrollY = false;
+      const ancestors = [];
       for (let p = n.parentElement; p && p !== document.body; p = p.parentElement) {
         const cs = getComputedStyle(p);
         const pr = p.getBoundingClientRect();
-        if (/(auto|scroll)/.test(cs.overflowX)) scrollX = true;
-        else if (cs.overflowX !== 'visible' && !scrollX) box = { ...box, l: Math.max(box.l, pr.left), r: Math.min(box.r, pr.right) };
-        if (/(auto|scroll)/.test(cs.overflowY)) scrollY = true;
-        else if (cs.overflowY !== 'visible' && !scrollY) box = { ...box, t: Math.max(box.t, pr.top), b: Math.min(box.b, pr.bottom) };
+        ancestors.push({
+          overflowX: cs.overflowX,
+          overflowY: cs.overflowY,
+          scrollWidth: p.scrollWidth,
+          clientWidth: p.clientWidth,
+          scrollHeight: p.scrollHeight,
+          clientHeight: p.clientHeight,
+          rect: { left: pr.left, top: pr.top, right: pr.right, bottom: pr.bottom },
+        });
       }
-      const outX = !scrollX && (r.left < box.l - 1 || r.right > box.r + 1);
-      const outY = !scrollY && (r.top < box.t - 1 || r.bottom > box.b + 1);
-      if (outX || outY) clipped.push(`${desc(n)} ${(n.getAttribute('aria-label') || n.textContent || '').trim().slice(0, 12)}`);
-    }
+      return {
+        label: `${desc(n)} ${(n.getAttribute('aria-label') || n.textContent || '').trim().slice(0, 12)}`,
+        rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+        ancestors,
+      };
+    });
     const strip = (sel) => {
       const n = document.querySelector(sel);
       if (!n || !vis(n)) return null;
@@ -256,10 +261,12 @@ function measureClip(page) {
     const film = document.querySelector('.editor .ipad-filmstrip');
     const filmCells = film && vis(film) ? [...film.querySelectorAll('.cell')].filter(vis).map((c) => Math.round(c.getBoundingClientRect().height)) : [];
     return {
+      vw,
+      vh,
+      controlSpecs,
       layout: document.querySelector('.app')?.dataset.layout ?? '',
       screen: document.querySelector('.app')?.dataset.screen ?? '',
       pageScroll: document.documentElement.scrollWidth > vw + 1 || document.documentElement.scrollHeight > vh + 1,
-      clipped: clipped.slice(0, 12),
       recipeStrip: strip('.editor .ipad-recipe-strip'),
       filmstrip: strip('.editor .ipad-filmstrip'),
       dockRail: strip('.editor .dock-rail'),
@@ -279,6 +286,12 @@ function measureClip(page) {
       gridCols: Number(document.querySelector('.gscroll [style*="--grid-cols"]')?.style.getPropertyValue('--grid-cols') || 0),
     };
   });
+  const clipped = snap.controlSpecs
+    .filter((item) => evaluateControlClip(item.rect, item.ancestors, snap.vw, snap.vh))
+    .map((item) => item.label)
+    .slice(0, 12);
+  const { vw: _vw, vh: _vh, controlSpecs: _specs, ...rest } = snap;
+  return { ...rest, clipped };
 }
 
 async function closeSheets(page) {

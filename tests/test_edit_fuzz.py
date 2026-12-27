@@ -66,6 +66,7 @@ def server(settings, card):
         # 640×480 的几张：并行的 node 进程各用一张，互不干扰
         photos = [find(c, name) for name in ("R0000102", "R0000103", "R0000104", "R0000106")]
         photo_ids = [p["id"] for p in photos if (p["width"], p["height"]) == (640, 480)]
+        assert photo_ids, "合成卡中未找到 640×480 的测试照片"
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
@@ -118,6 +119,7 @@ def _run(tmp_path: Path, folder: Path, server: dict, start: int, count: int, tra
 
 def run_all(tmp_path: Path, server: dict, start: int, count: int, chunk: int, workers: int) -> list[dict]:
     """每 chunk 条一个 node 进程，workers 个进程并行（各用一张照片，服务器那头是真的多线程）。"""
+    assert server["photos"], "没有可用于并发编辑的 640×480 照片"
     tmp_path.mkdir(parents=True, exist_ok=True)
     folder = prepare(tmp_path, ("adjust.js", "crop.js", "correct.js"))
     shutil.copy(SUPPORT / "edit_fuzz.mjs", tmp_path / "edit_fuzz.mjs")

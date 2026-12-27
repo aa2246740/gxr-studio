@@ -62,11 +62,19 @@ def _shape_problem(data: dict[Any, Any]) -> str | None:
     rev = data.get("rev", 0)
     if isinstance(rev, bool) or not isinstance(rev, int):
         return "rev 不是整数"
+    if "source" in data and not isinstance(data["source"], dict):
+        return "source 不是对象"
+    if "import" in data:
+        imp = data["import"]
+        if not isinstance(imp, dict):
+            return "import 不是对象"
+        if "sizes" in imp and imp["sizes"] is not None and not isinstance(imp["sizes"], dict):
+            return "import.sizes 不是对象"
     frame = data.get("frame")
     if frame is not None:
         if not isinstance(frame, dict):
             return "frame 不是对象"
-        for key in ("width", "height"):
+        for key in ("orientation", "width", "height"):
             v = frame.get(key)
             if v is not None and (isinstance(v, bool) or not isinstance(v, int)):
                 return f"frame.{key} 不是整数"

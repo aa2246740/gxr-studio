@@ -1,5 +1,5 @@
 import type { AppApi } from './model';
-import { camFilesRememberedLabel } from '../lib/camfiles';
+import { camFilesStatusLabel } from '../lib/camfiles';
 import { cardHelpTitle, deviceName, isComputerDevice, saveWord, thisDevice } from '../lib/device';
 import { FONT_LICENCE_LABELS, FONT_LICENCES } from '../lib/font_assets';
 import { button, el, icon, ICON } from './dom';
@@ -49,7 +49,8 @@ function paintStartBody(screen: HTMLElement, body: HTMLElement, api: AppApi): vo
   const computer = isComputerDevice();
   const book = api.book();
   const dat = book.dat;
-  screen.dataset.camfiles = dat ? 'remembered' : 'none';
+  const persisted = Boolean(dat && dat.savedAt !== null);
+  screen.dataset.camfiles = dat ? (persisted ? 'remembered' : 'session') : 'none';
 
   body.replaceChildren();
   const picture = el('div', 'hero');
@@ -81,8 +82,8 @@ function paintStartBody(screen: HTMLElement, body: HTMLElement, api: AppApi): vo
   }
   const cta = el('div', 'cta start-cta');
   if (dat) {
-    const status = el('p', 'start-status', `相机配方文件${camFilesRememberedLabel(dat.generation)}`);
-    status.dataset.state = 'camfiles-remembered';
+    const status = el('p', 'start-status', `相机配方文件${camFilesStatusLabel(dat.generation, dat.savedAt)}`);
+    status.dataset.state = persisted ? 'camfiles-remembered' : 'camfiles-session';
     const pick = button('btn primary lg block', '从存储卡选照片');
     pick.dataset.act = 'pick-photos';
     pick.addEventListener('click', () => api.addPhotos());

@@ -10,6 +10,7 @@ import signal
 import socket
 import subprocess
 import time
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -90,6 +91,18 @@ fetch(url, { method, body, headers })
     return int(payload["status"]), base64.b64decode(payload["body"])
 
 
+def _report_token() -> str:
+    """为 dev-guard 符号链接测试生成进程内唯一前缀，避免碰撞或误删既有 guard.* 报告。"""
+    return f"guard_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+
+
+def _cleanup_created_links(created_links: list[tuple[Path, Path]]) -> None:
+    """只删除本次测试创建且仍指向预期目标的符号链接，不动普通文件或已改指他处的链接。"""
+    for p, expected_target in created_links:
+        if p.is_symlink() and os.readlink(p) == str(expected_target):
+            p.unlink()
+
+
 def test_dev_samples_and_reports_do_not_follow_symlinks(tmp_path: Path) -> None:
     node_modules = REPO / "mobile" / "node_modules"
     _need(node_modules.is_dir(), "mobile/node_modules is missing")
@@ -109,25 +122,27 @@ def test_dev_samples_and_reports_do_not_follow_symlinks(tmp_path: Path) -> None:
 
     reports = REPO / "mobile" / ".reports"
     reports.mkdir(exist_ok=True)
+    token = _report_token()
     secret = tmp_path / "secret.json"
     secret.write_text("untouched", encoding="utf-8")
-    link = reports / "guard.json"
-    if link.is_symlink() or link.exists():
-        link.unlink()
-    link.symlink_to(secret)
+    link = reports / f"{token}.json"
     secret_bin = tmp_path / "secret.bin"
     secret_bin.write_bytes(b"untouched-bin")
-    link_bin = reports / "guard.bin"
-    if link_bin.is_symlink() or link_bin.exists():
-        link_bin.unlink()
-    link_bin.symlink_to(secret_bin)
+    link_bin = reports / f"{token}.bin"
+    assert not link.exists() and not link.is_symlink()
+    assert not link_bin.exists() and not link_bin.is_symlink()
 
+    created_links: list[tuple[Path, Path]] = []
     port = _free_port()
     env = os.environ.copy()
     env["GXR_MOBILE_SAMPLES"] = str(samples)
     log = tmp_path / "vite.log"
     vite: subprocess.Popen[str] | None = None
     try:
+        link.symlink_to(secret)
+        created_links.append((link, secret))
+        link_bin.symlink_to(secret_bin)
+        created_links.append((link_bin, secret_bin))
         with log.open("w", encoding="utf-8") as stream:
             vite = subprocess.Popen(
                 [str(vite_bin), "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
@@ -160,12 +175,12 @@ def test_dev_samples_and_reports_do_not_follow_symlinks(tmp_path: Path) -> None:
         assert status == 404
         status, _body = _http(port, "/__dev/sample/%2Fetc%2Fpasswd.dng")
         assert status == 404
-        posted, _body = _http(port, "/__dev/report/guard", method="POST", body=b'{"ok":true}')
+        posted, _body = _http(port, f"/__dev/report/{token}", method="POST", body=b'{"ok":true}')
         assert posted == 400
         assert secret.read_text(encoding="utf-8") == "untouched"
         posted_bin, _body = _http(
             port,
-            "/__dev/report/guard",
+            f"/__dev/report/{token}",
             method="POST",
             body=b"\x01\x00\x00\x00\x01\x00\x00\x00\xff\x00\x00",
             content_type="application/octet-stream",
@@ -174,10 +189,7 @@ def test_dev_samples_and_reports_do_not_follow_symlinks(tmp_path: Path) -> None:
         assert secret_bin.read_bytes() == b"untouched-bin"
     finally:
         _stop(vite)
-        if link.is_symlink() or link.exists():
-            link.unlink()
-        if link_bin.is_symlink() or link_bin.exists():
-            link_bin.unlink()
+        _cleanup_created_links(created_links)
 
 
 def test_mobile_check_rejects_leaked_ricoh_content_in_ordinary_file(tmp_path: Path) -> None:

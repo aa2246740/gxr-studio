@@ -65,11 +65,23 @@ impl Dng<'_> {
             ("active_area_tlbr", Json::ints(&self.active)),
             (
                 "default_crop_origin_xy",
-                Json::ints(&[self.crop_origin.0, self.crop_origin.1]),
+                match &self.crop_exact {
+                    Some(([x, y], _)) => Json::Array(vec![
+                        Json::BigInt(x.to_string()),
+                        Json::BigInt(y.to_string()),
+                    ]),
+                    None => Json::ints(&[self.crop_origin.0, self.crop_origin.1]),
+                },
             ),
             (
                 "default_crop_size_wh",
-                Json::ints(&[self.crop_size.0, self.crop_size.1]),
+                match &self.crop_exact {
+                    Some((_, [w, h])) => Json::Array(vec![
+                        Json::BigInt(w.to_string()),
+                        Json::BigInt(h.to_string()),
+                    ]),
+                    None => Json::ints(&[self.crop_size.0, self.crop_size.1]),
+                },
             ),
             ("default_scale", Json::floats(&self.default_scale)),
             ("orientation", Json::Int(self.orientation)),

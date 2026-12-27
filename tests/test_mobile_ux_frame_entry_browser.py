@@ -64,7 +64,7 @@ def _build_fixture(tmp_path: Path) -> dict[str, Any]:
             "pack": str(pack_zip),
             "hasDat": True,
         }
-    except BaseException:
+    except pytest.skip.Exception:
         folder = tmp_path / "photos"
         folder.mkdir(exist_ok=True)
         files: list[str] = []

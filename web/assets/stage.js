@@ -6,7 +6,7 @@
 // 画面是后端渲染好的图（POST /render 的返回）或显卡预览的画布，前端不再自己画边框或时间戳。
 
 import { h } from './dom.js';
-import { beginChange, endChange, saveCrop, originalUrl, originalFallbackUrl, renderProblem, geometryOf, beforeUrl } from './preview.js';
+import { beginChange, saveCrop, originalUrl, originalFallbackUrl, renderProblem, geometryOf, beforeUrl } from './preview.js';
 import { cropBody, guidesSvg, guideFade, lockRatio, orientationNow, rectArray, pixelsText, fitCrop } from './crop.js';
 import { moveRect, resizeRect } from './geom.js';
 import { gpuCanvas } from './gpu_stage.js';
@@ -353,7 +353,7 @@ function onDown(e, view, box, pv) {
   const up = () => {
     box.removeEventListener('pointermove', move);
     box.dataset.moving = 'false';
-    saveRect(view).then(() => endChange(view));
+    saveRect(view);
   };
   box.addEventListener('pointermove', move);
   box.addEventListener('pointerup', up, { once: true });

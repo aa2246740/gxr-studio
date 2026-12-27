@@ -32,7 +32,7 @@ impl NpyElement for f64 {
 
 /// The header dict numpy writes, padded with spaces and a newline so the data starts on a
 /// 64-byte boundary.
-fn header(descr: &str, shape: &[usize]) -> Vec<u8> {
+pub fn header(descr: &str, shape: &[usize]) -> Vec<u8> {
     let dims: Vec<String> = shape.iter().map(ToString::to_string).collect();
     let shape_text = if dims.len() == 1 {
         format!("({},)", dims[0])

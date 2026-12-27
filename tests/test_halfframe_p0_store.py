@@ -49,6 +49,26 @@ def _poll_job(client: TestClient, job_id: str) -> dict[str, Any]:
     raise AssertionError(f"job {job_id} did not settle in time")
 
 
+def _is_rlock_held(lock: Any) -> bool:
+    """跨 Python 3.12–3.14 检查 RLock 是否被当前或其它线程持有（3.12/3.13 无 .locked()）。"""
+    if hasattr(lock, "locked"):
+        return bool(lock.locked())
+    held = False
+
+    def _probe() -> None:
+        nonlocal held
+        got = lock.acquire(blocking=False)
+        if got:
+            lock.release()
+        else:
+            held = True
+
+    thread = threading.Thread(target=_probe)
+    thread.start()
+    thread.join()
+    return held
+
+
 def _reset_verdict_state(lib: Library) -> None:
     _clear_desktop_cache()
     vf = lib.abspath(halfframe.HALFFRAME_REL)
@@ -177,7 +197,7 @@ def test_verdict_store_persistence_unbounded_rebuild_and_raw_count(
         lib3._halfframe.load()
 
         def tracked(p: Any) -> bool | None:
-            assert not lib3.lock.locked(), "detect_diptych ran while holding lib.lock"
+            assert not _is_rlock_held(lib3.lock), "detect_diptych ran while holding lib.lock"
             return real_detect(p)
 
         monkeypatch.setattr(halfframe, "detect_diptych", tracked)
@@ -222,7 +242,7 @@ def test_pre_backfill_multi_row_no_decode_and_render_export_batch_hdr_lut(
     calls: list[Path] = []
 
     def spy_detect(path: Any) -> bool | None:
-        assert not lib.lock.locked(), "detect_diptych must execute outside lib.lock"
+        assert not _is_rlock_held(lib.lock), "detect_diptych must execute outside lib.lock"
         calls.append(Path(path))
         return real_detect(path)
 
@@ -364,7 +384,7 @@ def test_startup_halfframe_backfill_populates_verdicts_and_dates(
         lib_check._halfframe.load()
 
         def spy_backfill(p: Any) -> bool | None:
-            saw_unlocked.append(not lib_check.lock.locked())
+            saw_unlocked.append(not _is_rlock_held(lib_check.lock))
             return real_detect(p)
 
         monkeypatch.setattr(halfframe, "detect_diptych", spy_backfill)

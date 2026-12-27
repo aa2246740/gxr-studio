@@ -139,7 +139,7 @@ export class EditorMedia {
       if (engine && photo.bitmap) {
         const key = `jpg:${photo.id}`;
         engine.addJpg(key, photo.bitmap);
-        noteJpgSource(engine, key, version);
+        noteJpgSource(engine, key, version, photo);
         engine.show(key);
         this.cb.setMode('jpg');
         this.cb.startLuts(key);
@@ -308,7 +308,7 @@ export class EditorMedia {
     if (this.cb.mode() === 'jpg' && engine) {
       const key = `jpg:${photo.id}`;
       engine.addJpg(key, bitmap);
-      noteJpgSource(engine, key, version);
+      noteJpgSource(engine, key, version, photo);
       bitmap.close();
       engine.show(key);
       this.cb.startLuts(key);
