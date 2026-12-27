@@ -750,4 +750,21 @@ mod tests {
         let got = read_fd_select(&data, 0, 5).expect("multi-range format 3");
         assert_eq!(got, vec![3, 3, 7, 7, 7]);
     }
+
+    #[test]
+    fn fd_select_format3_empty_and_non_monotonic_ranges_stay_safe() {
+        // nRanges=0, sentinel=3 -> all glyphs stay at default fd 0.
+        let empty = [3u8, 0, 0, 0, 3];
+        assert_eq!(
+            read_fd_select(&empty, 0, 3).expect("zero-range format 3"),
+            vec![0, 0, 0]
+        );
+        // Non-monotonic: range0=(first=3, fd=5), range1=(first=1, fd=2), sentinel=4.
+        // range0 has end < start (empty slice), range1 covers [1..4).
+        let non_mono = [3u8, 0, 2, 0, 3, 5, 0, 1, 2, 0, 4];
+        assert_eq!(
+            read_fd_select(&non_mono, 0, 4).expect("non-monotonic format 3"),
+            vec![0, 2, 2, 2]
+        );
+    }
 }

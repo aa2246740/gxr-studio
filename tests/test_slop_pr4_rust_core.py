@@ -131,10 +131,38 @@ def test_s5b_50_low_knee_hdr_gain_matches_python(tmp_path: Path) -> None:
                 "crop_size": (4.0, 4.0),
             },
         ),
+        (
+            "origin_1e40",
+            {
+                "width": 8,
+                "height": 8,
+                "crop_origin": (1e40, 0.0),
+                "crop_size": (4.0, 4.0),
+            },
+        ),
+        (
+            "origin_1e40_plus_top",
+            {
+                "width": 8,
+                "height": 8,
+                "active": (1.0, 0.0, 8.0, 8.0),
+                "crop_origin": (0.0, 1e40),
+                "crop_size": (4.0, 4.0),
+            },
+        ),
+        (
+            "active_1e40",
+            {
+                "width": 8,
+                "height": 8,
+                "active": (0.0, 0.0, 1e40, 8.0),
+                "crop_size": (4.0, 4.0),
+            },
+        ),
     ],
 )
 def test_s5b_98_extreme_dng_bounds_rejected_like_python_in_release_cli(tmp_path: Path, name: str, kwargs: dict[str, object]) -> None:
-    """S5b-98：release 构建的 gxr-cli 对 2^62 / 2^63 级 ActiveArea/DefaultCrop 同样报 raw_decode，不回绕漏拒也不 panic。"""
+    """S5b-98：release 构建的 gxr-cli 对 2^62 / 2^63 / 1e40 级 ActiveArea/DefaultCrop 报出与 Python 逐字相同的 raw_decode。"""
     blob = _synth_dng_with_doubles(**kwargs)  # type: ignore[arg-type]
     dng_path = tmp_path / f"{name}.dng"
     dng_path.write_bytes(blob)
@@ -147,3 +175,29 @@ def test_s5b_98_extreme_dng_bounds_rejected_like_python_in_release_cli(tmp_path:
     assert err is not None, f"Rust release CLI must reject {name}, got {got}"
     assert err.kind == "raw_decode", f"expected raw_decode, got {err}"
     assert err.message == str(py_exc.value), f"message mismatch: rust={err.message!r} vs py={str(py_exc.value)!r}"
+
+
+def test_s5b_98_active_diff_f64_overflow_and_neg_2_63_parity(tmp_path: Path) -> None:
+    """S5b-98：缺失 DefaultCropSize 时 aw 溢出 f64 匹配 OverflowError；origin_y=-2^63, h=2^63 与 Python 同通过且 summary 一致。"""
+    ovf_path = tmp_path / "ovf_aw.dng"
+    ovf_path.write_bytes(_synth_dng_with_doubles(8, 8, active=(0.0, -1e308, 8.0, 1e308)))
+    with pytest.raises(OverflowError) as py_ovf:
+        open_dng(ovf_path)
+    code, got = run_json(["dng-summary", str(ovf_path)])
+    err = error_of(code, got)
+    assert err is not None and err.kind == "unexpected"
+    assert err.message == f"OverflowError: {py_ovf.value}"
+
+    neg63_path = tmp_path / "neg63.dng"
+    neg63_path.write_bytes(
+        _synth_dng_with_doubles(
+            8,
+            8,
+            crop_origin=(0.0, float(-(1 << 63))),
+            crop_size=(8.0, float(1 << 63)),
+        )
+    )
+    py_summary = open_dng(neg63_path).summary()
+    code2, got2 = run_json(["dng-summary", str(neg63_path)])
+    assert error_of(code2, got2) is None, got2
+    assert got2 == py_summary

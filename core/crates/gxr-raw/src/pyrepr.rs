@@ -244,37 +244,6 @@ pub(crate) fn py_float(v: &Scalar) -> PyResult<f64> {
     }
 }
 
-/// Python `round(float)` (half to even), returning an `i64`.
-pub(crate) fn py_round_float(v: f64) -> PyResult<i64> {
-    float_to_int(v.round_ties_even())
-}
-
-/// Python `round(float)` (half to even) into `i128` for overflow-safe bounds checks.
-pub(crate) fn py_round_float_i128(v: f64) -> PyResult<i128> {
-    let r = v.round_ties_even();
-    if r.is_nan() {
-        return Err(PyErr::Value("cannot convert float NaN to integer".into()));
-    }
-    if r.is_infinite() {
-        return Err(PyErr::Overflow(
-            "cannot convert float infinity to integer".into(),
-        ));
-    }
-    #[allow(clippy::cast_possible_truncation)]
-    Ok(r.trunc() as i128)
-}
-
-/// Python `round(x)` for an int or a float into `i128`.
-pub(crate) fn py_round_i128(v: &Scalar) -> PyResult<i128> {
-    match *v {
-        Scalar::Int(i) => Ok(i128::from(i)),
-        Scalar::Float(f) => py_round_float_i128(f),
-        Scalar::Char(_) => Err(PyErr::Type(
-            "type str doesn't define __round__ method".into(),
-        )),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

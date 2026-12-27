@@ -3,10 +3,11 @@
 
 use std::cell::OnceCell;
 
+use crate::bigint::BigInt;
 use crate::error::{CoreError, PyErr, PyResult};
 use crate::pyrepr::{
     Scalar, py_float, py_float_list_repr, py_float_repr, py_int, py_int_list_repr,
-    py_int_tuple_repr, py_list_repr, py_round_float, py_round_float_i128, py_round_i128,
+    py_int_tuple_repr, py_list_repr,
 };
 use crate::tiff::{Ifd, Tiff, Value, val};
 
@@ -65,6 +66,9 @@ pub struct Dng<'a> {
     pub crop_origin: (i64, i64),
     /// (w, h).
     pub crop_size: (i64, i64),
+    /// Exact arbitrary-precision `(crop_origin, crop_size)` when a valid negative-origin window
+    /// exceeds `i64` (e.g. `origin_y = -2^63, h = 2^63`), preserving Python `open_dng`/`summary`.
+    pub(crate) crop_exact: Option<([BigInt; 2], [BigInt; 2])>,
     pub orientation: i64,
     pub as_shot_neutral: Option<Vec<f64>>,
     pub as_shot_white_xy: Option<Vec<f64>>,
@@ -335,17 +339,22 @@ impl<'a> Dng<'a> {
             }
             Some(e) => Some(e.value.as_f64()?),
         };
-        let aa: Vec<i128> = match val(raw, 50829) {
+        let aa: Vec<BigInt> = match val(raw, 50829) {
             Some(v) => v
                 .items()
                 .iter()
-                .map(py_round_i128)
+                .map(BigInt::from_scalar_round)
                 .collect::<PyResult<_>>()?,
-            None => vec![0, 0, i128::from(height), i128::from(width)],
+            None => vec![
+                BigInt::zero(),
+                BigInt::zero(),
+                BigInt::from_i64(height),
+                BigInt::from_i64(width),
+            ],
         };
         let tuple_index = || PyErr::Index("tuple index out of range".into());
-        let aw = aa.get(3).ok_or_else(tuple_index)?.checked_sub(aa[1]);
-        let ah = aa[2].checked_sub(aa[0]);
+        let aw = aa.get(3).ok_or_else(tuple_index)?.sub(&aa[1]);
+        let ah = aa[2].sub(&aa[0]);
         let bdim = ints_or(raw, 50713, &[1, 1])?;
         let bl = match val(raw, 50714) {
             Some(v) => v.as_f64()?,
@@ -357,13 +366,13 @@ impl<'a> Dng<'a> {
         let black_dv = val(raw, 50716).map(Value::as_f64).transpose()?;
         if black_dh
             .as_ref()
-            .is_some_and(|v| i128::try_from(v.len()).ok() != aw)
+            .is_some_and(|v| BigInt::from_usize(v.len()) != aw)
         {
             return Err(PyErr::Value("BlackLevelDeltaH length".into()));
         }
         if black_dv
             .as_ref()
-            .is_some_and(|v| i128::try_from(v.len()).ok() != ah)
+            .is_some_and(|v| BigInt::from_usize(v.len()) != ah)
         {
             return Err(PyErr::Value("BlackLevelDeltaV length".into()));
         }
@@ -375,19 +384,14 @@ impl<'a> Dng<'a> {
         };
         let default_scale = floats_or(raw, 50718, &[1.0, 1.0])?;
         let co = floats_or(raw, 50719, &[0.0, 0.0])?;
-        #[allow(clippy::cast_precision_loss)]
-        let cs = floats_or(
-            raw,
-            50720,
-            &[
-                aw.map_or(f64::MAX, |v| v as f64),
-                ah.map_or(f64::MAX, |v| v as f64),
-            ],
-        )?;
+        let cs = match val(raw, 50720) {
+            Some(v) => v.items().iter().map(py_float).collect::<PyResult<_>>()?,
+            None => vec![aw.to_f64()?, ah.to_f64()?],
+        };
         for &v in co.iter().chain(cs.iter()) {
-            py_round_float(v)?;
-            // `v - round(v)` is exact in Python (an int); rounding in float64 gives the same value
-            if (v - v.round_ties_even()).abs() > 1e-9 {
+            BigInt::from_f64_round_ties_even(v)?;
+            // Every finite f64 with |v| >= 2^53 is an exact integer, so v - round(v) == 0.
+            if v.abs() < 9_007_199_254_740_992.0 && (v - v.round_ties_even()).abs() > 1e-9 {
                 return Err(PyErr::NotImplemented(format!(
                     "fractional default crop {} {}",
                     py_float_list_repr(&co),
@@ -395,11 +399,11 @@ impl<'a> Dng<'a> {
                 )));
             }
         }
-        let pick = |v: &[f64], i: usize| -> PyResult<i128> {
-            py_round_float_i128(*v.get(i).ok_or_else(list_index)?)
+        let pick = |v: &[f64], i: usize| -> PyResult<BigInt> {
+            BigInt::from_f64_round_ties_even(*v.get(i).ok_or_else(list_index)?)
         };
-        let crop_origin_128 = (pick(&co, 0)?, pick(&co, 1)?);
-        let crop_size_128 = (pick(&cs, 0)?, pick(&cs, 1)?);
+        let crop_origin_big = (pick(&co, 0)?, pick(&co, 1)?);
+        let crop_size_big = (pick(&cs, 0)?, pick(&cs, 1)?);
         let orientation = py_int(&first_or(&root, 274, Scalar::Int(1))?)?;
         let as_shot_neutral = val(&root, 50728).map(Value::as_f64).transpose()?;
         let as_shot_white_xy = val(&root, 50729).map(Value::as_f64).transpose()?;
@@ -415,10 +419,8 @@ impl<'a> Dng<'a> {
         } else {
             [[0; 2]; 2]
         };
-        let active_128: Option<[i128; 4]> = match aa.as_slice() {
-            [a, b, c, d] => Some([*a, *b, *c, *d]),
-            _ => None,
-        };
+        let aa_len = aa.len();
+        let active_big: Option<[BigInt; 4]> = <[BigInt; 4]>::try_from(aa).ok();
         let mut dng = Self {
             data,
             name: name.to_string(),
@@ -437,6 +439,7 @@ impl<'a> Dng<'a> {
             default_scale,
             crop_origin: (0, 0),
             crop_size: (0, 0),
+            crop_exact: None,
             orientation,
             as_shot_neutral,
             as_shot_white_xy,
@@ -447,13 +450,12 @@ impl<'a> Dng<'a> {
         };
         dng.check_finite()?;
         dng.check_levels()?;
-        let Some(active_128) = active_128 else {
+        let Some(active_big) = active_big else {
             return Err(PyErr::Value(format!(
-                "too many values to unpack (expected 4, got {})",
-                aa.len()
+                "too many values to unpack (expected 4, got {aa_len})"
             )));
         };
-        dng.check_window(active_128, crop_origin_128, crop_size_128, &cfa_shape)?;
+        dng.check_window(active_big, crop_origin_big, crop_size_big, &cfa_shape)?;
         Ok(dng)
     }
 
@@ -502,20 +504,22 @@ impl<'a> Dng<'a> {
         Ok(())
     }
 
-    /// Port of gxr_studio/raw/dng.py:163 Dng._check_window (checked in `i128` to avoid overflow).
+    /// Port of gxr_studio/raw/dng.py:163 Dng._check_window (exact `BigInt` arithmetic to match
+    /// Python `int` without saturation or overflow).
     fn check_window(
         &mut self,
-        active: [i128; 4],
-        crop_origin: (i128, i128),
-        crop_size: (i128, i128),
+        active: [BigInt; 4],
+        crop_origin: (BigInt, BigInt),
+        crop_size: (BigInt, BigInt),
         cfa_shape: &[i64],
     ) -> PyResult<()> {
         let [top, left, bottom, right] = active;
-        let (height, width) = (i128::from(self.height), i128::from(self.width));
-        if !(0 <= top
+        let zero = BigInt::zero();
+        let (height, width) = (BigInt::from_i64(self.height), BigInt::from_i64(self.width));
+        if !(zero <= top
             && top < bottom
             && bottom <= height
-            && 0 <= left
+            && zero <= left
             && left < right
             && right <= width)
         {
@@ -524,52 +528,41 @@ impl<'a> Dng<'a> {
                 self.width, self.height
             )));
         }
-        let y0 = top.checked_add(crop_origin.1);
-        let x0 = left.checked_add(crop_origin.0);
-        let (h, w) = (crop_size.1, crop_size.0);
-        let y1 = y0.and_then(|v| v.checked_add(h));
-        let x1 = x0.and_then(|v| v.checked_add(w));
-        if h <= 0 || w <= 0 || y1.is_none_or(|v| v > bottom) || x1.is_none_or(|v| v > right) {
-            let y0_s = y0.map_or_else(|| "overflow".into(), |v| v.to_string());
-            let x0_s = x0.map_or_else(|| "overflow".into(), |v| v.to_string());
-            return Err(PyErr::Value(format!(
-                "DefaultCrop outside the ActiveArea: ({y0_s}, {x0_s}, {h}, {w})"
-            )));
-        }
-        let (Some(y0), Some(x0)) = (y0, x0) else {
-            return Err(PyErr::Value(
-                "DefaultCrop outside the ActiveArea: overflow".into(),
-            ));
-        };
-        let (Ok(at), Ok(al), Ok(ab), Ok(ar)) = (
-            i64::try_from(top),
-            i64::try_from(left),
-            i64::try_from(bottom),
-            i64::try_from(right),
-        ) else {
-            return Err(PyErr::Value(format!(
-                "ActiveArea ({top}, {left}, {bottom}, {right}) outside the {}x{} raw plane",
-                self.width, self.height
-            )));
-        };
-        let (Ok(co_x), Ok(co_y), Ok(cs_x), Ok(cs_y)) = (
-            i64::try_from(crop_origin.0),
-            i64::try_from(crop_origin.1),
-            i64::try_from(w),
-            i64::try_from(h),
-        ) else {
-            return Err(PyErr::Value(format!(
-                "DefaultCrop outside the ActiveArea: ({y0}, {x0}, {h}, {w})"
-            )));
-        };
-        if i64::try_from(y0).is_err() || i64::try_from(x0).is_err() {
+        let y0 = top.add(&crop_origin.1);
+        let x0 = left.add(&crop_origin.0);
+        let (w, h) = (&crop_size.0, &crop_size.1);
+        if !h.is_positive() || !w.is_positive() || y0.add(h) > bottom || x0.add(w) > right {
             return Err(PyErr::Value(format!(
                 "DefaultCrop outside the ActiveArea: ({y0}, {x0}, {h}, {w})"
             )));
         }
-        self.active = [at, al, ab, ar];
-        self.crop_origin = (co_x, co_y);
-        self.crop_size = (cs_x, cs_y);
+        // `0 <= top < bottom <= self.height` and `0 <= left < right <= self.width` guarantee `i64`.
+        self.active = [
+            top.saturating_to_i64(),
+            left.saturating_to_i64(),
+            bottom.saturating_to_i64(),
+            right.saturating_to_i64(),
+        ];
+        if let (Some(co_x), Some(co_y), Some(cs_x), Some(cs_y)) = (
+            crop_origin.0.to_i64(),
+            crop_origin.1.to_i64(),
+            crop_size.0.to_i64(),
+            crop_size.1.to_i64(),
+        ) {
+            self.crop_origin = (co_x, co_y);
+            self.crop_size = (cs_x, cs_y);
+            self.crop_exact = None;
+        } else {
+            self.crop_origin = (
+                crop_origin.0.saturating_to_i64(),
+                crop_origin.1.saturating_to_i64(),
+            );
+            self.crop_size = (
+                crop_size.0.saturating_to_i64(),
+                crop_size.1.saturating_to_i64(),
+            );
+            self.crop_exact = Some(([crop_origin.0, crop_origin.1], [crop_size.0, crop_size.1]));
+        }
         if cfa_shape != [2, 2] {
             return Err(PyErr::NotImplemented(format!(
                 "CFA repeat {}",
@@ -577,6 +570,18 @@ impl<'a> Dng<'a> {
             )));
         }
         Ok(())
+    }
+
+    /// Exact parity `(x_odd, y_odd)` of `crop_origin` relative to `ActiveArea`.
+    pub(crate) fn crop_origin_parity(&self) -> (usize, usize) {
+        if let Some(([co_x, co_y], _)) = &self.crop_exact {
+            (usize::from(co_x.is_odd()), usize::from(co_y.is_odd()))
+        } else {
+            (
+                usize::from((self.crop_origin.0 & 1) != 0),
+                usize::from((self.crop_origin.1 & 1) != 0),
+            )
+        }
     }
 
     /// Port of gxr_studio/raw/dng.py:216 Dng.crop_window: (y0, x0, h, w) in raw-plane coordinates.
@@ -733,5 +738,45 @@ mod tests {
             Dng::open(&bytes, "origin-sum.dng").expect_err("must reject top + origin overflow");
         assert_eq!(err.kind, "raw_decode", "unexpected error: {err:?}");
         assert!(err.message.contains("DefaultCrop outside the ActiveArea"));
+    }
+
+    #[test]
+    fn open_matches_python_exact_text_beyond_i128_and_overflow_default_size() {
+        let bytes = synth_dng_with_doubles(
+            8,
+            8,
+            Some([1.0, 0.0, 8.0, 8.0]),
+            Some([0.0, 1e40]),
+            Some([4.0, 4.0]),
+        );
+        let err = Dng::open(&bytes, "e40.dng").expect_err("must reject 1e40 origin");
+        assert_eq!(
+            err.message,
+            "不是可识别的 GXR DNG（ValueError: DefaultCrop outside the ActiveArea: (10000000000000000303786028427003666890753, 0, 4, 4)）"
+        );
+
+        let bytes_ovf = synth_dng_with_doubles(8, 8, Some([0.0, -1e308, 8.0, 1e308]), None, None);
+        let err_ovf = Dng::open(&bytes_ovf, "ovf.dng").expect_err("must overflow default cs");
+        assert_eq!(err_ovf.kind, "unexpected");
+        assert_eq!(
+            err_ovf.message,
+            "OverflowError: int too large to convert to float"
+        );
+    }
+
+    #[test]
+    fn open_accepts_neg_2_63_origin_matching_python_while_demosaic_rejects() {
+        let bytes = synth_dng_with_doubles(
+            8,
+            8,
+            None,
+            Some([0.0, -9_223_372_036_854_775_808.0]),
+            Some([8.0, 9_223_372_036_854_775_808.0]),
+        );
+        let dng = Dng::open(&bytes, "neg63.dng").expect("open_dng must accept like Python");
+        let summary = dng.summary().render();
+        assert!(summary.contains("\"default_crop_origin_xy\":[0,-9223372036854775808]"));
+        assert!(summary.contains("\"default_crop_size_wh\":[8,9223372036854775808]"));
+        assert!(crate::demosaic::check_crop_window(&dng).is_err());
     }
 }
