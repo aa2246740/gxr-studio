@@ -360,6 +360,8 @@ _MACOS_GPU_EXTRA = frozenset(
 )
 _GPU_CALL_NAMES = frozenset({"run_engine"})
 _GPU_STRING_TOKENS = ("mapAsync", "webgpu", "WebGPU")
+_GPU_MJS_HELPERS = frozenset({"webgpu_canvas_probe.mjs", "gpu_diag.mjs"})
+_GPU_MJS_MARKERS = ("webgpu_canvas_probe.mjs", "gpu_diag.mjs", "gpuSectionSkipped", "cannot present WebGPU")
 
 
 def _strip_docstrings(node: ast.AST) -> None:
@@ -393,7 +395,31 @@ def _imports_gpu_support(tree: ast.AST) -> bool:
     return False
 
 
-def _file_uses_gpu(path: Path) -> bool:
+def _support_gpu_mjs_names(root: Path) -> set[str]:
+    """扫描 tests/support/*.mjs，找出依赖 WebGPU 画布探测或在无头 Linux 降级/跳过显卡段的驱动脚本。"""
+    support_dir = root / "tests" / "support"
+    if not support_dir.is_dir():
+        return set()
+    names: set[str] = set()
+    for mjs in sorted(support_dir.glob("*.mjs")):
+        if mjs.name in _GPU_MJS_HELPERS:
+            continue
+        try:
+            body = mjs.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if any(marker in body for marker in _GPU_MJS_MARKERS):
+            names.add(mjs.name)
+    return names
+
+
+def _refs_gpu_mjs(text: str, gpu_mjs: set[str]) -> bool:
+    if not text.endswith(".mjs"):
+        return False
+    return Path(text).name in gpu_mjs
+
+
+def _file_uses_gpu(path: Path, gpu_mjs: set[str]) -> bool:
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"))
     except (OSError, SyntaxError):
@@ -407,21 +433,20 @@ def _file_uses_gpu(path: Path) -> bool:
             return True
         if isinstance(node, ast.Attribute) and node.attr in _GPU_CALL_NAMES:
             return True
-        if (
-            check_str
-            and isinstance(node, ast.Constant)
-            and isinstance(node.value, str)
-            and any(tok in node.value for tok in _GPU_STRING_TOKENS)
-        ):
-            return True
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if _refs_gpu_mjs(node.value, gpu_mjs):
+                return True
+            if check_str and any(tok in node.value for tok in _GPU_STRING_TOKENS):
+                return True
     return False
 
 
 def macos_ci_gpu_files(root: Path) -> set[str]:
-    """扫描 tests/test_*.py 的可执行代码（剥离文档字符串与注释），找出依赖真实 WebGPU / macOS 显卡通道的测试文件。"""
+    """扫描 tests/test_*.py 与 tests/support/*.mjs，找出依赖真实 WebGPU / macOS 显卡通道的测试文件。"""
+    gpu_mjs = _support_gpu_mjs_names(root)
     found: set[str] = set()
     for path in sorted((root / "tests").glob("test_*.py")):
-        if path.name not in _MACOS_GPU_EXCLUDED and _file_uses_gpu(path):
+        if path.name not in _MACOS_GPU_EXCLUDED and _file_uses_gpu(path, gpu_mjs):
             found.add(f"tests/{path.name}")
     for rel in _MACOS_GPU_EXTRA:
         if (root / rel).is_file():

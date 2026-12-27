@@ -261,7 +261,13 @@ def test_macos_ci_gpu_files_discriminates_gpu_signals_from_false_positives(tmp_p
     import run_tests_plan as plan_mod
 
     tests_dir = tmp_path / "tests"
-    tests_dir.mkdir()
+    support_dir = tests_dir / "support"
+    support_dir.mkdir(parents=True)
+    (support_dir / "probe_driver.mjs").write_text(
+        "import { canPresentWebGpuCanvas } from './webgpu_canvas_probe.mjs';\n",
+        encoding="utf-8",
+    )
+    (support_dir / "plain_driver.mjs").write_text("export const ok = true;\n", encoding="utf-8")
     (tests_dir / "test_pos_env_get.py").write_text(
         'import os\ndef test_a(): assert os.environ.get("GXR_REQUIRE_GPU_TEST") != "x"\n',
         encoding="utf-8",
@@ -278,6 +284,10 @@ def test_macos_ci_gpu_files_discriminates_gpu_signals_from_false_positives(tmp_p
         'def test_a(): assert "mapAsync" in "mapAsync"\n',
         encoding="utf-8",
     )
+    (tests_dir / "test_pos_mjs_probe_browser.py").write_text(
+        'DRIVER = "tests/support/probe_driver.mjs"\ndef test_a(): assert DRIVER.endswith(".mjs")\n',
+        encoding="utf-8",
+    )
     (tests_dir / "test_neg_step_env_check.py").write_text(
         '"""Checks GXR_REQUIRE_GPU_TEST and WebGPU workflow config."""\n'
         'def test_a(step): assert step.get("env", {}).get("GXR_REQUIRE_GPU_TEST") == "1"\n',
@@ -292,7 +302,7 @@ def test_macos_ci_gpu_files_discriminates_gpu_signals_from_false_positives(tmp_p
         encoding="utf-8",
     )
     (tests_dir / "test_neg_clipboard_chrome.py").write_text(
-        "from gpu_support import require_chrome\ndef test_a(): require_chrome()\n",
+        'from gpu_support import require_chrome\nDRIVER = "plain_driver.mjs"\ndef test_a(): require_chrome()\n',
         encoding="utf-8",
     )
 
@@ -302,6 +312,7 @@ def test_macos_ci_gpu_files_discriminates_gpu_signals_from_false_positives(tmp_p
         "tests/test_pos_env_sub.py",
         "tests/test_pos_run_engine.py",
         "tests/test_pos_mapasync_browser.py",
+        "tests/test_pos_mjs_probe_browser.py",
     }
 
 
@@ -361,6 +372,9 @@ def test_ci_channels_cover_all_exclusive_and_gpu_tests_in_gate_and_full() -> Non
 
     required_gpu_files = {
         "tests/test_mobile_crop_fill_browser.py",
+        "tests/test_mobile_edited_thumb_browser.py",
+        "tests/test_mobile_grid_paste_browser.py",
+        "tests/test_mobile_perf_interact_browser.py",
         "tests/test_mobile_shell_browser.py",
         "tests/test_mobile_ui_browser.py",
         "tests/test_mobile_gpu_device_loss_browser.py",
@@ -377,6 +391,13 @@ def test_ci_channels_cover_all_exclusive_and_gpu_tests_in_gate_and_full() -> Non
         "tests/test_halfframe_p1b_ui_browser.py",
         "tests/test_paste_browser.py",
     }
+    probe_mjs = {
+        mjs.name
+        for mjs in (ROOT / "tests" / "support").glob("*.mjs")
+        if mjs.name not in {"webgpu_canvas_probe.mjs", "gpu_diag.mjs"}
+        and any(tok in mjs.read_text(encoding="utf-8") for tok in ("webgpu_canvas_probe.mjs", "gpu_diag.mjs", "gpuSectionSkipped"))
+    }
+    assert probe_mjs, "expected WebGPU probe/diag .mjs drivers under tests/support/"
     for tier in ("gate", "full"):
         env = {**os.environ, "GXR_TEST_TIER": tier}
         col = subprocess.check_output(
@@ -408,14 +429,16 @@ def test_ci_channels_cover_all_exclusive_and_gpu_tests_in_gate_and_full() -> Non
         for req in required_gpu_files & collected_files:
             assert req in mac_set, f"{tier}: required GPU/mobile file {req} missing from macos-gpu-verify"
 
-        # 动态反漏收：凡含真实 pytest.skip(...) 且原因为 Linux 无头 Chrome 无法呈现 WebGPU 画布的文件，必须落在 macos-gpu-verify 中
+        # 动态反漏收：凡含真实 pytest.skip(...) 且原因为 Linux 无头 Chrome 无法呈现 WebGPU 画布、
+        # 或调用了带 webgpu_canvas_probe/gpu_diag/gpuSectionSkipped 驱动脚本的测试文件，都必须落在 macos-gpu-verify 中
         for rel in sorted(collected_files):
             if rel == "tests/test_verify_infra.py":
                 continue
-            for line in (ROOT / rel).read_text(encoding="utf-8").splitlines():
-                if "pytest.skip(" in line and ("WebGPU 画布" in line or "WebGPU canvas" in line):
-                    assert rel in mac_set, f"{tier}: WebGPU Linux-skip file {rel} missing from macos-gpu-verify"
-                    break
+            body = (ROOT / rel).read_text(encoding="utf-8")
+            has_py_skip = any("pytest.skip(" in line and ("WebGPU 画布" in line or "WebGPU canvas" in line) for line in body.splitlines())
+            has_mjs_probe = any(name in body for name in probe_mjs)
+            if has_py_skip or has_mjs_probe:
+                assert rel in mac_set, f"{tier}: Linux-degraded WebGPU file {rel} missing from macos-gpu-verify"
 
         planned_compute = {nid for shard in shards for nid in shard}
         planned_browser = {nid for lane in lanes for nid in lane} | set(solo)
