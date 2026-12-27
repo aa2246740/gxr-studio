@@ -146,8 +146,9 @@ async function desktop(page) {
     return Boolean(engine?.geoTex && !engine.pending && engine.look.creative?.seed === 41293);
   });
   // 滑杆拖到 0 时拖动中保持控件可见并实时关闭效果，松手提交后规范化为关闭。
+  // 刷新后先等滑杆滚入可视区并且能实际接收指针，再按当前尺寸拖动。
+  await slider.hover();
   const sBox = await slider.boundingBox();
-  await page.mouse.move(sBox.x + sBox.width * 0.5, sBox.y + sBox.height / 2);
   await page.mouse.down();
   await page.mouse.move(sBox.x, sBox.y + sBox.height / 2, { steps: 4 });
   assert.equal(await slider.inputValue(), '0');
@@ -228,7 +229,7 @@ async function mobile(page) {
   const more = toolbar.locator('[data-tool="more"]');
   await more.click();
   const rows = page.locator(ipad ? '.more-panel .more-row' : '.more-sheet .more-row');
-  assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(node => node.dataset.more)), ['creative', 'frame', 'stamp', 'export']);
+  assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(node => node.dataset.more)), ['creative', 'frame', 'stamp', 'export', 'dual']);
   assert.match(await rows.first().innerText(), /创意外观\s*关/);
   await rows.first().click();
   const band = page.locator('.creative-band');

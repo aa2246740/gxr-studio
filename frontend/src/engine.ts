@@ -17,6 +17,7 @@ import {
   loadPairRaw,
 } from './pair';
 import { type HistogramMeta, HistogramScope, type HistogramScopeOptions } from './hist_scope';
+import { DualPipeline, type DualSpec } from './dual';
 import { CreativePipeline, hasCreative } from './creative';
 import { hasSpatial, SpatialPipeline } from './spatial';
 import { type Adjust, type Curves, channelGains, displayTable, TABLE_SIZE } from './tones';
@@ -625,8 +626,39 @@ export class Engine {
     return src ? canvasSizeOf(this.geometry, src) : null;
   }
 
+  private dual: DualPipeline | null = null;
+
+  /** 调用方分别完成两片的调色、几何和裁剪。只替换有变化的那一片。 */
+  setDualSlot(index: 0 | 1, image: ImageBitmap | HTMLCanvasElement | OffscreenCanvas): void {
+    this.dual ??= new DualPipeline(this.device);
+    this.dual.upload(index, image);
+    this.dirtyGeo = true;
+    this.schedule();
+  }
+
+  setDual(spec: DualSpec): void {
+    this.dual ??= new DualPipeline(this.device);
+    if (!this.dual.set(spec)) return;
+    this.dirtyGeo = true;
+    this.schedule();
+  }
+
+  clearDual(): void {
+    if (!this.dual) return;
+    this.dual.destroy();
+    this.dual = null;
+    this.geoTex?.destroy();
+    this.geoTex = null;
+    this.finalTex?.destroy();
+    this.finalTex = null;
+    this.creative.destroy();
+    this.dirtyColor = this.dirtyGeo = true;
+    this.schedule();
+  }
+
   /** 成片尺寸（拉直、透视、畸变、旋转、裁切之后）。 */
   finalSize(): { w: number; h: number } | null {
+    if (this.dual) return this.dual.size();
     const src = this.current;
     return src ? finalSizeOf(this.geometry, src) : null;
   }
@@ -803,6 +835,10 @@ export class Engine {
       const boost = Math.max(1, Math.min(this.presentBoost, Math.max(fw / Math.max(1, canvas.clientWidth * dpr), fh / Math.max(1, canvas.clientHeight * dpr)), cap / base));
       k = dpr * boost;
     }
+    if (this.dual) {
+      const { clientWidth: w, clientHeight: h } = canvas;
+      k = Math.min(k, 2048 / Math.max(1, w, h), Math.sqrt(1800000 / Math.max(1, w * h)));
+    }
     const cw = Math.max(1, Math.round(canvas.clientWidth * k));
     const ch = Math.max(1, Math.round(canvas.clientHeight * k));
     if (canvas.width !== cw || canvas.height !== ch) {
@@ -876,17 +912,42 @@ export class Engine {
     return true;
   }
 
+  private encodePreview(enc: GPUCommandEncoder, w: number, h: number): boolean {
+    if (!this.dual) {
+      this.ensureTextures(this.current!, w, h);
+      return this.encodeContent(enc, this.current!, w, h);
+    }
+    if (!this.dirtyGeo && !this.dirtyCreative) return true;
+    if (!this.finalTex || this.finalTex.width !== w || this.finalTex.height !== h) {
+      this.finalTex?.destroy();
+      this.finalTex = this.device.createTexture({ size: [w, h], format: 'rgba8unorm',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC });
+    }
+    const spec = this.look.creative;
+    if (hasCreative(spec)) {
+      const fresh = !this.geoTex || this.geoTex.width !== w || this.geoTex.height !== h;
+      this.geoTex = this.scratch(this.geoTex, w, h, true);
+      if (fresh || this.dirtyGeo) this.dual.encode(enc, this.geoTex);
+      this.creative.encode(enc, this.geoTex, this.finalTex, w, h, spec);
+    } else {
+      this.geoTex?.destroy();
+      this.geoTex = null;
+      this.dual.encode(enc, this.finalTex);
+    }
+    this.dirtyColor = this.dirtyGeo = this.dirtyCreative = false;
+    this.version++;
+    return true;
+  }
+
   /** 画一帧到画布。数据还没到（配方表、LUT）时不画，保留上一帧。 */
   frame(): FrameInfo | null {
-    const src = this.current;
-    if (!src || !this.context || this.lost) return null;
+    const size = this.finalSize();
+    if (!size || !this.context || this.lost) return null;
     const t0 = performance.now();
-    const size = this.finalSize()!;
-    this.ensureTextures(src, size.w, size.h);
     const enc = this.device.createCommandEncoder();
     const color = this.dirtyColor;
     const contentChanged = color || this.dirtyGeo || this.dirtyCreative;
-    if (!this.encodeContent(enc, src, size.w, size.h)) return null;
+    if (!this.encodePreview(enc, size.w, size.h)) return null;
     this.encodePresent(enc, size.w, size.h);
     const scopeRes = this.scope.encode(enc, this.finalTex!, this.version, contentChanged, CLIP, pixelRegion, sampleStride);
     this.device.queue.submit([enc.finish()]);
@@ -909,13 +970,11 @@ export class Engine {
 
   /** 读回成片纹理（1:1），给一致性测试和导出对拍用。 */
   async readback(): Promise<{ w: number; h: number; data: Uint8Array }> {
-    const src = this.current;
-    if (!src) throw new Error('没有照片');
-    const size = this.finalSize()!;
-    this.ensureTextures(src, size.w, size.h);
+    const size = this.finalSize();
+    if (!size) throw new Error('没有照片');
     const d = this.device;
     const enc = d.createCommandEncoder();
-    if (!this.encodeContent(enc, src, size.w, size.h)) throw new Error('配方表或 LUT 还没到');
+    if (!this.encodePreview(enc, size.w, size.h)) throw new Error('配方表或 LUT 还没到');
     const bpr = Math.ceil((size.w * 4) / 256) * 256;
     const buf = d.createBuffer({ size: bpr * size.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     enc.copyTextureToBuffer({ texture: this.finalTex! }, { buffer: buf, bytesPerRow: bpr }, [size.w, size.h]);
@@ -1026,13 +1085,11 @@ export class Engine {
     ch: number,
     region: [number, number, number, number] | null = null,
   ): Promise<{ w: number; h: number; data: Uint8Array; meta: HistogramMeta }> {
-    const src = this.current;
-    if (!src) throw new Error('没有照片');
-    const size = this.finalSize()!;
-    this.ensureTextures(src, size.w, size.h);
+    const size = this.finalSize();
+    if (!size) throw new Error('没有照片');
     const d = this.device;
     const enc = d.createCommandEncoder();
-    if (!this.encodeContent(enc, src, size.w, size.h)) throw new Error('配方表或 LUT 还没到');
+    if (!this.encodePreview(enc, size.w, size.h)) throw new Error('配方表或 LUT 还没到');
     this.scope.encodeCompute(enc, this.finalTex!, this.version, CLIP, pixelRegion, sampleStride, region);
     const target = d.createTexture({ size: [cw, ch], format: this.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
     this.scope.encodeDrawTo(enc, target.createView(), cw, ch, 1);
@@ -1050,13 +1107,11 @@ export class Engine {
     ch: number,
     region: [number, number, number, number] | null = null,
   ): Promise<{ w: number; h: number; data: Uint8Array }> {
-    const src = this.current;
-    if (!src) throw new Error('没有照片');
-    const size = this.finalSize()!;
-    this.ensureTextures(src, size.w, size.h);
+    const size = this.finalSize();
+    if (!size) throw new Error('没有照片');
     const d = this.device;
     const enc = d.createCommandEncoder();
-    if (!this.encodeContent(enc, src, size.w, size.h)) throw new Error('配方表或 LUT 还没到');
+    if (!this.encodePreview(enc, size.w, size.h)) throw new Error('配方表或 LUT 还没到');
     this.scope.encodeParadeCompute(enc, this.finalTex!, this.version, pixelRegion, sampleStride, region);
     const target = d.createTexture({ size: [cw, ch], format: this.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
     this.scope.encodeParadeDrawTo(enc, target.createView(), cw, ch, 1);
@@ -1068,13 +1123,11 @@ export class Engine {
 
   /** 读回最后一遍（显示）的结果，画布大小 cw × ch（含溢出提示）。给测试对拍溢出提示用。 */
   async readPresent(cw: number, ch: number): Promise<{ w: number; h: number; data: Uint8Array }> {
-    const src = this.current;
-    if (!src) throw new Error('没有照片');
-    const size = this.finalSize()!;
-    this.ensureTextures(src, size.w, size.h);
+    const size = this.finalSize();
+    if (!size) throw new Error('没有照片');
     const d = this.device;
     const enc = d.createCommandEncoder();
-    if (!this.encodeContent(enc, src, size.w, size.h)) throw new Error('配方表或 LUT 还没到');
+    if (!this.encodePreview(enc, size.w, size.h)) throw new Error('配方表或 LUT 还没到');
     const target = d.createTexture({ size: [cw, ch], format: this.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
     this.presentTo(enc, target.createView(), cw, ch, size.w, size.h);
     const data = await this.readTarget(enc, target, cw, ch);
@@ -1110,7 +1163,7 @@ export class Engine {
   }
 
   private scratch(tex: GPUTexture | null, w: number, h: number, storage = false): GPUTexture {
-    if (tex && tex.width === w && tex.height === h) return tex;
+    if (tex && tex.width === w && tex.height === h && (!storage || tex.usage & GPUTextureUsage.STORAGE_BINDING)) return tex;
     tex?.destroy();
     return this.device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | (storage ? GPUTextureUsage.STORAGE_BINDING : 0) });
   }
@@ -1249,6 +1302,7 @@ export class Engine {
 
   dispose(): void {
     this.detach();
+    this.clearDual();
     this.scope.destroy();
     this.hdr.destroy();
     this.spatial.destroy();

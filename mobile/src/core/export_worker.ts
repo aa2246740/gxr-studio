@@ -5,6 +5,7 @@
 // → export_prepare → export_ink（边框、标志、时间戳与 HDR 日期戳掩码）→ export_complete。
 // 开了 HDR 时 prepare 还给一份数据层（hdr_layer），留在这个 Worker 里，连同着墨掩码一起交给 complete。
 
+import { runDual, previewSlot } from './dual_export_runner';
 import init, {
   color_resolve,
   export_complete,
@@ -381,6 +382,15 @@ self.onmessage = (event: MessageEvent<ExportIn>) => {
   const msg = event.data;
   if (msg.op === 'setup') {
     setup = msg.setup;
+    return;
+  }
+  if (msg.op === 'run-dual' || msg.op === 'dual-preview') {
+    const { id } = msg.job;
+    const deps = { setup, post, memory, readAll, decodeJpeg, fromHex, coreFail };
+    load().then(() => msg.op === 'run-dual' ? runDual(msg.job, deps) : previewSlot(msg.job, deps)).catch((err: unknown) => {
+      const fail = coreFail(err);
+      post({ op: 'done', id, ok: false, kind: fail.kind, code: fail.code, message: fail.message });
+    });
     return;
   }
   if (msg.op === 'run') {

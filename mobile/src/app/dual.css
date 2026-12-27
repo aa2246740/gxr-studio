@@ -1,0 +1,79 @@
+.dual-mobile, .dual-picker {
+  background: var(--surface-app);
+  border: 0;
+  color: var(--text-1);
+  font: 14px/1.4 var(--font-ui);
+  padding: 0;
+}
+.dual-mobile[open] {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  display: grid;
+  grid-template: auto minmax(0,1fr) minmax(0,min(52%,336px)) auto / minmax(0,1fr);
+  padding: var(--safe-top) env(safe-area-inset-right,0px) var(--safe-bottom) env(safe-area-inset-left,0px);
+  overflow: hidden;
+}
+.dual-mobile header, .dual-mobile nav, .dual-note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  background: var(--surface-panel);
+}
+.dual-mobile header, .dual-note { grid-column: 1/-1; }
+.dual-caption { flex: 1; text-align: center; color: var(--text-2); white-space: nowrap; }
+.dual-mobile button, .dual-mobile a, .dual-picker button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  padding: 6px 8px;
+  min-height: 44px;
+  min-width: 44px;
+  background: var(--surface-control);
+  text-align: center;
+  color: var(--text-1);
+}
+.dual-mobile nav button { flex: 1; padding: 4px 0; font-size: 13px; white-space: nowrap; }
+.dual-mobile button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent-text); background: var(--accent-weak); }
+.dual-mobile header button:last-child { color: var(--text-on-accent); background: var(--accent); }
+.dual-mobile button:disabled { opacity: .48; }
+.dual-mobile :focus-visible, .dual-picker :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.dual-mobile .dual-stage { min-width: 0; min-height: 0; display: grid; place-items: center; position: relative; }
+.dual-mobile .dual-photo { position: absolute; width: 100%; height: 100%; }
+.dual-mobile canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.dual-mobile .pv-deco { pointer-events: none; }
+.dual-tools { display: grid; grid-template-rows: auto minmax(0,1fr); background: var(--surface-panel); min-height: 0; }
+.dual-controls {
+  padding: 6px 12px 10px;
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  align-content: start;
+  gap: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dual-controls small { grid-column: 1/-1; overflow-wrap: anywhere; color: var(--text-2); }
+.dual-controls input { min-width: 0; width: 100%; height: 44px; accent-color: var(--accent-text); }
+.dual-controls input[type="number"] { background: var(--surface-control); border: 1px solid var(--line); border-radius: 8px; }
+.dual-controls input[type="number"] + button, .dual-controls [data-act="swap"] + button { grid-column: span 2; }
+.dual-controls .dual-range { grid-column: 1/-1; display: grid; grid-template-columns: 62px minmax(0,1fr) 60px; align-items: center; gap: 4px; }
+.dual-controls output { text-align: right; font-variant-numeric: tabular-nums; }
+.dual-note { justify-content: center; overflow-wrap: anywhere; }
+.dual-note:empty { display: none; }
+.dual-picker { width: min(92vw,420px); max-height: 78vh; padding: 16px; border-radius: 14px; overflow: auto; }
+.dual-picker::backdrop { background: var(--scrim); }
+.dual-picker h2 { font-size: 16px; }
+.dual-picker button { width: 100%; margin-block: 8px; gap: 10px; overflow-wrap: anywhere; }
+.dual-picker canvas { width: 42px; height: 32px; }
+.dock .fbtn[data-act="grid-dual"] { padding-inline: 4px; }
+@media (max-width: 390px) {
+  .dock [data-act="paste-selection"]:nth-last-child(3), .dock .fbtn[data-act="grid-dual"], .dock .fbtn[data-act="grid-dual"] + .fbtn { font-size: 14px; padding-inline: 4px; }
+  .dual-controls button { font-size: 13px; padding-inline: 3px; }
+}
+@media (min-width: 720px), (orientation: landscape) and (min-width: 550px) {
+  .dual-mobile[open] { grid-template: auto minmax(0,1fr) auto / minmax(0,1fr) clamp(316px,38vw,390px); }
+  .dual-mobile .dual-tools { border-left: 1px solid var(--line); }
+}

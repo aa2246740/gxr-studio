@@ -88,6 +88,8 @@
     "tests/test_desktop_quirks.py": 0.631,
     "tests/test_driver_waits.py": 0.306,
     "tests/test_dual_backend.py": 24.73,
+    "tests/test_dual_gpu.py": 7.20,
+    "tests/test_dual_ui_browser.py": 90.49,
     "tests/test_edit_route.py": 22.281,
     "tests/test_edit_route_rejected.py": 1.357,
     "tests/test_engine_c_parity.py": 1.084,

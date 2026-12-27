@@ -10,6 +10,7 @@ const out = process.env.GXR_GPU_OUT || fileURLToPath(new URL('../web/assets/gpu'
 const commonWgslPath = fileURLToPath(new URL('src/shaders/common.wgsl', import.meta.url));
 const pairColorWgslPath = fileURLToPath(new URL('src/shaders/pair_color.wgsl', import.meta.url));
 const COMPACT_WGSL = new Map<string, string>([
+  ['dual_compose.wgsl', fileURLToPath(new URL('src/shaders/dual_compose.wgsl', import.meta.url))],
   ['creative.wgsl', fileURLToPath(new URL('src/shaders/creative.wgsl', import.meta.url))],
   ['spatial.wgsl', fileURLToPath(new URL('src/shaders/spatial.wgsl', import.meta.url))],
   ['hist_reduce.wgsl', fileURLToPath(new URL('src/shaders/hist_reduce.wgsl', import.meta.url))],

@@ -1,7 +1,7 @@
 // 图库：左边按拍摄日期筛选，右边按日期分组的网格；多选（⇧ 连选、⌘ 点选、⌘A 全选、方向键），导出选中的。
 // 照片列表分页读完（photos.js），第一页到了就先画出来，后面的接着往下加，不再截在 5000 张（U12）。
 // 网格是一个 listbox，每张照片是 option（aria-selected），不再在 role=button 里套复选框（U16）。
-
+import { dualFilter, dualSelection } from './dual_gallery.js';
 import { api } from './api.js';
 import { state, on } from './state.js';
 import { h, icon, fmtDate, fmtTime, modKey, toast } from './dom.js';
@@ -272,7 +272,7 @@ function renderDates() {
     : [];
   aside.replaceChildren(
     h('div', { class: 'grp' }, '图库'),
-    sideItem('全部照片', total, ALL),
+    sideItem('全部照片', total, ALL), dualFilter(),
     (state.dates || []).length ? h('div', { class: 'grp' }, '日期') : null,
     ...(state.dates || []).map((d) => sideItem(d.date ? fmtDate(d.date) : '未知日期', d.count, d.date, true)),
     ...hfNodes,
@@ -751,7 +751,7 @@ function renderSelBar() {
     h('span', { class: 't', role: 'status' }, countText),
     h('button', { class: 'btn ghost', type: 'button', title: `全选（${modKey()}A）`, onclick: selectAll }, '全选'),
     h('button', { class: 'btn ghost', type: 'button', title: '取消选择（Esc）', onclick: clearSelection }, '取消选择'),
-    pasteSelectionButton(stats),
+    pasteSelectionButton(stats), ...dualSelection(stats, visibleSelectionSet()),
     h('button', { class: 'btn primary', type: 'button', title: `导出（${modKey()}E）`, onclick: exportSelection }, '导出…'),
   );
 }

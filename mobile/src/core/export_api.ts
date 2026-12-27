@@ -27,6 +27,8 @@ export interface MemoryMarks {
 
 function zeroStages(): Record<ExportMemory['stage'], StageMark> {
   return {
+    slot_a: { wasm: 0, js: 0, total: 0 },
+    slot_b: { wasm: 0, js: 0, total: 0 },
     prepare: { wasm: 0, js: 0, total: 0 },
     ink: { wasm: 0, js: 0, total: 0 },
     complete: { wasm: 0, js: 0, total: 0 },

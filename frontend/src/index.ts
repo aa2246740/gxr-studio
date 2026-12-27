@@ -5,3 +5,4 @@ export { canvasOf, expands, rotatedSize, validRect } from './warp';
 export type { Canvas } from './warp';
 export { channelGains, displayTable, pchip, TABLE_SIZE } from './tones';
 export type { Adjust, CurvePoints, Curves } from './tones';
+export type { DualMode, DualSpec } from './dual';
