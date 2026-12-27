@@ -157,6 +157,7 @@ export async function renderComposite(root, id, current) {
           refresh();
           savedState.textContent = '已重新载入';
           host.dataset.saved = '1';
+          if (saved === chain) saved = Promise.resolve(true);
           return false;
         } catch {
           savedState.textContent = '保存失败，请刷新';
@@ -164,7 +165,8 @@ export async function renderComposite(root, id, current) {
         }
       } finally { if (sync || ticket !== epoch) host.inert = false; }
     };
-    saved = saved.then(write);
+    const chain = saved.then(write);
+    saved = chain;
   }
   function change(patch, live, sync) {
     const next = { ...model, ...patch };
