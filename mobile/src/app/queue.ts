@@ -81,14 +81,27 @@ interface Job {
 
 export class ThumbQueue {
   private readonly idle: Worker[] = [];
+  private readonly alive = new Set<Worker>();
+  private readonly everReplied = new WeakSet<Worker>();
   private readonly jobs: Job[] = [];
   private readonly pending = new Map<number, { worker: Worker; job: Job }>();
+  private readonly limit: number;
+  private respawns = 0;
   private seq = 1;
   private closed = false;
+  private broken = false;
   readonly budget = new BigThumbBudget();
 
   constructor(limit = 2) {
-    for (let i = 0; i < limit; i++) this.idle.push(this.make());
+    this.limit = Math.max(1, limit);
+    for (let i = 0; i < this.limit; i++) {
+      try {
+        this.idle.push(this.make());
+      } catch {
+        /* 构造失败留在下方统一判定 */
+      }
+    }
+    if (this.alive.size === 0) this.broken = true;
   }
 
   /**
@@ -107,7 +120,7 @@ export class ThumbQueue {
   private send(file: File, role: ThumbRequest['role'], width: number, urgent: boolean, grid = false): Promise<Reply> {
     const kind = role === 'full' ? 'full' : 'thumb';
     return new Promise((resolve) => {
-      if (this.closed) {
+      if (this.closed || this.broken) {
         resolve({ kind, name: file.name, id: 0, ok: false, gone: false });
         return;
       }
@@ -138,36 +151,68 @@ export class ThumbQueue {
   stop(): void {
     this.closed = true;
     this.cancel();
-    for (const worker of this.idle) worker.terminate();
+    for (const worker of this.alive) {
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.terminate();
+    }
+    this.alive.clear();
     this.idle.length = 0;
-    for (const pending of this.pending.values()) pending.worker.terminate();
     this.pending.clear();
+  }
+
+  private evict(worker: Worker): void {
+    this.alive.delete(worker);
+    const idx = this.idle.indexOf(worker);
+    if (idx >= 0) this.idle.splice(idx, 1);
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.terminate();
+    for (const [id, pending] of [...this.pending]) {
+      if (pending.worker !== worker) continue;
+      this.pending.delete(id);
+      pending.job.resolve({ kind: pending.job.role === 'full' ? 'full' : 'thumb', name: pending.job.file.name, id, ok: false, gone: false });
+    }
+    // 只有曾经正常回包过的 Worker 才允许有界重建；模块脚本加载失败的实例直接淘汰，避免死循环重启或卡死。
+    if (!this.closed && this.everReplied.has(worker) && this.respawns < this.limit * 2) {
+      this.respawns += 1;
+      try {
+        this.idle.push(this.make());
+      } catch {
+        /* 重建失败不再补入空闲池 */
+      }
+    }
+    if (this.alive.size === 0) {
+      this.broken = true;
+      const queued = this.jobs.splice(0);
+      for (const job of queued) {
+        job.resolve({ kind: job.role === 'full' ? 'full' : 'thumb', name: job.file.name, id: 0, ok: false, gone: false });
+      }
+      return;
+    }
+    this.pump();
   }
 
   private make(): Worker {
     const worker = new Worker(new URL('../workers/thumb.ts', import.meta.url), { type: 'module' });
+    this.alive.add(worker);
     worker.onmessage = (event: MessageEvent<Reply>) => {
+      this.everReplied.add(worker);
       const pending = this.pending.get(event.data.id);
       if (!pending) return;
       this.pending.delete(event.data.id);
-      this.idle.push(pending.worker);
+      if (!this.closed && this.alive.has(pending.worker)) this.idle.push(pending.worker);
       pending.job.resolve(event.data);
       this.pump();
     };
     worker.onerror = () => {
-      for (const [id, pending] of this.pending) {
-        if (pending.worker !== worker) continue;
-        this.pending.delete(id);
-        pending.job.resolve({ kind: pending.job.role === 'full' ? 'full' : 'thumb', name: pending.job.file.name, id, ok: false, gone: false });
-      }
-      if (!this.closed && !this.idle.includes(worker)) this.idle.push(worker);
-      this.pump();
+      this.evict(worker);
     };
     return worker;
   }
 
   private pump(): void {
-    while (!this.closed && this.idle.length && this.jobs.length) {
+    while (!this.closed && !this.broken && this.idle.length && this.jobs.length) {
       const worker = this.idle.pop();
       const job = this.jobs.shift();
       if (!worker || !job) return;
@@ -182,9 +227,7 @@ export class ThumbQueue {
       try {
         worker.postMessage(message);
       } catch {
-        this.pending.delete(id);
-        this.idle.push(worker);
-        job.resolve({ kind: job.role === 'full' ? 'full' : 'thumb', name: job.file.name, id, ok: false, gone: false });
+        this.evict(worker);
       }
     }
   }

@@ -97,9 +97,7 @@ export class ExportFlow {
   private readonly announcer: ExportAnnouncer;
   private view: View = 'progress';
   private detailsOpen = false;
-  private chunk = 0;
-  private chunks: number[][] = [];
-  private chunkEntryCount = 0;
+  private launchingNext = false;
   private readonly wake = new ScreenWake();
   /** 队列、待存成片与失败保留状态机（供双击去重、失败后续跑、分批不重发与运行中保存共用）。 */
   private readonly queue = new ExportQueueState<Photo>();
@@ -218,9 +216,7 @@ export class ExportFlow {
   }
 
   private resetChunks(): void {
-    this.chunks = [];
-    this.chunk = 0;
-    this.chunkEntryCount = 0;
+    this.queue.resetChunks();
   }
 
   /** 供编辑器/启动器在切屏、换图或展开/收起单带后重挂导出条。 */
@@ -298,6 +294,19 @@ export class ExportFlow {
     return this.queue.readyEntries(carried, current, batch, presetFingerprint(getActiveExportPreset()));
   }
 
+  private cancelAndLaunch(old: ExportBatch | null, photos: Photo[], options: ExportOptions, onlyIds?: readonly string[]): void {
+    this.launchingNext = true;
+    try {
+      if (old && old.phase !== 'closed') {
+        this.batch = null;
+        old.cancel();
+      }
+      this.launch(photos, options, onlyIds);
+    } finally {
+      this.launchingNext = false;
+    }
+  }
+
   /** 开始或排队一批导出：保留未共享的成片与失败记录，不丢结果。 */
   private start(photos: Photo[], options: ExportOptions): void {
     const fp = options.presetFp ?? presetFingerprint(options.preset ?? null);
@@ -312,12 +321,7 @@ export class ExportFlow {
       this.paint();
       return;
     }
-    if (current && current.phase !== 'closed') {
-      // 取消旧批次前清空引用，避免旧批次的 changed 回调误清刚建的 dock。
-      this.batch = null;
-      current.cancel();
-    }
-    this.launch(photos, options);
+    this.cancelAndLaunch(current, photos, options);
   }
 
   private launch(photos: Photo[], options: ExportOptions, onlyIds?: readonly string[]): void {
@@ -457,14 +461,12 @@ export class ExportFlow {
     this.dropStale();
     const batch = this.batch;
     // 当前批次进入任意非运行、非 held 状态（含失败后 ready / closed / stopped）且还有排队任务：保留未共享成片与失败，自动跑下一项。
-    const next = this.queue.takeNextQueued(batch, (b) => this.batchEntries(b as ExportBatch));
-    if (next) {
-      if (batch && batch.phase !== 'closed') {
-        this.batch = null;
-        batch.cancel();
+    if (!this.launchingNext) {
+      const next = this.queue.takeNextQueued(batch, (b) => this.batchEntries(b as ExportBatch));
+      if (next) {
+        this.cancelAndLaunch(batch, next.photos, next.options, next.onlyIds);
+        return;
       }
-      this.launch(next.photos, next.options, next.onlyIds);
-      return;
     }
     const batchLive = Boolean(batch && batch.phase !== 'closed');
     if (!batchLive && !this.queue.carryover.length && !this.queue.carriedFailures.size) {
@@ -578,16 +580,15 @@ export class ExportFlow {
       return;
     }
 
-    const entries = this.allReadyEntries(batch);
-    if ((!this.chunks.length || this.chunkEntryCount !== entries.length) && entries.length) {
-      this.chunks = handOffChunks(entries.map((e) => e.file.size), dev()?.chunkFiles);
-      this.chunk = 0;
-      this.chunkEntryCount = entries.length;
-    }
+    const entries = this.queue.planReadyChunks(this.allReadyEntries(batch), (sizes) => handOffChunks(sizes, dev()?.chunkFiles));
     const failures = this.queue.allFailures(batch);
-    if (!entries.length && !failures.length && batch?.phase === 'ready') { // 做好的都作废了：收起，等主按钮重做
-      this.batch = null;
-      batch.cancel();
+    if (!entries.length && !failures.length && batch?.phase === 'held') {
+      batch.dropStagedAndResume(this.queue.releaseEmptyHeld(batch));
+      return;
+    }
+    if (!entries.length && !failures.length && (!batch || batch.phase === 'ready')) { // 做好的都作废了：收起，等主按钮重做
+      if (batch) { this.batch = null; batch.cancel(); }
+      this.queue.carryover = []; this.queue.sharedIds.clear(); this.resetChunks();
       this.removeDock();
       return;
     }
@@ -601,8 +602,8 @@ export class ExportFlow {
       entries,
       failures,
       failurePosition: (id) => this.positionOf(id),
-      chunk: this.chunk,
-      totalChunks: this.chunks.length,
+      chunk: this.queue.chunk,
+      totalChunks: this.queue.chunks.length,
       rest: batch && batch.phase === 'held' ? batch.pending() + this.queue.queuedCount() : 0,
       detailsOpen: this.detailsOpen,
       onShare,
@@ -623,8 +624,8 @@ export class ExportFlow {
         savedCount: this.queue.savedCount(batch),
         failurePosition: (id) => this.positionOf(id),
         replaced: (id) => Boolean(batch?.fileReplaced(id)),
-        chunk: this.chunk,
-        totalChunks: this.chunks.length,
+        chunk: this.queue.chunk,
+        totalChunks: this.queue.chunks.length,
         noShare: this.view === 'noshare',
         thumbs: showThumbs ? this.thumbs(batch) : null,
         onShare, onStop: () => undefined,
@@ -670,20 +671,16 @@ export class ExportFlow {
       this.paint();
       return;
     }
-    // 其余任务等 first 开跑以后再排队：cancel() 会立刻重画，队里有任务就会先开一个，和下面的 first 抢同一个导出核心。
-    if (batch && batch.phase !== 'closed') {
-      this.queue.preserveBatch(batch, this.batchEntries(batch));
-      this.batch = null;
-      batch.cancel();
-    }
+    // 其余任务等 first 开跑以后再排队：cancel() 会立刻重画，launchingNext 防止重入抢跑。
+    if (batch && batch.phase !== 'closed') this.queue.preserveBatch(batch, this.batchEntries(batch));
     this.queue.beginBatch(first.photos, first.options, first.onlyIds);
-    this.launch(first.photos, first.options, first.onlyIds);
+    this.cancelAndLaunch(batch, first.photos, first.options, first.onlyIds);
     this.queue.markBatchRetryExempt(this.batch);
     this.queue.pendingQueue.push(...carriedJobs);
   }
 
   private clearFailures(batch: ExportBatch | null): void {
-    const entries = this.allReadyEntries(batch);
+    const entries = this.allReadyEntries(batch).filter((e) => !this.queue.sharedIds.has(e.id));
     if (!entries.length && (!batch || batch.phase !== 'running')) {
       this.dismiss(batch);
       return;
@@ -705,7 +702,7 @@ export class ExportFlow {
   }
 
   private chunkEntries(entries: readonly ReadyEntry[]): ReadyEntry[] {
-    const pick = this.chunks[this.chunk] ?? [];
+    const pick = this.queue.chunks[this.queue.chunk] ?? [];
     return pick.map((i) => entries[i]).filter((e): e is ReadyEntry => !!e);
   }
 
@@ -735,9 +732,9 @@ export class ExportFlow {
       if (this.batch !== batch) return;
       this.recordExported(picked, how, batch?.revs, withBackup);
       const owed = this.queue.takeOwed();
-      if (this.chunk + 1 < this.chunks.length) {
+      if (this.queue.chunk + 1 < this.queue.chunks.length) {
         this.queue.markChunkShared(ids);
-        this.chunk += 1;
+        this.queue.chunk += 1;
         this.paint();
       } else {
         this.finishShare(batch);

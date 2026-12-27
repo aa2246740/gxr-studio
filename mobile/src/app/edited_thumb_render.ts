@@ -258,27 +258,26 @@ export class EditorThumbCapturer {
 }
 
 let gridPassToken = 0;
-const uploadedJpgVersion = new WeakMap<Engine, Map<string, number>>();
+const uploadedJpgSource = new WeakMap<Engine, Map<string, { photo: Photo | null; version: number }>>();
 
-/** 记录编辑器上传的 jpg:${id} 对应的文件版本，防止网格补图用 360px 缩略图降采样覆盖或拆掉正在读回的纹理。 */
-export function noteJpgSource(engine: Engine, source: string, version: number): void {
-  let versions = uploadedJpgVersion.get(engine);
-  if (!versions) {
-    versions = new Map();
-    uploadedJpgVersion.set(engine, versions);
+/** 记录编辑器或网格上传的 jpg:${id} 对应的照片对象与文件版本，既防降采样覆盖高清图，也防跨批次同名同版本误复用旧源。 */
+export function noteJpgSource(engine: Engine, source: string, version: number, photo: Photo | null = null): void {
+  let sources = uploadedJpgSource.get(engine);
+  if (!sources) {
+    sources = new Map();
+    uploadedJpgSource.set(engine, sources);
   }
-  versions.set(source, version);
+  sources.set(source, { photo, version });
 }
 
 function ensureJpgThumbSource(engine: Engine, source: string, photo: Photo): void {
   if (!photo.bitmap) return;
-  const known = uploadedJpgVersion.get(engine)?.get(source);
-  if (engine.hasSource(source) && (known === undefined || known === photo.version)) {
-    if (known === undefined) noteJpgSource(engine, source, photo.version);
+  const known = uploadedJpgSource.get(engine)?.get(source);
+  if (engine.hasSource(source) && known !== undefined && known.photo === photo && known.version === photo.version) {
     return;
   }
   engine.addJpg(source, photo.bitmap);
-  noteJpgSource(engine, source, photo.version);
+  noteJpgSource(engine, source, photo.version, photo);
 }
 
 export function cancelGridThumbPass(): void {

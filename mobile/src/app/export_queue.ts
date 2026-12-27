@@ -93,6 +93,11 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
   readonly carriedFailures = new Map<string, CarriedFailure<TPhoto>>();
   /** 当前就绪条多批共享里已经成功交出的条目 id，切到新导出时绝不再拷进 carryover。 */
   readonly sharedIds = new Set<string>();
+  /** 尚未共享的当前分批计划：记录规划时已排除的 sharedIds 快照，正常翻批序号稳定，条目变更时按未交出重排。 */
+  chunks: number[][] = [];
+  chunk = 0;
+  private chunkSig = '';
+  private chunkExcluded = new Set<string>();
 
   /**
    * 改过以后从主按钮重新导出的照片（照片 id → 那时的 rev）：比它旧的成片作废，不再交出，也不再拷进 carryover，
@@ -204,11 +209,61 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
     current: readonly ReadyEntry[],
     batch?: ActiveBatchView | null,
     activePresetFp?: string,
+    excludeShared = false,
   ): ReadyEntry[] {
     const fresh = new Set(current.map((e) => e.id));
-    const currentFiltered = current.filter((e) => this.current(e, batch, activePresetFp));
-    const carriedFiltered = carried.filter((e) => !fresh.has(e.id) && this.current(e, undefined, activePresetFp));
+    const keep = (e: ReadyEntry, b?: ActiveBatchView | null) =>
+      (!excludeShared || !this.sharedIds.has(e.id)) && this.current(e, b, activePresetFp);
+    const currentFiltered = current.filter((e) => keep(e, batch));
+    const carriedFiltered = carried.filter((e) => !fresh.has(e.id) && keep(e));
     return [...carriedFiltered, ...currentFiltered];
+  }
+
+  resetChunks(): void {
+    this.chunks = [];
+    this.chunk = 0;
+    this.chunkSig = '';
+    this.chunkExcluded = new Set<string>();
+  }
+
+  /**
+   * 同步就绪条分批计划：原计划里的条目未变时保持批号稳定；一旦有条目被编辑/切样式作废，
+   * 立即排除已经共享过的 `sharedIds`，仅按剩余未交出条目重新分批，绝不再次提供已共享文件。
+   */
+  planReadyChunks(allEntries: readonly ReadyEntry[], makeChunks: (sizes: number[]) => number[][]): ReadyEntry[] {
+    const basis = this.chunkExcluded.size ? allEntries.filter((e) => !this.chunkExcluded.has(e.id)) : [...allEntries];
+    const sig = basis.map((e) => e.id).join('\0');
+    if (this.chunks.length > 0 && sig === this.chunkSig) return basis;
+    const excluded = new Set(this.sharedIds);
+    const unshared = excluded.size ? allEntries.filter((e) => !excluded.has(e.id)) : [...allEntries];
+    this.chunkExcluded = excluded;
+    if (unshared.length) {
+      this.chunks = makeChunks(unshared.map((e) => e.file.size));
+      this.chunk = 0;
+      this.chunkSig = unshared.map((e) => e.id).join('\0');
+    } else {
+      this.chunks = [];
+      this.chunk = 0;
+      this.chunkSig = '';
+    }
+    return unshared;
+  }
+
+  /** held 批次待存成片全部作废时：仅将已共享条目转入已保存计数，作废条目不计已保存。 */
+  releaseEmptyHeld(batch: ActiveBatchView): ReadonlySet<string> {
+    let carryShared = 0;
+    for (const entry of this.carryover) {
+      if (this.sharedIds.has(entry.id)) carryShared += 1;
+    }
+    this.carryover = [];
+    this.carriedSaved += carryShared;
+    const batchShared = new Set<string>();
+    for (const id of this.sharedIds) {
+      if (batch.states.has(id)) batchShared.add(id);
+    }
+    this.sharedIds.clear();
+    this.resetChunks();
+    return batchShared;
   }
 
   /** 快捷「存到相册」去重：忽略已在运行、排队或待存中（未改且同样式）的照片，同时去除本次重复 id。 */

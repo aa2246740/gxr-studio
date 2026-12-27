@@ -2,7 +2,7 @@
 // 起始页不再放这张卡：没导入时用内置的默认校准（lib/default_calib.ts），第一步就是选照片和相机配方文件。
 
 import { UNIT_LABEL, unitLine, type UnitPack } from '../lib/calib';
-import { camFilesRememberedLabel } from '../lib/camfiles';
+import { camFilesStatusLabel } from '../lib/camfiles';
 import { DEFAULT_LABEL, DEFAULT_NOTE } from '../lib/default_calib';
 import { isComputerDevice, thisDevice } from '../lib/device';
 import type { Book } from './book';
@@ -94,10 +94,10 @@ export function calibDetail(api: AppApi): string {
   return book.loadingDefault ? '正在加载默认校准…' : '未校准';
 }
 
-/** 网格「更多」里「校准与配方文件」那一行的第二行小字：相机配方文件记没记住，和表里的标签同一句（P3-5）。 */
+/** 网格「更多」里「校准与配方文件」那一行的第二行小字：区分已记住与仅本次有效（未保存）。 */
 export function camFilesRowState(api: AppApi): string {
   const dat = api.book().dat;
-  return `相机配方文件${dat ? camFilesRememberedLabel(dat.generation) : '未记住'}`;
+  return `相机配方文件${dat ? camFilesStatusLabel(dat.generation, dat.savedAt) : '未记住'}`;
 }
 
 export function calibCard(api: AppApi): HTMLElement {
@@ -117,11 +117,18 @@ export function calibCard(api: AppApi): HTMLElement {
 function paintCamFiles(card: HTMLElement, api: AppApi, book: Book): void {
   card.replaceChildren();
   const dat = book.dat;
-  card.dataset.camfiles = dat ? 'remembered' : 'none';
+  const persisted = Boolean(dat && dat.savedAt !== null);
+  card.dataset.camfiles = dat ? (persisted ? 'remembered' : 'session') : 'none';
   const hd = el('div', 'hd');
   if (dat) {
-    hd.append(el('b', '', '相机配方文件'), tag(camFilesRememberedLabel(dat.generation), 'ok'));
-    const note = el('p', 's', `只存在${thisDevice('的浏览器里，不会上传。换新固件（配方库变了）时再换一份。')}`);
+    hd.append(el('b', '', '相机配方文件'), tag(camFilesStatusLabel(dat.generation, dat.savedAt), persisted ? 'ok' : 'warn'));
+    const note = el(
+      'p',
+      's',
+      persisted
+        ? `只存在${thisDevice('的浏览器里，不会上传。换新固件（配方库变了）时再换一份。')}`
+        : '未能存进浏览器存储，仅本次会话有效，刷新页面后需要重新选。',
+    );
     const acts = el('div', 'acts');
     const replace = button('btn', book.datBusy ? '正在读取…' : '换一份…');
     replace.dataset.act = 'camfiles-replace';

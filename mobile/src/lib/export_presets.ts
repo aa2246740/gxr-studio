@@ -168,11 +168,9 @@ function getStorage(): Storage | null {
 function readRaw(key: string): string | null {
   const s = getStorage();
   syncMemoryScope(s);
-  if (!s) return memoryValues.get(key) ?? null;
+  if (!s || memoryFallbackKeys.has(key)) return memoryValues.get(key) ?? null;
   try {
-    const val = s.getItem(key);
-    if (val !== null) return val;
-    return memoryFallbackKeys.has(key) ? (memoryValues.get(key) ?? null) : null;
+    return s.getItem(key);
   } catch {
     return memoryValues.get(key) ?? null;
   }

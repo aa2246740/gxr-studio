@@ -169,6 +169,7 @@ export class EditorView {
   syncThumb(id: string): void { this.ipad?.syncThumb(id); }
 
   destroy(): void {
+    this.adjust?.destroy(); this.adjust = null; // 照片与历史仍有效时补提交未松手拖动
     this.thumbCap.flush();
     cancelHostSheets(this.shell);
     this.openGen += 1;
@@ -184,7 +185,7 @@ export class EditorView {
     this.stageMenu?.destroy(); this.stageMenu = null;
     this.dragging = this.holding = this.histOpen = false;
     this.stageZoom?.destroy(); this.cropStage?.destroy(); this.pvObserver?.disconnect(); this.sharp?.close();
-    this.recipes?.destroy(); this.adjust?.destroy(); this.curves?.destroy(); this.frames?.destroy();
+    this.recipes?.destroy(); this.curves?.destroy(); this.frames?.destroy();
     this.ipad?.destroy(); this.scrubPill?.destroy(); this.decor?.destroy(); this.luts?.destroy(); this.bar?.destroy();
     this.stageZoom = this.cropStage = this.pvObserver = this.sharp = null;
     this.boxCache.pv = this.boxCache.stage = null;
