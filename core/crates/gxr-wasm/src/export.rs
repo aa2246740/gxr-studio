@@ -17,11 +17,11 @@ use gxr_frame::{Fonts, fonts_from_pack};
 use gxr_raw::sha256::sha256_hex;
 use gxr_raw::{Json, error_json};
 
-fn rejected(fail: ExportFail) -> JsValue {
+pub(crate) fn rejected(fail: ExportFail) -> JsValue {
     JsValue::from_str(&fail.to_json().render())
 }
 
-fn fonts(index: &str, pack: &[u8]) -> Result<Fonts, JsValue> {
+pub(crate) fn fonts(index: &str, pack: &[u8]) -> Result<Fonts, JsValue> {
     if index.trim().is_empty() && pack.is_empty() {
         return Ok(Fonts::new());
     }
@@ -199,7 +199,7 @@ pub fn export_plan(shot: &str, side: &str, defaults: &str, base: &str) -> Result
 }
 
 /// An empty picture means "not given".
-fn pic(data: &[u8], width: f64, height: f64) -> Option<Picture<'_>> {
+pub(crate) fn pic(data: &[u8], width: f64, height: f64) -> Option<Picture<'_>> {
     (!data.is_empty()).then_some(Picture {
         data,
         width,
@@ -285,6 +285,10 @@ pub fn export_prepare(
         &fonts,
     )
     .map_err(rejected)?;
+    Ok(prepared(out))
+}
+
+pub(crate) fn prepared(out: api::PrepareOut) -> ExportPrepared {
     // The CLI prints the same text with `println!`.
     let json = format!(
         "{}\n",
@@ -294,13 +298,13 @@ pub fn export_prepare(
         ])
         .render()
     );
-    Ok(ExportPrepared {
+    ExportPrepared {
         width: out.canvas.width as f64,
         height: out.canvas.height as f64,
         canvas: out.canvas.data,
         json,
         hdr_layer: out.hdr_layer.unwrap_or_default(),
-    })
+    }
 }
 
 /// `export_complete` (SDR): the inked canvas, `prepared.state` and the bytes of the source file

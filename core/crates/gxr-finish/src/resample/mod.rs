@@ -3,6 +3,8 @@
 //! Supports `L` (1ch), `RGB` (3ch), `RGBA` (4ch via premultiplied `RGBa`), and `F` (1ch `f32`),
 //! using `gxr_math::sin` for Lanczos and sequential IEEE `f64` arithmetic without FMA.
 
+mod cover;
+pub use cover::cover_rgb;
 pub(crate) mod filters;
 pub(crate) mod passes;
 

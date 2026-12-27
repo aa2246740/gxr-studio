@@ -399,7 +399,13 @@ fn state_json(
         // `serve._source_path`: which file the caller passes to `export_complete` for EXIF.
         (
             "source",
-            Json::str(if shot.has_jpg { "jpg" } else { "dng" }),
+            Json::str(if labels.get("kind") == Some("dual") {
+                ""
+            } else if shot.has_jpg {
+                "jpg"
+            } else {
+                "dng"
+            }),
         ),
         ("quality", Json::Int(q)),
         ("long_edge", edge.map_or(Json::Null, Json::Int)),
@@ -494,20 +500,16 @@ pub fn prepare_picked(
     fonts: &gxr_frame::Fonts,
     opts: ExportOpts,
 ) -> Result<Prepared, ExportFail> {
-    let (q, edge) = validate_options(opts.quality, opts.long_edge)?;
+    validate_options(opts.quality, opts.long_edge)?;
     let Picked {
         rgb,
         from_raw,
-        mut labels,
+        labels,
     } = picked;
     let base_edge = rgb.width.max(rgb.height) as i64;
     let (crop_rect, crop_preset) = crop_of(side)?;
     let rect = crop_rect.map_or(Json::Null, |r| Json::floats(&r));
     let preset = crop_preset.map_or(Json::Null, Json::Str);
-    let frame = &plan.frame;
-    let stamp = &plan.stamp;
-    let border_stamp = stamp.enabled && stamp.placement == "border" && frame.style == "instant";
-
     let mut edit_pairs = Vec::new();
     if let Some(a) = side.get("adjust") {
         edit_pairs.push(("adjust", val_json(a)));
@@ -524,7 +526,7 @@ pub fn prepare_picked(
         ("crop_preset", preset),
     ])
     .render();
-    let mut fin = gxr_finish::finish_array_u64(
+    let fin = gxr_finish::finish_array_u64(
         &rgb.data,
         rgb.width as u64,
         rgb.height as u64,
@@ -532,7 +534,42 @@ pub fn prepare_picked(
         &options,
     )?;
     drop(rgb);
-    gxr_creative::apply_creative_rgb(&mut fin.rgb, fin.width, fin.height, &plan.edit.creative);
+    let finish = CanvasFinish {
+        creative: &plan.edit.creative,
+        frame: &plan.frame,
+        stamp: &plan.stamp,
+    };
+    prepare_canvas(shot, finish, fin, labels, base_edge, layout, fonts, opts)
+}
+
+pub(crate) struct CanvasFinish<'a> {
+    pub creative: &'a gxr_creative::CreativeSpec,
+    pub frame: &'a FrameSpec,
+    pub stamp: &'a StampSpec,
+}
+
+/// Single and dual exports share the creative, stamp, frame and completion contract.
+/// The input is already cropped, so this step never needs the original source buffers.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prepare_canvas(
+    shot: &ShotFacts,
+    finish: CanvasFinish<'_>,
+    mut fin: gxr_finish::FinishUnframed,
+    mut labels: Labels,
+    base_edge: i64,
+    layout: &LayoutFacts,
+    fonts: &gxr_frame::Fonts,
+    opts: ExportOpts,
+) -> Result<Prepared, ExportFail> {
+    let (q, edge) = validate_options(opts.quality, opts.long_edge)?;
+    let CanvasFinish {
+        creative,
+        frame,
+        stamp,
+    } = finish;
+    let border_stamp = stamp.enabled && stamp.placement == "border" && frame.style == "instant";
+
+    gxr_creative::apply_creative_rgb(&mut fin.rgb, fin.width, fin.height, creative);
     let (pw, ph) = (fin.width as i64, fin.height as i64);
     let taken = layout.moment("taken")?;
     let file_time = layout.moment("file_time")?;

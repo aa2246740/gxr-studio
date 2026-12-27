@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod creative;
+pub mod dual;
 pub mod hdr_track;
 pub mod meta;
 pub mod off_image;

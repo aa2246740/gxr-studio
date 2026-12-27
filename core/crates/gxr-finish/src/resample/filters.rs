@@ -133,7 +133,19 @@ pub fn precompute_coeffs(
     out_size: usize,
     filter: Filter,
 ) -> Result<Coeffs, CoreError> {
-    if in_size == 0 || out_size == 0 {
+    precompute_range(in_size, in0, in1, out_size, filter, 0..out_size)
+}
+
+/// Keep full-image sample centers even when only a crop of the resized image is needed.
+pub(super) fn precompute_range(
+    in_size: usize,
+    in0: f32,
+    in1: f32,
+    out_size: usize,
+    filter: Filter,
+    range: std::ops::Range<usize>,
+) -> Result<Coeffs, CoreError> {
+    if in_size == 0 || out_size == 0 || range.is_empty() || range.end > out_size {
         return Err(CoreError::new(
             "value_error",
             "height and width must be > 0",
@@ -153,7 +165,7 @@ pub fn precompute_coeffs(
         .ok_or_else(too_big)?;
     let ksize = fit_count(ksize_u64, 1)?;
 
-    let out_u64 = u64::try_from(out_size).map_err(|_| too_big())?;
+    let out_u64 = u64::try_from(range.len()).map_err(|_| too_big())?;
     let coeffs_count = checked_mul_u64(out_u64, ksize_u64)?;
     let coeffs_len = fit_count(coeffs_count, 8)?;
     let bounds_count = checked_mul_u64(out_u64, 2)?;
@@ -170,8 +182,8 @@ pub fn precompute_coeffs(
     bounds.resize(bounds_len, 0_u32);
 
     let ss = 1.0 / filterscale;
-    for xx in 0..out_size {
-        let center = f64::from(in0) + (xx as f64 + 0.5) * scale;
+    for (xx, position) in range.enumerate() {
+        let center = f64::from(in0) + (position as f64 + 0.5) * scale;
         let mut ww = 0.0_f64;
 
         let xmin_raw = (center - support + 0.5) as i64;

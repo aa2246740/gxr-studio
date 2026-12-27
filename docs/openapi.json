@@ -117,6 +117,404 @@
         "title": "BatchExportRequest",
         "type": "object"
       },
+      "CompositeExport": {
+        "additionalProperties": false,
+        "properties": {
+          "dest_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dest Dir"
+          },
+          "format": {
+            "default": "jpeg",
+            "enum": [
+              "jpeg",
+              "png"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "long_edge": {
+            "anyOf": [
+              {
+                "maximum": 30000.0,
+                "minimum": 64.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Long Edge"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              }
+            ],
+            "default": 95,
+            "title": "Quality"
+          },
+          "quality_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Tier"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "enum": [
+                  "original",
+                  "large",
+                  "medium",
+                  "small"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          }
+        },
+        "title": "CompositeExport",
+        "type": "object"
+      },
+      "CompositeFile": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "export_id": {
+            "title": "Export Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "jpeg",
+              "png"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "dblx_avg",
+              "dblx_bright",
+              "dblx_dark",
+              "dblx_screen",
+              "wide_diptych",
+              "clone_shot"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "export_id",
+          "filename",
+          "width",
+          "height",
+          "bytes",
+          "format",
+          "mode"
+        ],
+        "title": "CompositeFile",
+        "type": "object"
+      },
+      "CompositePatch": {
+        "additionalProperties": false,
+        "description": "只修改提供的字段。slot_a、slot_b 直接接受单片编辑字段，null 清除该片编辑。先同步源片，再应用本次修改。",
+        "properties": {
+          "border": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Border"
+          },
+          "creative": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creative"
+          },
+          "dual": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dual"
+          },
+          "expected_rev": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Rev"
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame"
+          },
+          "slot_a": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot A"
+          },
+          "slot_b": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot B"
+          },
+          "stamp": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stamp"
+          },
+          "sync_from_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "a",
+                  "b",
+                  "both"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync From Source"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "CompositePatch",
+        "type": "object"
+      },
+      "CompositeView": {
+        "properties": {
+          "border": {
+            "additionalProperties": true,
+            "title": "Border",
+            "type": "object"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "creative": {
+            "additionalProperties": true,
+            "title": "Creative",
+            "type": "object"
+          },
+          "dual": {
+            "$ref": "#/components/schemas/Dual"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "modified": {
+            "title": "Modified",
+            "type": "string"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "schema": {
+            "const": "gxr-studio/composite/1",
+            "title": "Schema",
+            "type": "string"
+          },
+          "sources": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/SlotView"
+              },
+              {
+                "$ref": "#/components/schemas/SlotView"
+              }
+            ],
+            "title": "Sources",
+            "type": "array"
+          },
+          "stamp": {
+            "additionalProperties": true,
+            "title": "Stamp",
+            "type": "object"
+          },
+          "thumb_url": {
+            "title": "Thumb Url",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "id",
+          "rev",
+          "created_at",
+          "modified",
+          "dual",
+          "sources",
+          "thumb_url"
+        ],
+        "title": "CompositeView",
+        "type": "object"
+      },
+      "CreateComposite": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "default": "dblx_avg",
+            "enum": [
+              "dblx_avg",
+              "dblx_bright",
+              "dblx_dark",
+              "dblx_screen",
+              "wide_diptych",
+              "clone_shot"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "source_a": {
+            "title": "Source A",
+            "type": "string"
+          },
+          "source_b": {
+            "title": "Source B",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "source_a",
+          "source_b"
+        ],
+        "title": "CreateComposite",
+        "type": "object"
+      },
       "CreativeRequest": {
         "additionalProperties": false,
         "description": "创意滤镜。省略强度时使用整数档位，强度为零时清除效果。",
@@ -238,6 +636,44 @@
           }
         },
         "title": "CropRequest",
+        "type": "object"
+      },
+      "Dual": {
+        "properties": {
+          "feather": {
+            "default": 0.014925373134328358,
+            "title": "Feather",
+            "type": "number"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "offset_a": {
+            "default": 0.0,
+            "title": "Offset A",
+            "type": "number"
+          },
+          "offset_b": {
+            "default": 0.0,
+            "title": "Offset B",
+            "type": "number"
+          },
+          "split": {
+            "default": 0.5,
+            "title": "Split",
+            "type": "number"
+          },
+          "swap": {
+            "default": false,
+            "title": "Swap",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "Dual",
         "type": "object"
       },
       "EditRequest": {
@@ -1542,6 +1978,61 @@
         "title": "SaveRecipeRequest",
         "type": "object"
       },
+      "SlotView": {
+        "properties": {
+          "capabilities": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Capabilities",
+            "type": "object"
+          },
+          "dng_sha256": {
+            "title": "Dng Sha256",
+            "type": "string"
+          },
+          "edit": {
+            "additionalProperties": true,
+            "title": "Edit",
+            "type": "object"
+          },
+          "jpg_sha256": {
+            "title": "Jpg Sha256",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "shot_id": {
+            "title": "Shot Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "changed",
+              "missing"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "thumb_url": {
+            "title": "Thumb Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shot_id",
+          "name",
+          "edit",
+          "status",
+          "capabilities",
+          "thumb_url"
+        ],
+        "title": "SlotView",
+        "type": "object"
+      },
       "UndoRequest": {
         "properties": {
           "batch_id": {
@@ -1912,6 +2403,433 @@
           }
         },
         "summary": "Card Summary"
+      }
+    },
+    "/api/composites": {
+      "get": {
+        "operationId": "list_composites_api_composites_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "$ref": "#/components/schemas/CompositeView"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response List Composites Api Composites Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Composites"
+      },
+      "post": {
+        "operationId": "create_composite_api_composites_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateComposite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompositeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Composite"
+      }
+    },
+    "/api/composites/{composite_id}": {
+      "delete": {
+        "operationId": "delete_composite_api_composites__composite_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "composite_id",
+            "required": true,
+            "schema": {
+              "title": "Composite Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Composite Api Composites  Composite Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Composite"
+      },
+      "get": {
+        "operationId": "get_composite_api_composites__composite_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "composite_id",
+            "required": true,
+            "schema": {
+              "title": "Composite Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompositeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Composite"
+      },
+      "put": {
+        "operationId": "update_composite_api_composites__composite_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "composite_id",
+            "required": true,
+            "schema": {
+              "title": "Composite Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompositePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompositeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Composite"
+      }
+    },
+    "/api/composites/{composite_id}/export": {
+      "post": {
+        "operationId": "export_composite_api_composites__composite_id__export_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "composite_id",
+            "required": true,
+            "schema": {
+              "title": "Composite Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompositeExport",
+                "default": {
+                  "format": "jpeg",
+                  "quality": 95
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompositeFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Composite"
+      }
+    },
+    "/api/composites/{composite_id}/render": {
+      "get": {
+        "operationId": "render_composite_api_composites__composite_id__render_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "composite_id",
+            "required": true,
+            "schema": {
+              "title": "Composite Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": "preview",
+              "enum": [
+                "thumb",
+                "preview",
+                "full"
+              ],
+              "title": "Size",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "default": "final",
+              "enum": [
+                "final",
+                "slot_a",
+                "slot_b"
+              ],
+              "title": "Stage",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Quality",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rev",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rev"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Render Composite"
+      },
+      "post": {
+        "operationId": "preview_composite_api_composites__composite_id__render_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "composite_id",
+            "required": true,
+            "schema": {
+              "title": "Composite Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": "preview",
+              "enum": [
+                "thumb",
+                "preview",
+                "full"
+              ],
+              "title": "Size",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "default": "final",
+              "enum": [
+                "final",
+                "slot_a",
+                "slot_b"
+              ],
+              "title": "Stage",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Quality",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompositePatch",
+                "default": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Composite"
       }
     },
     "/api/crop-presets": {
