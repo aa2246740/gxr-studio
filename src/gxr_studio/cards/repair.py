@@ -31,12 +31,14 @@ def _prepare_staged(path: Path, expected_sha: str, mtime_ns: int) -> bool:
         if not stat.S_ISREG(st.st_mode):
             return False
         digest = hashlib.sha256()
+        total = 0
         while True:
             block = os.read(fd, 1 << 20)
             if not block:
                 break
             digest.update(block)
-        if digest.hexdigest() != expected_sha:
+            total += len(block)
+        if total != st.st_size or digest.hexdigest() != expected_sha:
             return False
         if os.utime in os.supports_fd:
             os.utime(fd, ns=(mtime_ns, mtime_ns))
@@ -45,13 +47,18 @@ def _prepare_staged(path: Path, expected_sha: str, mtime_ns: int) -> bool:
         os.fsync(fd)
         st_after = os.fstat(fd)
         st_path = os.lstat(path)
-        return stat.S_ISREG(st_path.st_mode) and (
-            st_path.st_dev,
-            st_path.st_ino,
-            st_path.st_size,
-            st_path.st_mtime_ns,
-            st_path.st_ctime_ns,
-        ) == (st_after.st_dev, st_after.st_ino, st_after.st_size, st_after.st_mtime_ns, st_after.st_ctime_ns)
+        return (
+            (st_after.st_dev, st_after.st_ino, st_after.st_size) == (st.st_dev, st.st_ino, st.st_size)
+            and stat.S_ISREG(st_path.st_mode)
+            and (
+                st_path.st_dev,
+                st_path.st_ino,
+                st_path.st_size,
+                st_path.st_mtime_ns,
+                st_path.st_ctime_ns,
+            )
+            == (st_after.st_dev, st_after.st_ino, st_after.st_size, st_after.st_mtime_ns, st_after.st_ctime_ns)
+        )
     except OSError:
         return False
     finally:

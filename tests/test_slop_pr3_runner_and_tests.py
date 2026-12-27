@@ -8,7 +8,8 @@ PR #271 全部 17 项改动的真实回归锁分布（逐项核对，无虚报�
 - 其余 3 项由各自真实浏览器回归用例行为断言直接锁住调用处（位于 FULL_ONLY_BROWSER_FILES，full 档或按 nodeid 指定运行）：
   S2a-168（tests/test_mobile_desktop_stage_browser.py::test_desktop_curves_delete_with_mouse 断言 dragBack offMark/backMark）、
   S2a-126（tests/test_mobile_crop_fill_browser.py::test_mobile_crop_fill_no_gpu_gesture_photo_swap 无 WebGPU 手势换图）、
-  S2a-188（tests/test_mobile_editor_band_browser.py::test_mobile_editor_band 断言两视口实测 toolDeltas.crop > 1.0）。
+  S2a-188（tests/test_mobile_editor_band_browser.py::test_mobile_editor_band_photo_rect_reachability_and_behaviour
+  断言两视口实测 toolDeltas.crop > 1.0）。
 """
 
 from __future__ import annotations
