@@ -552,17 +552,24 @@ def _place_fresh(
             continue
         rel = f"{folder}/{stem}{Path(s.card_file.relpath).suffix}"
         dest = lib.abspath(rel)
-        if same.get(kind):
+        reused = bool(same.get(kind))
+        if reused:
             s.path.unlink()
         else:
             os.replace(s.path, dest)
-            progress.add(copied_files=1, bytes_copied=s.size)
         os.utime(dest, ns=(s.card_file.mtime_ns, s.card_file.mtime_ns))
-        run.note_placed(folder, dest.name)
         if _confirm_placed(lib, rel, s, progress):
+            if not reused:
+                progress.add(copied_files=1, bytes_copied=s.size)
+            run.note_placed(folder, dest.name)
             records.append(FileRecord(kind, rel, s.sha256, s.size, s.card_file.mtime_ns))
             verified.append(s)
         else:
+            if not reused:
+                try:
+                    dest.unlink(missing_ok=True)
+                except OSError:
+                    pass
             place_failed = True
     _fsync_dir(lib.abspath(folder))
     return records, verified, place_failed

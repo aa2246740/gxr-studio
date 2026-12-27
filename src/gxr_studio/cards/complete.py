@@ -15,6 +15,46 @@ from ..library import thumbs
 from ..library.store import FileRecord, ShotRecord, make_shot_id
 
 
+def _place_completed(
+    lib: Any,
+    imp: Any,
+    folder: str,
+    fresh: Any,
+    targets: dict[str, str],
+    landed: set[str],
+    progress: Any,
+    run: Any,
+) -> tuple[list[FileRecord], list[Any], bool]:
+    records: list[FileRecord] = []
+    verified: list[Any] = []
+    place_failed = False
+    for s in fresh:
+        rel = targets[s.card_file.kind]
+        dest = lib.abspath(rel)
+        reused = s.card_file.kind in landed
+        if reused:
+            s.path.unlink(missing_ok=True)
+        else:
+            os.replace(s.path, dest)
+        os.utime(dest, ns=(s.card_file.mtime_ns, s.card_file.mtime_ns))
+        if imp._confirm_placed(lib, rel, s, progress):
+            if not reused:
+                progress.add(copied_files=1, bytes_copied=s.size)
+            if hasattr(run, "note_placed"):
+                run.note_placed(folder, dest.name)
+            records.append(FileRecord(s.card_file.kind, rel, s.sha256, s.size, s.card_file.mtime_ns))
+            verified.append(s)
+        else:
+            if not reused:
+                try:
+                    dest.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            place_failed = True
+    imp._fsync_dir(lib.abspath(folder))
+    return records, verified, place_failed
+
+
 def complete_existing(
     lib: Any,
     card: Any,
@@ -76,25 +116,8 @@ def complete_existing(
     records = [
         FileRecord(k, v["relpath"], v["sha256"], v["size"], lib.abspath(v["relpath"]).stat().st_mtime_ns) for k, v in existing_files.items()
     ]
-    verified: list[Any] = []
-    place_failed = False
-    for s in fresh:
-        rel = targets[s.card_file.kind]
-        dest = lib.abspath(rel)
-        if s.card_file.kind in landed:
-            s.path.unlink(missing_ok=True)
-        else:
-            os.replace(s.path, dest)
-            progress.add(copied_files=1, bytes_copied=s.size)
-        os.utime(dest, ns=(s.card_file.mtime_ns, s.card_file.mtime_ns))
-        if hasattr(run, "note_placed"):
-            run.note_placed(folder, dest.name)
-        if imp._confirm_placed(lib, rel, s, progress):
-            records.append(FileRecord(s.card_file.kind, rel, s.sha256, s.size, s.card_file.mtime_ns))
-            verified.append(s)
-        else:
-            place_failed = True
-    imp._fsync_dir(lib.abspath(folder))
+    new_records, verified, place_failed = _place_completed(lib, imp, folder, fresh, targets, landed, progress, run)
+    records.extend(new_records)
     if place_failed:
         if not already_failed:
             progress.add(failed_shots=1)

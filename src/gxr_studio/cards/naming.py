@@ -54,17 +54,24 @@ def _sidecar_matches_shot(lib: Any, sc_path: Path, items: list[Any]) -> bool:
     return isinstance(src, dict) and src.get("dng_sha256") == want_dng and src.get("jpg_sha256") == want_jpg
 
 
+def _same_entry(a: Path, b: Path) -> bool:
+    try:
+        return a.samefile(b)
+    except OSError:
+        return False
+
+
 def conflicts(lib: Any, folder: str, stem: str, items: list[Any], stems: dict[str, set[str]] | None = None) -> tuple[bool, dict[str, bool]]:
     same: dict[str, bool] = {}
     conflict = False
-    incoming: dict[str, Any] = {}
+    incoming: dict[str, Path] = {}
     for s in items:
         ext = Path(s.card_file.relpath).suffix
         fname = f"{stem}{ext}"
-        incoming[fname] = s
         rel = f"{folder}/{fname}"
         dest = lib.abspath(rel)
-        if not os.path.lexists(dest):
+        incoming[fname.lower()] = dest
+        if not dest.exists():
             same[s.card_file.kind] = False
             continue
         existing = lib.current_sha(rel)  # 按磁盘上现在的内容；不在图库里的（链接到卡上）、读不准的都不算"同内容"
@@ -75,15 +82,23 @@ def conflicts(lib: Any, folder: str, stem: str, items: list[Any], stems: dict[st
     if conflict:
         return True, same
     want_sc = f"{stem}{sc.SUFFIX}"
+    want_sc_path = lib.abspath(f"{folder}/{want_sc}")
     existing_names = set((stems or {}).get(stem.lower(), ()))
-    if os.path.lexists(lib.abspath(f"{folder}/{want_sc}")):
+    if want_sc_path.exists():
         existing_names.add(want_sc)
     for name in existing_names:
-        if name.lower().endswith(sc.SUFFIX):
-            if name != want_sc or not _sidecar_matches_shot(lib, lib.abspath(f"{folder}/{name}"), items):
+        entry_path = lib.abspath(f"{folder}/{name}")
+        if not entry_path.exists():
+            continue  # 悬空链接交给目标路径 check_write / os.replace 处理，不留在目录里拖垮重建
+        low = name.lower()
+        if low.endswith(sc.SUFFIX):
+            same_sc = name == want_sc or (low == want_sc.lower() and _same_entry(entry_path, want_sc_path))
+            if not same_sc or not _sidecar_matches_shot(lib, entry_path, items):
                 return True, same
-        elif name not in incoming:
-            return True, same
+        else:
+            inc_path = incoming.get(low)
+            if inc_path is None or (name != inc_path.name and not _same_entry(entry_path, inc_path)):
+                return True, same
     return False, same
 
 

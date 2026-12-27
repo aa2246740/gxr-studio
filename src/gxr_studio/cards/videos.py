@@ -66,13 +66,20 @@ def import_video(lib: Any, card: Any, cf: CardFile, opts: Any, progress: Any, ca
         s.path.unlink()
     else:
         os.replace(s.path, dest)
-        progress.add(copied_files=1, bytes_copied=s.size)
     os.utime(dest, ns=(cf.mtime_ns, cf.mtime_ns))
     placed_ok = imp._confirm_placed(lib, rel, s, progress)
-    imp._fsync_dir(dest.parent)
     if not placed_ok:
+        if not same:
+            try:
+                dest.unlink(missing_ok=True)
+            except OSError:
+                pass
+        imp._fsync_dir(dest.parent)
         progress.add(failed_shots=1)
         return
+    if not same:
+        progress.add(copied_files=1, bytes_copied=s.size)
+    imp._fsync_dir(dest.parent)
     lib.commit_video(rel, sha, s.size, cf.mtime_ns, seen, seen2)
     lib.log(
         {

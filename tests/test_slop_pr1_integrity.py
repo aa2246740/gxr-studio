@@ -149,6 +149,26 @@ def test_bx01_negative_controls_pair_completion_and_crash_recovery(tmp_path: Pat
     recovered = [s for s in lib.list_shots(limit=100) if s["name"].startswith("R0000401")]
     assert len(recovered) == 1 and recovered[0]["name"] == "R0000401"
 
+    # 3) 不区分大小写卷上仅有大小写差别的同内容文件直接复用，不加冲突后缀
+    vol_case = tmp_path / "vol_case"
+    src_case = _write_card_jpg(vol_case / "CARD_CASE", "DCIM/100RICOH/R0000402.JPG", seed=52)
+    low_target = lib.abspath("2026/2026-10-20/r0000402.jpg")
+    low_target.write_bytes(src_case.read_bytes())
+    if low_target.with_name("R0000402.JPG").exists():
+        p_case = run_import(lib, _one_card(vol_case), ImportOptions(**OPTS))
+        assert p_case.imported_shots == 1 and p_case.copied_files == 0
+        got = [s for s in lib.list_shots(limit=100) if s["name"].lower().startswith("r0000402")]
+        assert len(got) == 1 and got[0]["name"] == "R0000402"
+
+    # 4) 指向图库内不存在目标的悬空链接会被新导入替换，不遗留给 rebuild
+    vol_link = tmp_path / "vol_link"
+    _write_card_jpg(vol_link / "CARD_LINK", "DCIM/100RICOH/R0000403.JPG", seed=53)
+    dangling = lib.abspath("2026/2026-10-20/R0000403.JPG")
+    dangling.symlink_to(lib.abspath("2026/2026-10-20/does-not-exist.JPG"))
+    p_link = run_import(lib, _one_card(vol_link), ImportOptions(**OPTS))
+    assert p_link.imported_shots == 1 and not dangling.is_symlink() and dangling.is_file()
+    assert lib.rebuild().shots == lib.count()
+
 
 # ---- BS-02: 修复后读回校验失败不得计为修好、不得写 restored 日志 ----------------------
 
@@ -214,12 +234,15 @@ def test_bs03_confirm_placed_failure_blocks_import_complete_and_video(tmp_path: 
     p1 = run_import(lib, _one_card(vol1), ImportOptions(**OPTS))
     assert "DCIM/100RICOH/R0000601.JPG" in p1.verify_failed
     assert "DCIM/100RICOH/R0000602.AVI" in p1.verify_failed
-    assert p1.imported_shots == 0 and p1.imported_videos == 0 and p1.failed_shots == 2
+    assert p1.imported_shots == 0 and p1.imported_videos == 0 and p1.failed_shots == 2 and p1.copied_files == 0
     assert lib.count() == 0 and lib.video_count() == 0
+    assert not lib.abspath("2026/2026-10-20/R0000601.JPG").exists()
+    assert not lib.abspath("2026/2026-10-20/R0000602.AVI").exists()
+    assert lib.rebuild().shots == 0 and lib.video_count() == 0
     assert not [e for e in lib.read_log() if e.get("type") == "shot" and e.get("status") == "imported"]
     assert not [e for e in lib.read_log() if e.get("type") == "video" and e.get("status") == "imported"]
 
-    # 2) 补全现有半张照片时放回后校验失败
+    # 2) 补全现有半张照片时放回后校验失败：清理新放的坏文件，rebuild 不混入且下次重试可成功补全
     monkeypatch.setattr(lib, "note_verified", real_note)
     vol2 = tmp_path / "vol2"
     _write_card_jpg(vol2 / "CARD2", "DCIM/100RICOH/R0000603.JPG", seed=72)
@@ -238,12 +261,20 @@ def test_bs03_confirm_placed_failure_blocks_import_complete_and_video(tmp_path: 
     monkeypatch.setattr(lib, "note_verified", fail_verify)
     p2 = run_import(lib, c2, ImportOptions(**OPTS))
     assert p2.verify_failed == ["DCIM/100RICOH/R0000603.DNG"]
-    assert p2.completed_shots == 0 and p2.failed_shots == 1
+    assert p2.completed_shots == 0 and p2.failed_shots == 1 and p2.copied_files == 0
+    assert not lib.abspath("2026/2026-10-20/R0000603.DNG").exists()
     (only_shot,) = lib.list_shots(limit=10)
     assert set(only_shot["files"]) == {"jpg"}
     assert not [e for e in lib.read_log() if e.get("type") == "shot" and e.get("status") == "completed"]
+    # rebuild 不会收进已清理的坏 DNG，且恢复正常后重试能补全成 DNG+JPG
+    assert lib.rebuild().shots == 1
+    assert set(lib.list_shots(limit=10)[0]["files"]) == {"jpg"}
+    monkeypatch.setattr(lib, "note_verified", real_note)
+    p2_ok = run_import(lib, c2, ImportOptions(**OPTS))
+    assert p2_ok.completed_shots == 1 and p2_ok.failed_shots == 0
+    assert set(lib.list_shots(limit=10)[0]["files"]) == {"dng", "jpg"}
 
-    # 3) 新建 DNG+JPG 一对时仅 DNG 校验失败：只提交已校验的 JPG 并记 failed_shots=1
+    # 3) 新建 DNG+JPG 一对时仅 DNG 校验失败：清理坏 DNG、只提交已校验的 JPG 并记 failed_shots=1
     vol3 = tmp_path / "vol3"
     _write_card_jpg(vol3 / "CARD3", "DCIM/100RICOH/R0000604.JPG", seed=74)
     _write_card_dng(vol3 / "CARD3", "DCIM/100RICOH/R0000604.DNG", seed=75)
@@ -256,9 +287,21 @@ def test_bs03_confirm_placed_failure_blocks_import_complete_and_video(tmp_path: 
     monkeypatch.setattr(lib, "note_verified", fail_dng_only)
     p3 = run_import(lib, _one_card(vol3), ImportOptions(**OPTS))
     assert p3.verify_failed == ["DCIM/100RICOH/R0000604.DNG"]
-    assert p3.failed_shots == 1 and p3.imported_shots == 1
+    assert p3.failed_shots == 1 and p3.imported_shots == 1 and p3.copied_files == 1
+    assert not lib.abspath("2026/2026-10-20/R0000604.DNG").exists()
     s4 = next(s for s in lib.list_shots(limit=10) if s["name"] == "R0000604")
     assert set(s4["files"]) == {"jpg"}
+
+    # 4) 负对照：目标位原本已有同内容文件（same=True）时，即便 note_verified 失败也不得删除原有文件
+    vol4 = tmp_path / "vol4"
+    src4 = _write_card_jpg(vol4 / "CARD4", "DCIM/100RICOH/R0000605.JPG", seed=76)
+    existing4 = lib.abspath("2026/2026-10-20/R0000605.JPG")
+    existing4.parent.mkdir(parents=True, exist_ok=True)
+    existing4.write_bytes(src4.read_bytes())
+    monkeypatch.setattr(lib, "note_verified", lambda _rel, _sha: False)
+    p4 = run_import(lib, _one_card(vol4), ImportOptions(**OPTS))
+    assert p4.verify_failed == ["DCIM/100RICOH/R0000605.JPG"] and p4.failed_shots == 1 and p4.imported_shots == 0
+    assert existing4.exists() and existing4.read_bytes() == src4.read_bytes()
 
 
 # ---- S6-122: 空 frame / 异常 source/import / 未来 schema 不应中断整库重建 ------------
@@ -279,9 +322,13 @@ def test_s6_122_null_frame_corrupt_source_and_future_schema_do_not_crash_rebuild
     d1["frame"] = None
     p1.write_text(json.dumps(d1), encoding="utf-8")
 
-    # 2) source 为 null：走损坏备份路径并重建
+    # 2) source / import 为 null：schema 1 走损坏备份路径并重建
     p2 = lib.sidecar_path_for(by_name["R0000702"])
     d2 = json.loads(p2.read_text(encoding="utf-8"))
+    d2_imp = {**d2, "import": None}
+    p2.write_text(json.dumps(d2_imp), encoding="utf-8")
+    with pytest.raises(sc.SidecarCorrupt):
+        sc.read(p2)
     d2["source"] = None
     p2.write_text(json.dumps(d2), encoding="utf-8")
     with pytest.raises(sc.SidecarCorrupt):
