@@ -11,7 +11,7 @@ use gxr_finish::ink::{
 use gxr_finish::raster::logo::KeyMode;
 use gxr_raw::{CoreError, Json};
 
-use crate::common::{self, Failure, Output};
+use crate::common::{self, Failure, Output, opt_option as opt_str};
 
 pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
     let json = match command {
@@ -143,14 +143,6 @@ fn read_image_npy(path: &str, mode_override: Option<&str>) -> Result<InkImage, F
         None => inferred_mode,
     };
     InkImage::from_vec(mode, w, h, npy.data).map_err(Failure::Core)
-}
-
-fn opt_str<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, Failure> {
-    if args.iter().any(|a| a == name) {
-        Ok(Some(common::option(args, name)?))
-    } else {
-        Ok(None)
-    }
 }
 
 fn read_ops_text(args: &[String]) -> Result<String, Failure> {

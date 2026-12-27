@@ -3,28 +3,16 @@
 
 from __future__ import annotations
 
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
+from support.node_test import run_node_ts_or_skip
 
 REPO = Path(__file__).resolve().parents[1]
 DRIVER = REPO / "tests" / "support" / "mobile_desktop_import_unit.mjs"
 
 
 def test_mobile_desktop_import_unit() -> None:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is required")
-    result = subprocess.run(
-        [node, "--experimental-strip-types", "--test", str(DRIVER)],
-        cwd=REPO,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    result = run_node_ts_or_skip(REPO, (DRIVER,), timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ℹ fail 0" in result.stdout or "# fail 0" in result.stdout, result.stdout
     assert "ℹ pass 13" in result.stdout or "# pass 13" in result.stdout, result.stdout

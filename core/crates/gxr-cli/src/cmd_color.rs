@@ -16,7 +16,7 @@ use gxr_color::{
 };
 use gxr_raw::Json;
 
-use crate::common::{Failure, Output, option};
+use crate::common::{Failure, Output, opt_option as optional, option};
 
 pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
     match command {
@@ -362,15 +362,6 @@ fn resolve_cmd(args: &[String]) -> Result<Output, Failure> {
     }
     let recipe = read_bounded(option(args, "--recipe")?, MAX_JSON_BYTES)?;
     resolve_out(resolve_recipe_json(&dat, library.as_deref(), &recipe))
-}
-
-fn optional<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, Failure> {
-    let Some(at) = args.iter().position(|a| a == name) else {
-        return Ok(None);
-    };
-    args.get(at + 1)
-        .map(|s| Some(s.as_str()))
-        .ok_or_else(|| Failure::Usage(format!("{name} needs a value")))
 }
 
 fn read_bin(path: &str) -> Result<Vec<u8>, Failure> {

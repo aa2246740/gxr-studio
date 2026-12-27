@@ -10,7 +10,7 @@ use gxr_lut::{
 };
 use gxr_raw::{CoreError, Dng, Json};
 
-use crate::common::{self, Failure, Output};
+use crate::common::{self, Failure, Output, opt_option as opt_maybe};
 
 pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
     let json = match command {
@@ -31,17 +31,6 @@ pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
 
 fn has_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
-}
-
-fn opt_maybe<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, Failure> {
-    let Some(at) = args.iter().position(|a| a == name) else {
-        return Ok(None);
-    };
-    let val = args
-        .get(at + 1)
-        .map(String::as_str)
-        .ok_or_else(|| Failure::Usage(format!("{name} needs a value")))?;
-    Ok(Some(val))
 }
 
 fn parse_space_arg(raw_arg: &str) -> Result<RenderSpec, Failure> {
