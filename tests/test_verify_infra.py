@@ -278,8 +278,13 @@ def test_ci_channels_cover_all_exclusive_and_gpu_tests_in_gate_and_full() -> Non
 
     mac = jobs["macos-gpu-verify"]
     assert mac.get("needs") == "core-and-mobile" or "core-and-mobile" in (mac.get("needs") or [])
+    assert int(mac.get("timeout-minutes", 0)) <= 20, "macos-gpu-verify must respect the 20m redline"
+    assert any(
+        step.get("with", {}).get("name") == "mobile-wasm-dist" and step.get("with", {}).get("path") == "mobile" for step in mac["steps"]
+    ), "mobile-wasm-dist download must extract into path: mobile (upload-artifact strips shared mobile/ prefix)"
     mac_text = "\n".join(str(step) for step in mac["steps"])
-    assert "mobile-wasm-dist" in mac_text
+    assert "test -f mobile/src/wasm-pkg/gxr_wasm.js" in mac_text
+    assert "test -f mobile/dist/index.html" in mac_text
     assert "pnpm -C mobile install --frozen-lockfile" in mac_text
     assert "macos_ci_files" in mac_text
     assert any(step.get("env", {}).get("GXR_REQUIRE_GPU_TEST") == "1" for step in mac["steps"])

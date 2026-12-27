@@ -316,7 +316,7 @@ jobs:
     name: macOS WebGPU & exclusive checks
     needs: core-and-mobile
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -331,11 +331,19 @@ jobs:
           node-version: "24"
           cache: pnpm
           cache-dependency-path: mobile/pnpm-lock.yaml
+      # upload-artifact@v7 以 mobile/src/wasm-pkg 与 mobile/dist 的最近共同父目录 mobile/ 为根，
+      # 下载必须显式指定 path: mobile，才能落回仓库根下的 mobile/src/wasm-pkg 与 mobile/dist。
       - uses: actions/download-artifact@v8
         with:
           name: mobile-wasm-dist
+          path: mobile
       - run: uv sync --frozen
       - run: pnpm -C mobile install --frozen-lockfile
+      - name: Verify mobile WASM and dist prerequisites
+        run: |
+          test -f mobile/src/wasm-pkg/gxr_wasm.js
+          test -f mobile/dist/index.html
+          test -d mobile/node_modules
       # 动态收集当前档位（gate/full）全部 exclusive 用例与 WebGPU/macOS 显卡测试文件，避免手写名单漏收。
       # 跨平台 WASM（mobile/src/wasm-pkg）与 mobile/dist 经 mobile-wasm-dist 就绪，mobile/node_modules 经 pnpm 安装。
       # 托管 GitHub runner 上未预装 ~/.codex/playwright-runtime 与私有 captures/ 样本，且不私装浏览器：
