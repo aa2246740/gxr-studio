@@ -10,7 +10,7 @@ import { copyFrom, groupsPresent, planOne, type Clip, type Editable, type Env, t
 import type { GroupId } from './paste_text';
 
 /** 「同上一张」与 ⌘C 默认带上的非裁剪组顺序（永远不包含 geometry 与 crop）。 */
-export const NON_CROP_GROUPS: readonly GroupId[] = ['recipe', 'adjust', 'frame', 'stamp'];
+export const NON_CROP_GROUPS: readonly GroupId[] = ['recipe', 'adjust', 'frame', 'stamp', 'creative'];
 
 const NON_CROP_SET: ReadonlySet<GroupId> = new Set(NON_CROP_GROUPS);
 
@@ -84,6 +84,7 @@ function groupLabels(clip: Pick<Clip, 'recipe' | 'lut'>, group: GroupId): string
   if (group === 'geometry') return ['几何'];
   if (group === 'crop') return ['裁剪'];
   if (group === 'frame') return ['边框'];
+  if (group === 'creative') return ['创意效果'];
   return ['时间戳'];
 }
 

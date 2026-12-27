@@ -2,7 +2,7 @@
 // 全部照桌面 `web/assets/paste_core.js`、`paste_batch.js`、`paste_edits.js` 的原话；测试读桌面的源码逐句核对，
 // 桌面改了字这里的测试就会失败。纯函数，不碰界面，Node 测试直接跑。
 
-export type GroupId = 'recipe' | 'adjust' | 'geometry' | 'crop' | 'frame' | 'stamp';
+export type GroupId = 'recipe' | 'adjust' | 'geometry' | 'crop' | 'frame' | 'stamp' | 'creative';
 
 /** `PASTE_GROUPS`：[id, 名称, 说明]。前两组默认勾上。 */
 export const PASTE_GROUPS: ReadonlyArray<readonly [GroupId, string, string]> = [
@@ -12,6 +12,7 @@ export const PASTE_GROUPS: ReadonlyArray<readonly [GroupId, string, string]> = [
   ['crop', '裁剪', '比例和裁剪框'],
   ['frame', '边框', '边框样式、成品比例'],
   ['stamp', '时间戳', '日期或文字戳'],
+  ['creative', '创意效果', '柔光、光晕或漏光的档位、强度和种子'],
 ];
 export const DEFAULT_GROUPS: GroupId[] = ['recipe', 'adjust'];
 /** 和桌面同一个键：勾选记在这台设备的浏览器里。 */

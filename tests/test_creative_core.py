@@ -322,3 +322,173 @@ def test_selective_paste_and_undo(editor) -> None:
     assert client.post("/api/edits/paste", json={**body, "source": {"creative": {"seed": 0}}}).status_code == 422
     assert client.post("/api/edits/paste", json={**body, "source": {"creative": None}}).status_code == 200
     assert client.get(target).json()["creative"] is None
+
+
+def test_halfframe_singles_and_both_export_keep_creative(settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from gxr_studio import halfframe_export as hfe
+    from gxr_studio.library.store import Library
+    from gxr_studio.render.service import RenderService
+
+    lib = Library(settings.library_dir)
+    lib.open()
+    try:
+        render = RenderService(settings.home_dir, lib)
+        s1_rgb = np.full((120, 80, 3), 24, dtype=np.uint8)
+        s2_rgb = np.full((120, 80, 3), 40, dtype=np.uint8)
+        dip_rgb = np.full((120, 166, 3), 32, dtype=np.uint8)
+        day_dir = settings.library_dir / "2026-01-01"
+        day_dir.mkdir(parents=True, exist_ok=True)
+        for name, arr in (("R0000001.JPG", s1_rgb), ("R0000002.JPG", dip_rgb)):
+            Image.fromarray(arr, "RGB").save(day_dir / name, format="JPEG", quality=95)
+        labels = {"kind": "original", "label": "original", "text": "原图", "id": "camera-jpg", "tag": "", "description": "pair", "detail": ""}
+        parts = hfe.PairExportParts(
+            diptych=dip_rgb,
+            single1=s1_rgb,
+            single2=s2_rgb,
+            from_raw=False,
+            labels=labels,
+            first_labels=labels,
+            second_labels=labels,
+        )
+        fake_h1 = {"shot_id": "pair-1", "name": "R0000001", "files": {"jpg": {"relpath": "2026-01-01/R0000001.JPG"}}}
+        fake_shot = {"shot_id": "pair-2", "name": "R0000002", "files": {"jpg": {"relpath": "2026-01-01/R0000002.JPG"}}}
+        monkeypatch.setattr(hfe, "render_pair_export_parts", lambda *a, **kw: parts)
+        monkeypatch.setattr(hfe, "pair_half_shots", lambda _shot: (fake_h1, fake_shot))
+        spec = Creative("light_leak", level=3, seed=77)
+        edit = EditState(creative=spec)
+        expected1 = apply_creative_rgb(s1_rgb, spec)
+        expected2 = apply_creative_rgb(s2_rgb, spec)
+        expected_dip = apply_creative_rgb(dip_rgb, spec)
+        assert not np.array_equal(expected1, s1_rgb)
+        assert not np.array_equal(expected2, s2_rgb)
+
+        for mode in ("singles", "both"):
+            dest = tmp_path / f"out_{mode}"
+            entries = hfe.export_pair_finish(
+                render,
+                lib,
+                fake_shot,
+                edit,
+                {},
+                dest,
+                [],
+                quality=95,
+                long_edge=None,
+                fmt="png",
+                mode=mode,
+            )
+            by_role = {role: result for _sid, role, result in entries}
+            with Image.open(by_role["first"].path) as im1, Image.open(by_role["second"].path) as im2:
+                np.testing.assert_array_equal(np.asarray(im1), expected1)
+                np.testing.assert_array_equal(np.asarray(im2), expected2)
+            if mode == "both":
+                with Image.open(by_role["diptych"].path) as imd:
+                    np.testing.assert_array_equal(np.asarray(imd), expected_dip)
+    finally:
+        lib.close()
+
+
+def test_mobile_creative_draft_paste_history_thumb_and_wasm_finish() -> None:
+    import subprocess
+    import textwrap
+
+    node_script = textwrap.dedent(
+        """
+        import assert from 'node:assert/strict';
+        import fs from 'node:fs';
+        import { registerHooks } from 'node:module';
+        import path from 'node:path';
+        import { pathToFileURL } from 'node:url';
+
+        registerHooks({
+          resolve(spec, ctx, next) {
+            try { return next(spec, ctx); } catch (err) {
+              if (spec.startsWith('.') && !/\\.[a-z]+$/.test(spec)) return next(`${spec}.ts`, ctx);
+              throw err;
+            }
+          },
+        });
+
+        const root = process.cwd();
+        const lib = (name) => pathToFileURL(path.join(root, 'mobile/src/lib', name)).href;
+        const { normalizeCreative } = await import(lib('creative_spec.ts'));
+        const { hasVisualEdits, visualEditSignature } = await import(lib('edited_thumb_key.ts'));
+        const { buildDraftEntry, applyDraftToPhoto } = await import(lib('edit_drafts.ts'));
+        const { copyFrom, pasteOne, restore } = await import(lib('paste.ts'));
+        const { EditorHistory } = await import(lib('editor_history.ts'));
+        const wasmMod = await import(pathToFileURL(path.join(root, 'mobile/src/wasm-pkg/gxr_wasm.js')).href);
+        await wasmMod.default({ module_or_path: fs.readFileSync(path.join(root, 'mobile/src/wasm-pkg/gxr_wasm_bg.wasm')) });
+
+        const zeroKnobs = () => ({
+          exposure_ev: 0, contrast: 0, highlight: 0, shadow: 0, whites: 0, black_point: 0,
+          warm: 0, tint: 0, saturation: 0, vibrance: 0, texture: 0, clarity: 0, dehaze: 0,
+          denoise_luma: 0, denoise_chroma: 0, vignette: 0,
+        });
+        const mkPhoto = (id, creative = null) => ({
+          id, stem: id, version: 1, rev: 0,
+          jpg: { size: 10, lastModified: 1 }, dng: null,
+          choice: null, levels: new Map(), memory: new Map(), lut: null,
+          knobs: zeroKnobs(), curve: null, creative,
+          geometry: { straighten: 0 }, crop: null,
+          border: { style: 'none' }, stamp: { enabled: false },
+        });
+
+        const spec = normalizeCreative({ kind: 'light_leak', level: 3, seed: 42 });
+        assert.deepEqual(spec, { kind: 'light_leak', level: 3, seed: 42 });
+        assert.equal(normalizeCreative({ kind: 'hdf', strength: 0 }), null);
+
+        // 1) Thumb signature & hasVisualEdits
+        const pPlain = mkPhoto('p1', null);
+        const pLeak = mkPhoto('p1', spec);
+        assert.equal(hasVisualEdits(pPlain), false);
+        assert.equal(hasVisualEdits(pLeak), true);
+        assert.notEqual(visualEditSignature(pPlain, 1), visualEditSignature(pLeak, 1));
+
+        // 2) Draft round-trip
+        const draft = buildDraftEntry(pLeak, 1000);
+        assert.deepEqual(draft.creative, spec);
+        const restored = mkPhoto('p1', null);
+        assert.equal(applyDraftToPhoto(restored, draft), true);
+        assert.deepEqual(restored.creative, spec);
+
+        // 3) Selective paste + undo
+        const { clip, copied } = copyFrom(pLeak, 'p1', ['creative']);
+        assert.deepEqual(copied, ['creative']);
+        const target = mkPhoto('p2', null);
+        const env = { listed: () => true, recipeWithoutRaw: false };
+        const { outcome, before } = pasteOne({ photo: target, raw: false, unit: null }, clip, ['creative'], env);
+        assert.equal(outcome.status, 'applied');
+        assert.deepEqual(target.creative, spec);
+        assert.equal(restore(target, { rev: outcome.rev, before }), 'restored');
+        assert.equal(target.creative, null);
+
+        // 4) History stack tracks creative
+        const hist = new EditorHistory();
+        const hPhoto = mkPhoto('p3', null);
+        hist.ensureBase(1, hPhoto);
+        hPhoto.creative = spec;
+        assert.equal(hist.record(1, hPhoto), true);
+        assert.equal(hist.undo(1, hPhoto).changed, true);
+        assert.equal(hPhoto.creative, null);
+        assert.equal(hist.redo(1, hPhoto).changed, true);
+        assert.deepEqual(hPhoto.creative, spec);
+
+        // 5) WASM finish_array applies creative on final/uncropped and skips original
+        const w = 64, h = 48;
+        const rgb = new Uint8Array(w * h * 3).fill(28);
+        const orig = wasmMod.finish_array(rgb, w, h, JSON.stringify({ creative: spec }), JSON.stringify({ stage: 'original' })).rgb();
+        const fin = wasmMod.finish_array(rgb, w, h, JSON.stringify({ creative: spec }), JSON.stringify({ stage: 'final' })).rgb();
+        const direct = wasmMod.apply_creative_rgb(rgb, w, h, JSON.stringify(spec));
+        assert.deepEqual(Array.from(orig), Array.from(rgb));
+        assert.deepEqual(Array.from(fin), Array.from(direct));
+        assert.notDeepEqual(Array.from(fin), Array.from(rgb));
+        """
+    )
+    res = subprocess.run(
+        ["node", "--experimental-strip-types", "--input-type=module", "-e", node_script],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr

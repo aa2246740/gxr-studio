@@ -81,12 +81,8 @@ export function curveJson(curves: CurveMap | null | undefined): CurveMap | null 
   return Object.keys(out).length ? out : null;
 }
 
-export interface CreativeSpec {
-  kind: 'none' | 'hdf' | 'halation' | 'light_leak';
-  level?: 1 | 2 | 3;
-  strength?: number | null;
-  seed?: number;
-}
+import { normalizeCreative, type CreativeSpec } from './creative_spec.ts';
+export { normalizeCreative, type CreativeSpec };
 
 /** 拼请求要的那部分照片状态。 */
 export interface RequestPhoto {
@@ -299,10 +295,8 @@ export function buildSide(photo: RequestPhoto, cards: readonly Card[]): Record<s
   if (adjust) side.adjust = adjust;
   const curve = curveJson(photo.curve);
   if (curve) side.curve = curve;
-  const creative = photo.creative;
-  if (creative && creative.kind !== 'none' && creative.strength !== 0) {
-    side.creative = { ...creative };
-  }
+  const creative = normalizeCreative(photo.creative);
+  if (creative) side.creative = creative;
   const geom = photo.geometry ? geometrySidecar(photo.geometry.straighten) : null;
   if (geom) side.geometry = geom;
   if (photo.crop) side.crop = cloneCrop(photo.crop);

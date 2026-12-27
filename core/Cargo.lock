@@ -134,6 +134,7 @@ version = "0.1.0"
 dependencies = [
  "gxr-camdata",
  "gxr-color",
+ "gxr-creative",
  "gxr-export",
  "gxr-finish",
  "gxr-frame",

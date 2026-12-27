@@ -1,5 +1,7 @@
 // 成片缩略图视觉签名与带字节上限的通用 LRU 缓存（纯逻辑，不碰 DOM/WASM，Node 测试可直接导入）。
 
+import { normalizeCreative, type CreativeSpec } from './creative_spec.ts';
+
 const KNOB_KEYS = [
   'exposure_ev',
   'contrast',
@@ -31,6 +33,7 @@ export interface VisualThumbPhoto {
   lut: string | null;
   knobs: Readonly<Partial<Record<KnobKey, number>>>;
   curve?: { master?: CurvePts; r?: CurvePts; g?: CurvePts; b?: CurvePts } | null;
+  creative?: CreativeSpec | null;
   geometry?: { straighten: number } | null;
   crop?: { preset: string; rect: readonly [number, number, number, number]; angle_deg: number } | null;
 }
@@ -78,6 +81,7 @@ export function hasVisualEdits(photo: VisualThumbPhoto, lutToken?: string | null
     if (Math.abs(Number(photo.knobs[k] ?? 0) || 0) > 1e-6) return true;
   }
   if (normalizedCurve(photo.curve) !== null) return true;
+  if (normalizeCreative(photo.creative) !== null) return true;
   if (Math.abs(photo.geometry?.straighten ?? 0) > 1e-4) return true;
   return isCropModified(photo.crop);
 }
@@ -107,6 +111,7 @@ export function visualEditSignature(photo: VisualThumbPhoto, bookGen: number, lu
       ]
     : null;
   const activeLut = resolveActiveLut(photo, lutToken);
+  const creative = normalizeCreative(photo.creative);
   return JSON.stringify([
     bookGen,
     photo.choice ? [photo.choice.unit, photo.choice.id] : null,
@@ -115,6 +120,7 @@ export function visualEditSignature(photo: VisualThumbPhoto, bookGen: number, lu
     activeLut,
     knobs,
     normalizedCurve(photo.curve),
+    creative ? [creative.kind, creative.level ?? 2, creative.strength ?? null, creative.seed ?? null] : null,
     Number(photo.geometry?.straighten ?? 0) || 0,
     crop,
   ]);

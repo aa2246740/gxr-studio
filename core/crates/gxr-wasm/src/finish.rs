@@ -2,8 +2,11 @@
 
 use wasm_bindgen::prelude::{JsValue, wasm_bindgen};
 
+use gxr_creative::apply_creative_rgb as run_creative_rgb;
+use gxr_export::creative::parse_creative;
 use gxr_finish::raster::logo::KeyMode;
 use gxr_finish::{draw_frame_canvas_u64, finish_array_u64, fit_logo_json, prepare_logo_key};
+use gxr_frame::{Val, parse_json as parse_frame_json};
 use gxr_raw::{CoreError, error_json};
 
 fn rejected(err: CoreError) -> JsValue {
@@ -110,6 +113,29 @@ impl KeyedLogo {
     }
 }
 
+fn is_original_stage(options_json: &str) -> bool {
+    let trimmed = options_json.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let Ok(val) = parse_frame_json(trimmed.as_bytes()) else {
+        return false;
+    };
+    matches!(val.get("stage"), Some(Val::Str(stage)) if stage == "original")
+}
+
+fn creative_from_edit(edit_json: &str) -> Result<gxr_creative::CreativeSpec, CoreError> {
+    let trimmed = edit_json.trim();
+    if trimmed.is_empty() {
+        return Ok(gxr_creative::CreativeSpec::default());
+    }
+    let val = parse_frame_json(trimmed.as_bytes())?;
+    match val.get("creative") {
+        None | Some(Val::Null) => Ok(gxr_creative::CreativeSpec::default()),
+        Some(raw) => parse_creative(raw),
+    }
+}
+
 /// Port of `finish/compose.py:finish_unframed` (without `apply_stamp` or `HdrTrack`).
 #[wasm_bindgen]
 pub fn finish_array(
@@ -119,8 +145,12 @@ pub fn finish_array(
     edit_json: &str,
     options_json: &str,
 ) -> Result<FinishImage, JsValue> {
-    let res = finish_array_u64(rgb, u64::from(w), u64::from(h), edit_json, options_json)
+    let mut res = finish_array_u64(rgb, u64::from(w), u64::from(h), edit_json, options_json)
         .map_err(rejected)?;
+    let creative = creative_from_edit(edit_json).map_err(rejected)?;
+    if !creative.is_identity() && !is_original_stage(options_json) {
+        run_creative_rgb(&mut res.rgb, res.width, res.height, &creative);
+    }
     let report = format!("{}\n", res.report_json().render());
     let height =
         u32::try_from(res.height).map_err(|_| rejected(gxr_finish::geometry::bounds::too_big()))?;
@@ -133,6 +163,25 @@ pub fn finish_array(
         header: res.header,
         report,
     })
+}
+
+/// Standalone creative filter pass on an RGB uint8 buffer for preview fallback and thumbnails.
+#[wasm_bindgen]
+pub fn apply_creative_rgb(rgb: &[u8], w: u32, h: u32, spec_json: &str) -> Result<Vec<u8>, JsValue> {
+    let expected = (w as usize)
+        .checked_mul(h as usize)
+        .and_then(|pixels| pixels.checked_mul(3))
+        .ok_or_else(|| rejected(gxr_finish::geometry::bounds::too_big()))?;
+    if rgb.len() != expected {
+        return Err(rejected(CoreError::new("bad_image", "图像尺寸不匹配")));
+    }
+    let val = parse_frame_json(spec_json.as_bytes()).map_err(rejected)?;
+    let spec = parse_creative(&val).map_err(rejected)?;
+    let mut out = rgb.to_vec();
+    if !spec.is_identity() {
+        run_creative_rgb(&mut out, w as usize, h as usize, &spec);
+    }
+    Ok(out)
 }
 
 /// Port of `finish/frame_paint.py:background` + `finish/frame.py:draw_frame` (`photo` paste only).

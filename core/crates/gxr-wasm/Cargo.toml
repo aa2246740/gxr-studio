@@ -14,6 +14,7 @@ gxr-math.workspace = true
 gxr-raw.workspace = true
 gxr-camdata.workspace = true
 gxr-color.workspace = true
+gxr-creative.workspace = true
 gxr-lut.workspace = true
 gxr-hdr.workspace = true
 gxr-finish.workspace = true

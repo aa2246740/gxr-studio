@@ -299,7 +299,7 @@ def export_pair_finish(
         if fmt == "jpeg":
             dip_track.begin(parts.diptych)
         track1, track2 = dip_track.split_pair(first_half=first_half, orientation=ori)
-    single_edit = EditState(adjust=edit.adjust, curve=edit.curve)
+    single_edit = EditState(adjust=edit.adjust, curve=edit.curve, creative=edit.creative)
     single1, single2 = (
         finish_array(
             arr,
