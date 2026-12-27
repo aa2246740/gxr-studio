@@ -155,6 +155,25 @@ def test_every_look_default_has_the_camera_552_bytes(gen, unit, index, cameras, 
                     cam.resolve(replace(sel, levels=((c["name"], invalid),)))
 
 
+@pytest.mark.parametrize("gen", (152, 153, 154, 155))
+def test_test_package_look_defaults_match_release_and_camera_552_bytes(gen, cameras, references, parsed_dats):
+    """按代复用已缓存夹具校验 test=True 包的 30 个默认风格，避免只测 test=False 漏报含用户配方包里的 look 偏离。"""
+    raw_true = need_dat(gen, True)
+    cam_false, cam_true = cameras(gen, False), cameras(gen, True)
+    dat_false, dat_true = parsed_dats(gen, False), parsed_dats(gen, True)
+    assert [look.entry for look in dat_true.looks] == [look.entry for look in dat_false.looks]
+    listing_false, listing_true = cam_false.listing(), cam_true.listing()
+    for unit in range(3):
+        assert listing_true[unit]["looks"] == listing_false[unit]["looks"]
+        for index, info in enumerate(listing_true[unit]["looks"]):
+            sel = RecipeSel(UNITS[unit], info["slot"], kind="look", id=info["id"])
+            got = cam_true.resolve(sel)
+            assert got.entry == references(gen).resolve(raw_true, unit, index, {})
+            assert got.entry == dat_true.looks[index].entry
+            assert got.entry_sha256 == hashlib.sha256(got.entry).hexdigest()
+            store.check_entry(got.entry)
+
+
 @pytest.mark.parametrize("gen", (152, 154))
 @pytest.mark.parametrize("unit", range(3), ids=UNITS)
 @pytest.mark.parametrize("index", (0, 2, 4, 7), ids=[LOOK_NAMES[i] for i in (0, 2, 4, 7)])
