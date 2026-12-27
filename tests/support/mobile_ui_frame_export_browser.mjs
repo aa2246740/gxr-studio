@@ -35,7 +35,7 @@ async function openEditorFrameTab(page, stem) {
     () => {
       const cards = document.querySelectorAll('.panel.frame .rc .th.fr canvas');
       const skels = document.querySelectorAll('.panel.frame .rc .th.fr.skel');
-      return cards.length === 13 && skels.length === 0;
+      return cards.length === 15 && skels.length === 0;
     },
     null,
     { timeout: 120_000 },

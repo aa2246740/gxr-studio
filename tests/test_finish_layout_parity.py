@@ -255,7 +255,17 @@ def test_preview_layout_equals_export_layout(tmp_path: Path, approved_frame_layo
             frame_cases.append({"w": w, "h": h, "spec": spec.to_json(), "meta": case["meta"]})
             frame_want.append(layout)
         for style, size, text in itertools.product(
-            ("thin_keyline", "exhibition_label", "blur_fill", "cinema", "slide_mount", "darkroom", "postage_stamp"),
+            (
+                "thin_keyline",
+                "exhibition_label",
+                "blur_fill",
+                "cinema",
+                "slide_mount",
+                "darkroom",
+                "postage_stamp",
+                "camera_white",
+                "camera_film",
+            ),
             ((320, 240), (800, 1200), (1300, 480)),
             ("上海", "北京" * 12),
         ):

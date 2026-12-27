@@ -150,6 +150,7 @@ fn stored_border(side: &Val) -> Option<Val> {
 #[derive(Clone, Debug)]
 pub struct FinishEdit {
     pub colour: gxr_color::resolve::EditState,
+    pub creative: gxr_creative::CreativeSpec,
     /// The effective geometry as `Geometry.to_json()`, after the `crop.angle_deg` rule.
     pub geometry: gxr_finish::Geometry,
     pub frame: Option<FrameSpec>,
@@ -210,6 +211,7 @@ pub fn parse_finish_edit(side_text: &[u8], side: &Val) -> Result<FinishEdit, Exp
     };
     Ok(FinishEdit {
         colour,
+        creative: crate::creative::parse_creative(side.get("creative").unwrap_or(&Val::Null))?,
         geometry: geometry.unwrap_or_default(),
         frame,
         stamp,
@@ -227,7 +229,7 @@ pub fn has_visible_edit(
     if c.recipe.is_some() || c.lut.is_some() || c.curve.is_some() || !c.adjust.is_identity() {
         return true;
     }
-    if !edit.geometry.is_identity() {
+    if !edit.creative.is_identity() || !edit.geometry.is_identity() {
         return true;
     }
     if truthy(side.get("crop")) {
@@ -522,7 +524,7 @@ pub fn prepare_picked(
         ("crop_preset", preset),
     ])
     .render();
-    let fin = gxr_finish::finish_array_u64(
+    let mut fin = gxr_finish::finish_array_u64(
         &rgb.data,
         rgb.width as u64,
         rgb.height as u64,
@@ -530,6 +532,7 @@ pub fn prepare_picked(
         &options,
     )?;
     drop(rgb);
+    gxr_creative::apply_creative_rgb(&mut fin.rgb, fin.width, fin.height, &plan.edit.creative);
     let (pw, ph) = (fin.width as i64, fin.height as i64);
     let taken = layout.moment("taken")?;
     let file_time = layout.moment("file_time")?;

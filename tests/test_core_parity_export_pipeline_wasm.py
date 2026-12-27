@@ -250,6 +250,10 @@ def test_wasm_matches_native_export_pipeline(tmp_path: Path) -> None:
         "leica": {"border": FrameSpec(style="leica", show_logo=True).to_json()},
         "blur": {"border": FrameSpec(style="blur_fill").to_json()},
         "bad-adjust": {"adjust": {"contrast": "x"}},
+        "creative-leak": {"creative": {"kind": "light_leak", "strength": 73.5, "seed": 65535}},
+        "creative-hdf": {"creative": {"kind": "hdf"}, "border": FrameSpec(style="camera_white").to_json()},
+        "creative-halo": {"creative": {"kind": "halation", "level": 1}, "border": FrameSpec(style="camera_film").to_json()},
+        "bad-creative": {"creative": {"kind": "light_leak", "seed": False}},
     }
     side_paths = {k: _w(tmp_path, f"side-{k}.json", v) for k, v in sides.items()}
     side_paths["deep-127"] = _w(tmp_path, "side-deep127.json", '{"x":' + _deep(126, "array") + "}")

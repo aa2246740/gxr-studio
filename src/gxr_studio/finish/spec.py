@@ -29,6 +29,8 @@ FRAME_STYLES = {
     "slide_mount",
     "darkroom",
     "postage_stamp",
+    "camera_white",
+    "camera_film",
 }
 
 
@@ -84,6 +86,8 @@ class FrameSpec:
     model: bool = True
 
     def __post_init__(self) -> None:
+        if self.style in {"camera_white", "camera_film"}:
+            object.__setattr__(self, "output_ratio", "original")
         if not self.color:
             object.__setattr__(self, "color", "cream" if self.style in {"thin_keyline", "slide_mount"} else "white")
         if self.show_date is None:

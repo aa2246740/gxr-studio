@@ -6,7 +6,7 @@ import math
 import re
 from typing import Any
 
-from .frame_core import Type, frame_index, join, make_unit, solve
+from .frame_core import Type, assemble, frame_index, join, make_unit, solve
 from .frame_styles import _palette
 from .layout import Metrics
 from .logo_math import LogoInfo, clogo_item, fit_logo
@@ -466,3 +466,38 @@ def postage_stamp(
 
     margin = max(34, round(0.072 * short))
     return solve(unit, ratio, w, natural=(margin, margin, margin), f_side=0.07, f_top=0.07, f_bot=0.07, split=0.47)
+
+
+def camera_overlay(w: int, h: int, style: str) -> dict[str, Any]:
+    """机内边框直接盖在照片上，胶片的两排齿孔跟随长边。"""
+    short, long = min(w, h), max(w, h)
+    items: list[dict[str, Any]] = []
+
+    def rect(x: int, y: int, width: int, height: int, grey: int, radius: int = 0) -> None:
+        items.append({"k": "rect", "x": x, "y": y, "w": width, "h": height, "fill": (grey,) * 3, "radius": radius})
+
+    if style == "camera_white":
+        edge = max(1, round(short * 64 / 2848))
+        rect(0, 0, w, edge, 248)
+        rect(0, h - edge, w, edge, 248)
+        rect(0, 0, edge, h, 248)
+        rect(w - edge, 0, edge, h, 248)
+    else:
+        strip = min(short, max(4, round(short * 128 / 2848)))
+        hole_w = max(1, round(long * 64 / 4288))
+        hole_h = max(1, round(short * 96 / 2848))
+        inset = round(short * 16 / 2848)
+        radius = max(1, round(short * 8 / 2848))
+        for start in (0, short - strip):
+            if w >= h:
+                rect(0, start, w, strip, 0)
+            else:
+                rect(start, 0, strip, h, 0)
+            for index in range(28):
+                along = min(long - hole_w, round((60 + index * 152) * long / 4288))
+                if w >= h:
+                    rect(along, start + inset, hole_w, hole_h, 208, radius)
+                else:
+                    rect(start + inset, along, hole_h, hole_w, 208, radius)
+    unit = make_unit(w, h, (0, 0), w, h, over=items)
+    return assemble(unit, w, h, 0, 0, True)

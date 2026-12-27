@@ -9,6 +9,7 @@
 
 mod cmd_camdata;
 mod cmd_color;
+mod cmd_creative;
 mod cmd_export;
 mod cmd_finish;
 mod cmd_frame;
@@ -34,6 +35,7 @@ use common::{Failure, Output};
 
 const USAGE: &str = "usage: gxr-cli <command> [args]
   version
+  creative --in a.npy [--second b.npy] --spec edit.json --out result.npy [--format rgb|ycc422]
   dng-describe <path>
   dng-summary <path>
   dng-mosaic <path> --out <file.npy>
@@ -49,6 +51,9 @@ fn dispatch(command: &str, rest: &[String]) -> Result<Output, Failure> {
             text: json.render(),
             ok: true,
         });
+    }
+    if command == "creative" {
+        return cmd_creative::run(rest);
     }
     if command.starts_with("dng-") {
         return cmd_raw::run(command, rest);

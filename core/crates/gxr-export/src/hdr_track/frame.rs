@@ -35,6 +35,69 @@ enum PlacementDecision {
     NoOp,
     InactiveFrameLayout,
     Place(FramePlacement),
+    Overlay(Vec<Strip>),
+}
+
+struct Strip {
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+}
+
+// A camera overlay covers the edges of a same-size photo. The rounded sprocket
+// holes are entirely contained in the two solid strips, so mask each strip once.
+fn camera_strips(
+    items: &[JsonValue],
+    width: usize,
+    height: usize,
+) -> Result<Vec<Strip>, CoreError> {
+    let mut strips = Vec::new();
+    for item in items {
+        if item.get("k").and_then(JsonValue::as_str) != Some("rect")
+            || item.get("radius").and_then(JsonValue::as_strict_int) != Some(0)
+            || item.get("fill").and_then(JsonValue::as_array).is_none()
+        {
+            continue;
+        }
+        let coordinate = |key| {
+            item.get(key)
+                .and_then(JsonValue::as_strict_int)
+                .and_then(|value| usize::try_from(value).ok())
+                .ok_or_else(bad_layout)
+        };
+        let strip = Strip {
+            x: coordinate("x")?,
+            y: coordinate("y")?,
+            width: coordinate("w")?,
+            height: coordinate("h")?,
+        };
+        if strip
+            .x
+            .checked_add(strip.width)
+            .is_none_or(|end| end > width)
+            || strip
+                .y
+                .checked_add(strip.height)
+                .is_none_or(|end| end > height)
+        {
+            return Err(bad_layout());
+        }
+        strips.push(strip);
+    }
+    Ok(strips)
+}
+
+fn mask_strips(mut state: HdrTrackState, strips: &[Strip]) -> HdrTrackState {
+    if let Some([_, width, _]) = state.shape {
+        for strip in strips {
+            for y in strip.y..strip.y + strip.height {
+                let start = (y * width + strip.x) * 2;
+                state.layer[start..start + strip.width * 2].fill(f32::NAN);
+            }
+        }
+    }
+    state
 }
 
 fn inspect_frame_placement(
@@ -129,6 +192,13 @@ fn inspect_frame_placement(
         return Ok(PlacementDecision::InactiveFrameLayout);
     };
 
+    if (cwu, chu) == (lw, lh) && items[0].get("k").and_then(JsonValue::as_str) == Some("photo") {
+        let strips = camera_strips(&items[1..], lw, lh)?;
+        if !strips.is_empty() {
+            return Ok(PlacementDecision::Overlay(strips));
+        }
+    }
+
     Ok(PlacementDecision::Place(FramePlacement {
         canvas_w: cwu,
         canvas_h: chu,
@@ -150,6 +220,10 @@ pub fn frame_placement(state: HdrTrackState, layout_json: &str) -> Result<Framed
             state: HdrTrackState::inactive("frame_layout"),
             placement: None,
         }),
+        PlacementDecision::Overlay(strips) => Ok(FramedTrack {
+            state: mask_strips(state, &strips),
+            placement: None,
+        }),
         PlacementDecision::Place(place) => Ok(FramedTrack {
             state,
             placement: Some(place),
@@ -166,6 +240,7 @@ pub fn frame_track(state: &HdrTrackState, layout_json: &str) -> Result<HdrTrackS
     match inspect_frame_placement(dims, layout_json)? {
         PlacementDecision::NoOp => Ok(state.clone()),
         PlacementDecision::InactiveFrameLayout => Ok(HdrTrackState::inactive("frame_layout")),
+        PlacementDecision::Overlay(strips) => Ok(mask_strips(state.clone(), &strips)),
         PlacementDecision::Place(place) => {
             let (lh, lw) = dims.ok_or_else(bad_geometry)?;
             let canvas_elems = u64::try_from(place.canvas_w)
@@ -230,6 +305,19 @@ mod tests {
                 photo_y: 1,
             })
         );
+    }
+
+    #[test]
+    fn same_size_overlay_excludes_the_strip_from_both_hdr_paths() {
+        let layout = r#"{"width":3,"height":2,"items":[{"k":"photo","x":0,"y":0,"w":3,"h":2},
+            {"k":"rect","x":0,"y":0,"w":3,"h":1,"fill":[248,248,248],"radius":0}]}"#;
+        let placed = frame_placement(sample_state(), layout).unwrap();
+        assert_eq!(placed.placement, None);
+        for track in [placed.state, frame_track(&sample_state(), layout).unwrap()] {
+            assert!(track.active);
+            assert!(track.layer[..6].iter().all(|value| value.is_nan()));
+            assert_eq!(track.layer[6..], sample_state().layer[6..]);
+        }
     }
 
     #[test]

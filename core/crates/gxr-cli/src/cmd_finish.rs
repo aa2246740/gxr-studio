@@ -172,7 +172,7 @@ fn cmd_key_white(args: &[String]) -> Result<String, Failure> {
     .render())
 }
 
-fn parse_npy_header(
+pub(crate) fn parse_npy_header(
     path: &str,
     expected_descr: &[&str],
     channels: usize,
@@ -222,7 +222,12 @@ fn parse_npy_header(
                 .map_err(|_| Failure::Usage(format!("{path}: bad dim {s:?}")))
         })
         .collect::<Result<_, _>>()?;
-    if dims.len() != 3 || dims[2] != channels || dims[0] == 0 || dims[1] == 0 {
+    let matches_shape = match dims.as_slice() {
+        [_, _] => channels == 0,
+        [_, _, count] => *count == channels && channels != 0,
+        _ => false,
+    };
+    if !matches_shape || dims[0] == 0 || dims[1] == 0 {
         return Err(Failure::Usage(format!(
             "{path}: expected (H, W, {channels}) shape, got {dims:?}"
         )));
@@ -230,7 +235,7 @@ fn parse_npy_header(
     Ok((dims[0], dims[1], end, bytes))
 }
 
-fn read_u8_npy(path: &str, channels: usize) -> Result<(usize, usize, Vec<u8>), Failure> {
+pub(crate) fn read_u8_npy(path: &str, channels: usize) -> Result<(usize, usize, Vec<u8>), Failure> {
     let (h, w, end, bytes) = parse_npy_header(
         path,
         &["'descr': '|u1'", "'descr': '<u1'", "'descr': 'u1'"],

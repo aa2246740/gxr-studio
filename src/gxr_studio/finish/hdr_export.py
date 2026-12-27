@@ -39,6 +39,7 @@ from ..hdr.gain import (
 )
 from ..raw import RawDecodeError, open_dng
 from .frame import apply_frame
+from .frame_new import camera_overlay
 from .geometry import crop_valid, warp_float
 from .spec import FrameSpec, Geometry, StampSpec
 from .stamp import apply_stamp
@@ -194,6 +195,14 @@ class HdrTrack:
         if self.layer is None or spec.style == "none":
             return
         h, w = self.layer.shape[:2]
+        if spec.style in {"camera_white", "camera_film"}:
+            # 齿孔完全在黑条内。只遮掉不透明的边条，保留照片原有的 HDR 数据和坐标。
+            self.layer = self.layer.copy()
+            for item in camera_overlay(w, h, spec.style)["items"]:
+                if item["k"] == "rect" and item["radius"] == 0:
+                    x, y = item["x"], item["y"]
+                    self.layer[y : y + item["h"], x : x + item["w"]] = np.nan
+            return
         outs = [apply_frame(_solid(self.layer.shape, v), spec, meta, logos=logos, logo_images=logo_images) for v in _SOLIDS]
         diff = (outs[0] != outs[1]).any(axis=2)
         ys, xs = np.nonzero(diff)

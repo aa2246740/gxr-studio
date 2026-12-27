@@ -27,6 +27,7 @@ version = "0.1.0"
 dependencies = [
  "gxr-camdata",
  "gxr-color",
+ "gxr-creative",
  "gxr-export",
  "gxr-finish",
  "gxr-frame",
@@ -48,11 +49,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gxr-creative"
+version = "0.1.0"
+dependencies = [
+ "gxr-finish",
+ "gxr-frame",
+]
+
+[[package]]
 name = "gxr-export"
 version = "0.1.0"
 dependencies = [
  "gxr-camdata",
  "gxr-color",
+ "gxr-creative",
  "gxr-finish",
  "gxr-frame",
  "gxr-hdr",

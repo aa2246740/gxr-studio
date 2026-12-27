@@ -1,7 +1,7 @@
-"""sidecar 里配方、旋钮、调整和曲线的读写（裁切的读写在 `library/edits.py`）。
+"""sidecar 里配方、旋钮、调整、曲线和创意效果的读写（裁切的读写在 `library/edits.py`）。
 
 - 相机侧（会跟着配方进相机）：`recipe`（底子 + 旋钮档位）；
-- 电脑侧（只在电脑里生效）：`adjust`（曝光、色温色调、画面对比/高光/阴影）和 `curve`；
+- 电脑侧（只在电脑里生效）：`adjust`（曝光、色温色调、画面对比/高光/阴影）、`curve` 和 `creative`；
 - 其他键（`crop`、`import`…）原样保留；写入走 sidecar 的原子写，`rev` 加一，带 `expected_rev` 时做乐观并发检查。
 """
 
@@ -17,11 +17,22 @@ from ..library.edits import RevisionConflict, clean_border, heal_frame, recovere
 from ..library.store import Library
 from ..recipes import RecipeError, RecipeRepository
 from .camera_recipe import editor_edit, photo_edit
-from .params import EditError, EditState, RecipeSel, parse_adjust, parse_curve, parse_edit, parse_lut, parse_lut_gr4_bridge, parse_recipe
+from .params import (
+    EditError,
+    EditState,
+    RecipeSel,
+    parse_adjust,
+    parse_creative,
+    parse_curve,
+    parse_edit,
+    parse_lut,
+    parse_lut_gr4_bridge,
+    parse_recipe,
+)
 from .recipes import Menu, unit_of_lens
 
 _UNSET = object()
-SCOPE = {"camera": ["recipe"], "computer_only": ["adjust", "curve", "crop", "lut"]}
+SCOPE = {"camera": ["recipe"], "computer_only": ["adjust", "curve", "crop", "lut", "creative"]}
 
 
 def read(lib: Library, shot: dict[Any, Any], menu: Menu | None = None, *, repair: bool = True) -> tuple[EditState, dict[Any, Any]]:
@@ -41,11 +52,12 @@ def describe(side: dict[Any, Any], edit: EditState) -> dict[Any, Any]:
         "lut_gr4_bridge": edit.lut_gr4_bridge,
         "memory": (recipe or {}).get("memory") or {},
         "adjust": edit.adjust.to_json(),
+        "creative": edit.creative.to_json() if not edit.creative.is_identity else None,
         "curve": edit.curve.to_json() if edit.curve else None,
         "geometry": edit.geometry.to_json() if getattr(edit.geometry, "to_json", None) else None,
         "frame": edit.frame.to_json() if getattr(edit.frame, "to_json", None) else None,
         "stamp": edit.stamp.to_json() if getattr(edit.stamp, "to_json", None) else None,
-        "scope": {"camera": [], "computer_only": ["recipe", "adjust", "curve", "crop", "lut"]}
+        "scope": {"camera": [], "computer_only": ["recipe", "adjust", "curve", "crop", "lut", "creative"]}
         if edit.recipe is not None and edit.recipe.kind == "local"
         else SCOPE,
     }
@@ -123,6 +135,12 @@ def write(
             new.pop("adjust", None)
         else:
             new["adjust"] = adjust.to_json()
+    if "creative" in changes:
+        creative = parse_creative(changes["creative"])
+        if creative.is_identity:
+            new.pop("creative", None)
+        else:
+            new["creative"] = creative.to_json()
     if "curve" in changes:
         curve = parse_curve(changes["curve"])
         if curve is None:

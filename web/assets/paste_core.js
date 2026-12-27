@@ -17,6 +17,7 @@ export const PASTE_GROUPS = [
   ['crop', '裁剪', '比例和裁剪框'],
   ['frame', '边框', '边框样式、成品比例'],
   ['stamp', '时间戳', '日期或文字戳'],
+  ['creative', '创意效果', '柔光、光晕或漏光的档位、强度和种子'],
 ];
 const DEFAULT_GROUPS = ['recipe', 'adjust'];
 const GROUPS_KEY = 'gxr-studio.paste-groups';
@@ -72,6 +73,8 @@ function groupSource(view, id) {
       return crop && crop.rect && cropIsSet(crop) ? { crop: { preset: crop.preset, rect: toArray(crop.rect) } } : null;
     case 'frame':
       return ed.v2 && ed.frameFrom === 'photo' && ed.frame.style !== 'none' ? { frame: frameBody(ed.frame) } : null;
+    case 'creative':
+      return ed.creative ? { creative: { ...ed.creative } } : null;
     case 'stamp':
       return ed.v2 && ed.stampFrom === 'photo' && ed.stamp.enabled ? { stamp: ed.stamp } : null;
     default:

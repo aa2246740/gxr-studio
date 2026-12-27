@@ -93,7 +93,7 @@ try {
   await page.waitForSelector('[data-screen="editor"]', { timeout: 30_000 });
   await page.waitForTimeout(600);
 
-  // 3. 切到「边框」页，等待 13 张缩略卡画完
+  // 3. 切到「边框」页，等待 15 张缩略卡画完
   const openFrame = async () => {
     const tab = page.locator('.editor .toolbar [data-tool="frame"]');
     if (await tab.count()) {
@@ -123,7 +123,7 @@ try {
     () => {
       const cards = document.querySelectorAll('.panel.frame .rc .th.fr canvas');
       const skels = document.querySelectorAll('.panel.frame .rc .th.fr.skel');
-      return cards.length === 13 && skels.length === 0;
+      return cards.length === 15 && skels.length === 0;
     },
     null,
     { timeout: 30_000 },

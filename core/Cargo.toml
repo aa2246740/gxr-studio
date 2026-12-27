@@ -10,6 +10,7 @@ members = [
     "crates/gxr-hdr",
     "crates/gxr-finish",
     "crates/gxr-frame",
+    "crates/gxr-creative",
     "crates/gxr-jpeg",
     "crates/gxr-export",
     "crates/gxr-cli",
@@ -34,6 +35,7 @@ gxr-color = { path = "crates/gxr-color" }
 gxr-lut = { path = "crates/gxr-lut" }
 gxr-hdr = { path = "crates/gxr-hdr" }
 gxr-finish = { path = "crates/gxr-finish" }
+gxr-creative = { path = "crates/gxr-creative" }
 gxr-frame = { path = "crates/gxr-frame" }
 gxr-jpeg = { path = "crates/gxr-jpeg" }
 gxr-export = { path = "crates/gxr-export" }

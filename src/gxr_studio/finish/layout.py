@@ -236,6 +236,8 @@ def frame_layout(
         raw = plain.hasselblad(
             w, h, meta, ratio, m, color=spec.color, show_params=spec.show_params, show_date=bool(spec.show_date), text=spec.text, **logo_kw
         )
+    elif spec.style in {"camera_white", "camera_film"}:
+        raw = new.camera_overlay(w, h, spec.style)
     elif spec.style == "film":
         raw = objects._strip(w, h, meta, ratio, spec.fmt, spec.table, m)
     elif spec.style == "instant":

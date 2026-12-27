@@ -14,7 +14,14 @@ import {
 import { isSinglePairView } from './halfframe.js';
 
 // 服务器写了哪些组 → 界面上对应的编辑字段（preview.js 的 applyRetried 认的名字）
-const EDIT_FIELDS = { recipe: ['recipe', 'lut', 'lut_gr4_bridge'], adjust: ['adjust', 'curve'], geometry: ['geometry'], frame: ['frame'], stamp: ['stamp'] };
+const EDIT_FIELDS = {
+  recipe: ['recipe', 'lut', 'lut_gr4_bridge'],
+  adjust: ['adjust', 'curve'],
+  creative: ['creative'],
+  geometry: ['geometry'],
+  frame: ['frame'],
+  stamp: ['stamp'],
+};
 
 // 这张照片有写不进去的修改（失败记录还在）：再粘贴一次，之后「重试」会把那份旧内容写回来盖掉粘贴
 const UNSAVED_TEXT = '这张照片有修改没有保存。先点「重试」或「放弃修改」，再粘贴。';

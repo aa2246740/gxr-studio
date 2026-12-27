@@ -19,7 +19,9 @@ export type FrameStyle =
   | 'exhibition_label'
   | 'slide_mount'
   | 'darkroom'
-  | 'postage_stamp';
+  | 'postage_stamp'
+  | 'camera_white'
+  | 'camera_film';
 
 export type FrameColor = 'white' | 'black' | 'cream';
 export type FrameWeight = 'thin' | 'medium' | 'thick';
@@ -125,6 +127,8 @@ export const FRAME_ORDER: readonly FrameStyle[] = [
   'slide_mount',
   'darkroom',
   'postage_stamp',
+  'camera_white',
+  'camera_film',
 ];
 
 export const FRAME_NAMES: Record<FrameStyle, string> = {
@@ -141,6 +145,8 @@ export const FRAME_NAMES: Record<FrameStyle, string> = {
   slide_mount: '幻灯片',
   darkroom: '暗房相纸',
   postage_stamp: '邮票齿孔',
+  camera_white: '机内白边',
+  camera_film: '机内胶片',
 };
 
 export const STYLE_OPTIONS: Record<FrameStyle, readonly FrameOptionKey[]> = {
@@ -157,6 +163,8 @@ export const STYLE_OPTIONS: Record<FrameStyle, readonly FrameOptionKey[]> = {
   slide_mount: ['color', 'logo', 'output_ratio'],
   darkroom: ['text', 'output_ratio'],
   postage_stamp: ['logo', 'output_ratio'],
+  camera_white: [],
+  camera_film: [],
 };
 
 export const LOGO_STYLES: readonly FrameStyle[] = [
@@ -375,6 +383,7 @@ export function normalizeFrame(f: Partial<FrameSpec> | Record<string, unknown> |
   ) {
     return { ...DEFAULT_FRAME };
   }
+  if (typedStyle === 'camera_white' || typedStyle === 'camera_film') out.output_ratio = 'original';
   out.show_logo = out.logo !== 'none';
   return out;
 }

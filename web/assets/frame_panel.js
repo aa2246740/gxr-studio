@@ -26,6 +26,8 @@ export const FRAME_NAMES = {
   slide_mount: '幻灯片',
   darkroom: '暗房相纸',
   postage_stamp: '邮票齿孔',
+  camera_white: '机内白边',
+  camera_film: '机内胶片',
 };
 const COLOR_HEX = { white: '#ffffff', black: '#0e0e10', cream: '#f4efe6' };
 const COLOR_NAMES = { white: '白', black: '黑', cream: '米白' };
@@ -44,7 +46,7 @@ export const OUTPUT_CHOICES = [
 function styleList(ed) {
   const list = ed.frames && ed.frames.styles;
   const arr = Array.isArray(list) ? list : Object.values(list || {});
-  const order = ['none', 'leica', 'blur_fill', 'gallery', 'hasselblad', 'instant', 'film', 'thin_keyline', 'cinema', 'exhibition_label', 'slide_mount', 'darkroom', 'postage_stamp'];
+  const order = ['none', 'leica', 'blur_fill', 'gallery', 'hasselblad', 'instant', 'film', 'thin_keyline', 'cinema', 'exhibition_label', 'slide_mount', 'darkroom', 'postage_stamp', 'camera_white', 'camera_film'];
   return arr.filter((s) => s && order.includes(s.id)).sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)).map((s) => ({ id: s.id, name: FRAME_NAMES[s.id] || s.name || s.id, options: s.options || [], defaults: s.defaults || null }));
 }
 
@@ -95,7 +97,7 @@ export function framePanel(view) {
 
   const sizeLine = frameSizeLine(view);
   const rows = [h('div', { class: 'pane-head' }, h('h2', {}, '边框'), sizeLine), cards];
-  if (cur.style !== 'none') {
+  if (opts.includes('output_ratio')) {
     const ratios = h('select', { 'aria-label': '成品比例', onchange: (event) => setFrame(view, { output_ratio: event.target.value }) },
       ...OUTPUT_CHOICES.map(([value, label]) => h('option', { value, selected: cur.output_ratio === value }, label)));
     rows.push(h('label', { class: 'field-row' }, h('span', {}, '成品比例'), ratios));

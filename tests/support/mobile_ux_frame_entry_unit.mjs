@@ -1,5 +1,5 @@
 // UX #3 相框快捷入口纯单元测试（Node --experimental-strip-types）：
-// 1. styleSupportsLogo 对全量 13 种边框风格的精确判定（绝不给不支持标志的风格生成假按钮）；
+// 1. styleSupportsLogo 对全量 15 种边框风格的精确判定（绝不给不支持标志的风格生成假按钮）；
 // 2. ratioButtonLabel / ratioButtonAriaLabel 对全量 OUTPUT_CHOICES 的文案格式化；
 // 3. consumeFrameRatioHint 在正常 localStorage、清除重建与隐私模式（getter / getItem / setItem 抛错）下的内存降级；
 // 4. syncContainerNodes 原地保序同步不无故摘除已挂载节点。
@@ -50,9 +50,9 @@ function makeMemoryStorage(seed = {}) {
   };
 }
 
-test('styleSupportsLogo matches LOGO_STYLES and STYLE_OPTIONS across all 13 frame styles', () => {
-  assert.equal(FRAME_ORDER.length, 13);
-  const expectedNoLogo = new Set(['none', 'gallery', 'instant', 'film', 'darkroom']);
+test('styleSupportsLogo matches LOGO_STYLES and STYLE_OPTIONS across all 15 frame styles', () => {
+  assert.equal(FRAME_ORDER.length, 15);
+  const expectedNoLogo = new Set(['none', 'gallery', 'instant', 'film', 'darkroom', 'camera_white', 'camera_film']);
   for (const style of FRAME_ORDER) {
     const got = styleSupportsLogo(style);
     const expected = !expectedNoLogo.has(style);

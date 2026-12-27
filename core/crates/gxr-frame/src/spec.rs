@@ -24,6 +24,8 @@ const FRAME_STYLES: &[&str] = &[
     "slide_mount",
     "darkroom",
     "postage_stamp",
+    "camera_white",
+    "camera_film",
 ];
 
 const OUTPUT_RATIOS: &[&str] = &["1:1", "4:5", "3:4", "2:3", "9:16", "16:9", "3:2"];
@@ -223,6 +225,7 @@ fn apply_frame_defaults(raw: RawFrame) -> FrameSpec {
     } else if logo != "none" && !show_logo {
         show_logo = true;
     }
+    let native = matches!(raw.style.as_str(), "camera_white" | "camera_film");
     FrameSpec {
         style: raw.style,
         color,
@@ -231,7 +234,11 @@ fn apply_frame_defaults(raw: RawFrame) -> FrameSpec {
         show_params: raw.show_params,
         show_date,
         text: raw.text,
-        output_ratio: raw.output_ratio,
+        output_ratio: if native {
+            "original".into()
+        } else {
+            raw.output_ratio
+        },
         fmt,
         table: raw.table,
         logo,

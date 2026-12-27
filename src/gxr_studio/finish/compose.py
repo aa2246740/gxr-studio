@@ -12,6 +12,7 @@ from PIL import Image, ImageOps
 
 from ..export import srgb_icc
 from ..render.params import EditState
+from .creative import apply_creative_rgb
 from .fonts import FontMetrics
 from .frame import apply_frame
 from .geometry import clamp_norm_rect, crop_valid, fit_preset_in_valid, header_value, needs_valid_crop, normalized_valid_rect, warp
@@ -31,7 +32,13 @@ def resolved_stamp(edit_stamp: StampSpec | None, defaults: StampSpec | None) -> 
 
 
 def has_visible_edit(edit: EditState, side: dict[str, Any], frame: FrameSpec, stamp: StampSpec) -> bool:
-    if edit.recipe is not None or edit.lut is not None or edit.curve is not None or not edit.adjust.is_identity:
+    if (
+        edit.recipe is not None
+        or edit.lut is not None
+        or edit.curve is not None
+        or not edit.adjust.is_identity
+        or not edit.creative.is_identity
+    ):
         return True
     geom = edit.geometry
     if geom is not None and not geom.is_identity():
@@ -84,8 +91,10 @@ def finish_unframed(
         rgb, valid = warp(rgb, geom)
         track.warp(geom)
     valid_header = header_value(normalized_valid_rect(valid))
-    if stage == "uncropped" or stage == "original":
+    if stage == "original":
         return rgb, valid_header
+    if stage == "uncropped":
+        return apply_creative_rgb(rgb, edit.creative), valid_header
     full = (0.0, 0.0, 1.0, 1.0)
     fitted = fit_preset_in_valid(valid, crop_preset, crop_rect or full) if needs_valid_crop(geom) else None
     if fitted is not None:
@@ -102,6 +111,7 @@ def finish_unframed(
     elif crop_rect is not None and crop_rect != full:
         rgb = crop_valid(rgb, crop_rect)
         track.crop(crop_rect)
+    rgb = apply_creative_rgb(rgb, edit.creative)
     rgb = apply_stamp(rgb, stamp, taken, file_time)
     track.stamp(stamp, taken, file_time)
     return rgb, None

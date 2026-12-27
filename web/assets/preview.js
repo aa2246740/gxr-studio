@@ -97,6 +97,7 @@ function applyEdit(ed, edit) {
   ed.rev = edit.rev;
   ed.memory = edit.memory || {};
   ed.lut = edit.lut || null;
+  ed.creative = edit.creative || null;
   ed.lutGr4Bridge = !!edit.lut_gr4_bridge;
   ed.recipe = edit.recipe ? { ...edit.recipe, levels: { ...(edit.recipe.levels || {}) } } : null;
   ed.recipeFromCamera = !!edit.recipe_from_camera;
@@ -198,6 +199,7 @@ const EDIT_FIELD_PROPS = {
   lut_gr4_bridge: ['lutGr4Bridge'],
   adjust: ['adj'],
   curve: ['curve'],
+  creative: ['creative'],
   geometry: ['geometry'],
   frame: ['frame', 'frameFrom'],
   stamp: ['stamp', 'stampFrom'],
@@ -420,6 +422,10 @@ function restoreSnapshot(view, s) {
     ed.adj = o.adj;
     changes.adjust = adjustBody(ed);
   }
+  if (own.has('creative')) {
+    ed.creative = o.creative || null;
+    changes.creative = ed.creative;
+  }
   if (own.has('curve')) {
     ed.curve = o.curve;
     changes.curve = curveBody(ed);
@@ -480,6 +486,7 @@ export function draftBody(view, stage) {
   const ed = view.ed;
   const body = {
     recipe: recipeForRender(view),
+    creative: ed.creative ?? null,
     lut: ed.lut,
     ...(ed.lut || ed.lutGr4Bridge ? { lut_gr4_bridge: !!ed.lutGr4Bridge } : {}),
     adjust: adjustBody(ed),
@@ -522,7 +529,8 @@ export function schedulePreview(view, { full = false, stage = null } = {}) {
   if (!ed) return;
   if (stage) view.stage = stage;
   clearTimeout(ed.timer);
-  const way = isSinglePairView(view)
+  // 创意滤镜由服务端在裁切之后处理，显卡管线还没有这一层。
+  const way = ed.creative || isSinglePairView(view)
     ? 'server'
     : gpuRoute(view, gpuContext(view), () => {
       if (view.ed === ed) schedulePreview(view, { full });
@@ -599,7 +607,7 @@ async function runPreview(view, full) {
   }
 }
 
-// 左右对比（Y）的左半边：同样的裁剪、拉直、边框，但没有配方、LUT、调整和曲线。
+// 左右对比（Y）的左半边：同样的裁剪、拉直、边框，但没有配方、LUT、调整、曲线和创意效果。
 // 只在几何或裁剪变了时重新请求一次（按指纹缓存），拖滑块不会重复请求。
 export function beforeUrl(view, onReady) {
   const ed = view.ed;
@@ -607,6 +615,7 @@ export function beforeUrl(view, onReady) {
   const body = draftBody(view, 'final');
   const zero = { ...ed, adj: Object.fromEntries(Object.keys(ed.adj).map((k) => [k, 0])) };
   Object.assign(body, { recipe: null, lut: null, adjust: adjustBody(zero), curve: null });
+  body.creative = null;
   const keyParts = [body.geometry || null, body.crop || null, body.frame || null, body.stamp || null];
   if (isSinglePairView(view)) keyParts.push(view.pairView);
   const key = JSON.stringify(keyParts);
