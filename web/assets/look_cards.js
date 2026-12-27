@@ -77,7 +77,7 @@ export function sharedOf(view, edge) {
   const ctx = gpuContext(view);
   const shared = sharedKey({
     photoId: view.photo.id, dataVersion: state.camdata?.dataVersion, way: thumbWay(view), aspect: view.gpuAspect, edge,
-    lut: view.ed.lut, adjust: ctx.adjust, curve: ctx.curve, geometry: ctx.geometry, crop: ctx.crop,
+    lut: view.ed.lut, creative: view.ed.creative, adjust: ctx.adjust, curve: ctx.curve, geometry: ctx.geometry, crop: ctx.crop,
   });
   return { ctx, shared };
 }

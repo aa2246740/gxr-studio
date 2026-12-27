@@ -2,6 +2,8 @@
 
 import { markControlDragEnd } from './drag_guard';
 import { el } from './dom';
+import type { RecipeView } from './recipe_view';
+import type { LutView } from './lut_view';
 import type { BandTool } from './editor_bar';
 
 const COLLAPSED_KEY = 'gxr.mobile.band_collapsed';
@@ -125,6 +127,31 @@ export class EditorBand {
 
   isCollapsed(): boolean {
     return this.collapsed;
+  }
+
+  registerRecipe(recipes: RecipeView, luts: LutView): void {
+    const recipeSlot = el('div', 'band-slot');
+    luts.panelEl().hidden = true;
+    recipeSlot.append(recipes.panelEl(), luts.panelEl());
+    const recipeHeadSlot = el('div', 'band-head-slot');
+    luts.headEl().hidden = true;
+    recipeHeadSlot.append(recipes.headEl(), luts.headEl());
+
+    this.register('recipe', recipeSlot, recipeHeadSlot);
+  }
+
+  showRecipeSub(recipes: RecipeView | null, luts: LutView | null, sub: 'recipe' | 'lut'): void {
+    if (recipes) {
+      if (sub === 'lut') recipes.exitFineTune();
+      recipes.panelEl().hidden = sub !== 'recipe';
+      recipes.headEl().hidden = sub !== 'recipe';
+    }
+    if (luts) {
+      luts.panelEl().hidden = sub !== 'lut';
+      luts.headEl().hidden = sub !== 'lut';
+      if (sub === 'lut') luts.tabOpened();
+    }
+    if (sub === 'recipe' && this.activeTool === 'recipe') recipes?.tabOpened(); // 配方参数页这时才露出来（「?」自己弹那一次）
   }
 
   register(tool: BandTool, panel: HTMLElement, headRight?: HTMLElement): void {

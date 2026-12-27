@@ -98,10 +98,10 @@ def _check(out: dict, mode: str, speed: SpeedBudgets) -> None:
     """直方图跟手的下限记进 speed，其他断言马上判。"""
     source = "gpu" if mode == "gpu" else "server"
     min_hz = float(os.environ.get("GXR_HIST_MIN_HZ", "2" if mode == "gpu" else "1.5"))
-    # 位置：面板最上面、工具标签之上，六个标签下都看得见
+    # 位置：面板最上面、工具标签之上，所有标签下都看得见
     pl = out["placement"]
     assert pl["first"] and pl["aboveTabs"], pl
-    assert set(pl["perTab"]) == {"recipe", "adjust", "crop", "frame", "stamp", "info"} and all(pl["perTab"].values()), pl
+    assert set(pl["perTab"]) == {"recipe", "creative", "adjust", "crop", "frame", "stamp", "info"} and all(pl["perTab"].values()), pl
     # 第一次数出来：来源对，点数够
     assert out["first"]["source"] == source and out["first"]["samples"] > 1000, out["first"]
     # 曝光 +1.5：直方图右移

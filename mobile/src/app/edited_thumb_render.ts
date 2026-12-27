@@ -4,6 +4,8 @@
 
 import type { Engine, Geometry } from '../../../frontend/src/index';
 import { geomFinalBox } from '../core/api';
+import { normalizeCreative } from '../lib/creative_spec';
+import { creativeThumb } from './still_preview';
 import { geometrySidecar } from '../lib/crop';
 import { hasVisualEdits, visualEditSignature } from '../lib/edited_thumb_key';
 import { NEUTRAL_BAKE_KEY } from '../lib/neutral';
@@ -39,6 +41,26 @@ function decCapture(id: string): void {
 
 function currentSig(api: AppApi, photo: Photo): string {
   return visualEditSignature(photo, api.book().generationId(), activeLutToken(photo, api.lutBook()));
+}
+
+async function captureStill(api: AppApi, photo: Photo, alive: () => boolean): Promise<void> {
+  if (!normalizeCreative(photo.creative) || !photo.bitmap || exportPaused()) return;
+  const session = api.session();
+  const version = photo.version;
+  const sig = currentSig(api, photo);
+  incCapture(photo.id);
+  try {
+    const bitmap = await creativeThumb(photo, photo.bitmap, THUMB_MAX_EDGE);
+    if (!alive() || api.session() !== session || api.photo(photo.id) !== photo || photo.version !== version || currentSig(api, photo) !== sig) {
+      bitmap.close();
+      return;
+    }
+    storeEditedThumb(photo.id, version, sig, bitmap);
+  } catch {
+    // 与显卡路径一样，未成功的缩略图不进缓存。
+  } finally {
+    decCapture(photo.id);
+  }
 }
 
 async function resolveGeometry(
@@ -132,7 +154,7 @@ export class EditorThumbCapturer {
     const engine = this.host.engine();
     const photo = this.host.photo();
     const mode = this.host.mode();
-    if (!engine || !photo || mode === 'still') return;
+    if (!photo || (engine && mode === 'still')) return;
     if (!ignoreHolding && this.host.holding()) return;
 
     const api = this.host.api();
@@ -147,6 +169,10 @@ export class EditorThumbCapturer {
       return;
     }
 
+    if (!engine) {
+      await captureStill(api, photo, () => this.host.photo() === photo || ignoreHolding);
+      return;
+    }
     const recipeKey = mode === 'raw' ? this.host.recipeKey() : null;
     const expectBaked = mode === 'raw' && !photo.recipeOff && Boolean(api.book().dat);
     if (expectBaked && recipeKey === NEUTRAL_BAKE_KEY) return;
@@ -171,6 +197,7 @@ export class EditorThumbCapturer {
       recipe: recipeKey,
       lut: stagedLutToken,
       lutStrength: 1,
+      creative: normalizeCreative(photo.creative),
       curve: previewCurve(photo.curve, false),
       adjust: toAdjust(photo.knobs),
     };
@@ -201,6 +228,7 @@ export class EditorThumbCapturer {
       recipe: string | null;
       lut: string | null;
       lutStrength: number;
+      creative: ReturnType<typeof normalizeCreative>;
       curve: ReturnType<typeof previewCurve>;
       adjust: ReturnType<typeof toAdjust>;
     },
@@ -304,12 +332,15 @@ export function scheduleGridThumbPass(opts: {
       if (token !== gridPassToken || !opts.isActive() || opts.api.session() !== session) return;
       if (exportPaused()) return;
       const engine = opts.engine();
-      if (!engine) return;
       const photo = opts.api.photo(id);
       if (!photo || photo.status !== 'ready' || activeCaptures.has(id)) continue;
       const bookGen = opts.api.book().generationId();
       const lutToken = activeLutToken(photo, opts.api.lutBook());
       if (!hasVisualEdits(photo, lutToken) || hasMatchingEditedThumb(photo, bookGen, lutToken)) continue;
+      if (!engine) {
+        await captureStill(opts.api, photo, () => token === gridPassToken && opts.isActive());
+        continue;
+      }
       // 仍存在的 LUT 或需要 RAW 配方烘焙的照片跳过无 I/O 快路径，避免错误近似；已删除 LUT 按无 LUT 补图。
       if (lutToken !== null) continue;
       const useRawCached = Boolean(photo.dng && photo.recipeOff && engine.hasSource(`raw:${photo.id}`));
@@ -338,6 +369,7 @@ export function scheduleGridThumbPass(opts: {
             recipe: useRawCached ? NEUTRAL_BAKE_KEY : null,
             lut: null,
             lutStrength: 1,
+            creative: normalizeCreative(photo.creative),
             curve: previewCurve(photo.curve, false),
             adjust: toAdjust(photo.knobs),
           },

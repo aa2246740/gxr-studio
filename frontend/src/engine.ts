@@ -1,5 +1,5 @@
 // WebGPU 预览引擎。源图、配方表、LUT 各上传一次；拖动只改 uniform 与 1 或 3 张 1021 点调子表。
-// 颜色（源图分辨率，含可选的空间处理）→ 几何（1:1 成片纹理，读回和 Python 比的就是它）→ 显示（缩放到画布）。
+// 颜色（源图分辨率，含可选的空间处理）→ 几何 → 创意（1:1 成片纹理）→ 显示（缩放到画布）。
 import colorWgsl from './shaders/color.wgsl?raw';
 import commonWgsl from './shaders/common.wgsl?raw';
 import geoWgsl from './shaders/geo.wgsl?raw';
@@ -17,6 +17,7 @@ import {
   loadPairRaw,
 } from './pair';
 import { type HistogramMeta, HistogramScope, type HistogramScopeOptions } from './hist_scope';
+import { CreativePipeline, hasCreative } from './creative';
 import { hasSpatial, SpatialPipeline } from './spatial';
 import { type Adjust, type Curves, channelGains, displayTable, TABLE_SIZE } from './tones';
 import { canvasOf, lens, rotatedSize } from './warp';
@@ -70,7 +71,15 @@ export interface Scene {
   b: [number, number, number];
 }
 
+export interface CreativeSpec {
+  kind: 'none' | 'hdf' | 'halation' | 'light_leak';
+  level?: 1 | 2 | 3;
+  strength?: number | null;
+  seed?: number;
+}
+
 export interface Look {
+  creative?: CreativeSpec | null;
   recipe: string | null;
   recipe2?: string | null;
   lut: string | null;
@@ -215,12 +224,17 @@ export class Engine {
   private readonly dummy2d: GPUTexture;
   private readonly sampler: GPUSampler;
   private colorTex: GPUTexture | null = null;
+  private geoTex: GPUTexture | null = null;
   private finalTex: GPUTexture | null = null;
   private current: Source | null = null;
   private look: Look = { recipe: null, recipe2: null, lut: null, lutStrength: 1, adjust: {}, curve: null };
   private geometry: Geometry = { straighten: 0, rotate90: 0, flip: false, vertical: 0, horizontal: 0, distortion: 0, box: null };
   private dirtyColor = true;
   private dirtyGeo = true;
+  private dirtyCreative = false;
+  private colorKey = JSON.stringify(this.look);
+  private geoKey = JSON.stringify(this.geometry);
+  private creativeKey: string | null = null;
   private raf = 0;
   private histBusy = false;
   private clipOverlay: ClipOverlay = { shadow: false, highlight: false };
@@ -229,6 +243,7 @@ export class Engine {
   private version = 0;
   private lost = false;
   private readonly hdr: HdrOutput;
+  private readonly creative: CreativePipeline;
   private readonly spatial: SpatialPipeline;
   private readonly scope: HistogramScope;
   onFrame: ((f: FrameInfo) => void) | null = null;
@@ -265,6 +280,7 @@ export class Engine {
     const binMod = mod(binWgsl);
     const histMod = mod(histWgsl);
     this.hdr = new HdrOutput(device);
+    this.creative = new CreativePipeline(device);
     this.spatial = new SpatialPipeline(this.device);
     this.colorPipe = device.createRenderPipeline({
       layout: 'auto',
@@ -285,7 +301,7 @@ export class Engine {
     this.binPipe = device.createComputePipeline({ layout: 'auto', compute: { module: binMod, entryPoint: 'main' } });
     this.histPipe = device.createComputePipeline({ layout: 'auto', compute: { module: histMod, entryPoint: 'main' } });
     this.scope = new HistogramScope(device, this.format, this.histPipe);
-    this.modules = [colorMod, pairRes.module, geoMod, presentMod, binMod, histMod, this.hdr.module, this.spatial.module, ...this.scope.modules];
+    this.modules = [colorMod, pairRes.module, geoMod, presentMod, binMod, histMod, this.hdr.module, this.spatial.module, this.creative.module, ...this.scope.modules];
     const ub = (size: number) => device.createBuffer({ size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.uniform = ub(UNIFORM_FLOATS * 4);
     this.pairUniform = pairRes.uniform;
@@ -445,6 +461,7 @@ export class Engine {
     const buf = this.device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.device.queue.writeBuffer(buf, 0, data);
     this.bakes.set(key, { meta, buf });
+    if (key === this.look.recipe || key === this.look.recipe2) this.dirtyColor = true;
     // 配方卡片会一次装进几十张表：舞台正在用的那张（半格一对为两张）不能被挤掉
     this.trim(this.bakes, 64, (b) => b.buf.destroy(), this.look.recipe, this.look.recipe2 ?? null);
   }
@@ -465,6 +482,7 @@ export class Engine {
     });
     this.device.queue.writeTexture({ texture: tex }, data, { bytesPerRow: n * (exact ? 4 : 16), rowsPerImage: n }, [n, n, n]);
     this.luts.set(key, { meta, tex });
+    if (key === this.look.lut) this.dirtyColor = true;
     this.trim(this.luts, 3, (l) => l.tex.destroy()); // 精确表每张 64 MB
   }
 
@@ -548,16 +566,27 @@ export class Engine {
   }
 
   setLook(look: Partial<Look>): void {
+    // 两端每次预览都传完整参数，且滑块可能原地改 adjust。保留值快照，避免靠引用判断。
     Object.assign(this.look, look);
     if ('recipe' in look && !('recipe2' in look)) this.look.recipe2 = null;
-    this.dirtyColor = true;
-    this.dirtyGeo = true;
+    const { creative, ...color } = this.look;
+    const colorKey = JSON.stringify(color);
+    const creativeKey = hasCreative(creative) ? JSON.stringify(creative) : null;
+    if (colorKey !== this.colorKey) this.dirtyColor = true;
+    if (creativeKey !== this.creativeKey) {
+      if (creativeKey === null || this.creativeKey === null) this.dirtyGeo = true;
+      this.dirtyCreative = true;
+    }
+    this.colorKey = colorKey;
+    this.creativeKey = creativeKey;
     this.schedule();
   }
 
   setGeometry(geometry: Partial<Geometry>): void {
     Object.assign(this.geometry, geometry);
-    this.dirtyGeo = true;
+    const key = JSON.stringify(this.geometry);
+    if (key !== this.geoKey) this.dirtyGeo = true;
+    this.geoKey = key;
     this.schedule();
   }
 
@@ -661,7 +690,7 @@ export class Engine {
     }
     if (!this.finalTex || this.finalTex.width !== fw || this.finalTex.height !== fh) {
       this.finalTex?.destroy();
-      this.finalTex = d.createTexture({ size: [fw, fh], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC });
+      this.finalTex = d.createTexture({ size: [fw, fh], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC });
       this.dirtyGeo = true;
     }
   }
@@ -819,6 +848,34 @@ export class Engine {
     pass.end();
   }
 
+  /** 舞台和离屏读回共享同一张成片。创意参数单独改变时复用上次的裁切像素。 */
+  private encodeFinal(enc: GPUCommandEncoder, src: Source, fw: number, fh: number): void {
+    const spec = this.look.creative;
+    if (hasCreative(spec)) {
+      const fresh = !this.geoTex || this.geoTex.width !== fw || this.geoTex.height !== fh;
+      this.geoTex = this.scratch(this.geoTex, fw, fh);
+      if (this.dirtyGeo || fresh) this.encodeGeo(enc, src, fw, fh, this.colorTex, this.geoTex);
+      this.creative.encode(enc, this.geoTex, this.finalTex!, fw, fh, spec);
+    } else {
+      this.geoTex?.destroy();
+      this.geoTex = null;
+      this.encodeGeo(enc, src, fw, fh);
+    }
+    this.dirtyGeo = false;
+    this.dirtyCreative = false;
+    this.version += 1;
+  }
+
+  private encodeContent(enc: GPUCommandEncoder, src: Source, fw: number, fh: number): boolean {
+    if (this.dirtyColor) {
+      if (!this.encodeColor(enc, src)) return false;
+      this.dirtyColor = false;
+      this.dirtyGeo = true;
+    }
+    if (this.dirtyGeo || this.dirtyCreative) this.encodeFinal(enc, src, fw, fh);
+    return true;
+  }
+
   /** 画一帧到画布。数据还没到（配方表、LUT）时不画，保留上一帧。 */
   frame(): FrameInfo | null {
     const src = this.current;
@@ -828,18 +885,8 @@ export class Engine {
     this.ensureTextures(src, size.w, size.h);
     const enc = this.device.createCommandEncoder();
     const color = this.dirtyColor;
-    let contentChanged = false;
-    if (this.dirtyColor) {
-      if (!this.encodeColor(enc, src)) return null;
-      this.dirtyColor = false;
-      this.dirtyGeo = true;
-    }
-    if (this.dirtyGeo) {
-      this.encodeGeo(enc, src, size.w, size.h);
-      this.dirtyGeo = false;
-      this.version += 1;
-      contentChanged = true;
-    }
+    const contentChanged = color || this.dirtyGeo || this.dirtyCreative;
+    if (!this.encodeContent(enc, src, size.w, size.h)) return null;
     this.encodePresent(enc, size.w, size.h);
     const scopeRes = this.scope.encode(enc, this.finalTex!, this.version, contentChanged, CLIP, pixelRegion, sampleStride);
     this.device.queue.submit([enc.finish()]);
@@ -868,8 +915,7 @@ export class Engine {
     this.ensureTextures(src, size.w, size.h);
     const d = this.device;
     const enc = d.createCommandEncoder();
-    if (!this.encodeColor(enc, src)) throw new Error('配方表或 LUT 还没到');
-    this.encodeGeo(enc, src, size.w, size.h);
+    if (!this.encodeContent(enc, src, size.w, size.h)) throw new Error('配方表或 LUT 还没到');
     const bpr = Math.ceil((size.w * 4) / 256) * 256;
     const buf = d.createBuffer({ size: bpr * size.h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     enc.copyTextureToBuffer({ texture: this.finalTex! }, { buffer: buf, bytesPerRow: bpr }, [size.w, size.h]);
@@ -880,20 +926,19 @@ export class Engine {
     for (let y = 0; y < size.h; y++) out.set(mapped.subarray(y * bpr, y * bpr + size.w * 4), y * size.w * 4);
     buf.unmap();
     buf.destroy();
-    this.dirtyColor = true;
     return { w: size.w, h: size.h, data: out };
   }
 
   // ---- 直方图和溢出提示 ----
 
-  /** 成片纹理的内容版本：每次重画颜色或几何都加一。直方图据此知道要不要重数。 */
+  /** 成片纹理的内容版本：每次重画颜色、几何或创意都加一。直方图据此知道要不要重数。 */
   get contentVersion(): number {
     return this.version;
   }
 
   /** 有一帧还没画出来（参数刚改、等下一次刷新）：这时成片纹理还是旧的。 */
   get pending(): boolean {
-    return this.raf !== 0 || this.dirtyColor || this.dirtyGeo;
+    return this.raf !== 0 || this.dirtyColor || this.dirtyGeo || this.dirtyCreative;
   }
 
   /** 溢出提示盖不盖在画面上。只重画最后一遍（显示），不重算颜色。 */
@@ -987,15 +1032,13 @@ export class Engine {
     this.ensureTextures(src, size.w, size.h);
     const d = this.device;
     const enc = d.createCommandEncoder();
-    if (!this.encodeColor(enc, src)) throw new Error('配方表或 LUT 还没到');
-    this.encodeGeo(enc, src, size.w, size.h);
+    if (!this.encodeContent(enc, src, size.w, size.h)) throw new Error('配方表或 LUT 还没到');
     this.scope.encodeCompute(enc, this.finalTex!, this.version, CLIP, pixelRegion, sampleStride, region);
     const target = d.createTexture({ size: [cw, ch], format: this.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
     this.scope.encodeDrawTo(enc, target.createView(), cw, ch, 1);
     const data = await this.readTarget(enc, target, cw, ch);
     const meta = await this.scope.readMeta(() => this.lost);
     this.scope.markDirty();
-    this.dirtyColor = true;
     this.schedule();
     if (!meta) throw new Error('直方图元数据读回失败');
     return { w: cw, h: ch, data, meta };
@@ -1013,14 +1056,12 @@ export class Engine {
     this.ensureTextures(src, size.w, size.h);
     const d = this.device;
     const enc = d.createCommandEncoder();
-    if (!this.encodeColor(enc, src)) throw new Error('配方表或 LUT 还没到');
-    this.encodeGeo(enc, src, size.w, size.h);
+    if (!this.encodeContent(enc, src, size.w, size.h)) throw new Error('配方表或 LUT 还没到');
     this.scope.encodeParadeCompute(enc, this.finalTex!, this.version, pixelRegion, sampleStride, region);
     const target = d.createTexture({ size: [cw, ch], format: this.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
     this.scope.encodeParadeDrawTo(enc, target.createView(), cw, ch, 1);
     const data = await this.readTarget(enc, target, cw, ch);
     this.scope.markDirty();
-    this.dirtyColor = true;
     this.schedule();
     return { w: cw, h: ch, data };
   }
@@ -1033,12 +1074,10 @@ export class Engine {
     this.ensureTextures(src, size.w, size.h);
     const d = this.device;
     const enc = d.createCommandEncoder();
-    if (!this.encodeColor(enc, src)) throw new Error('配方表或 LUT 还没到');
-    this.encodeGeo(enc, src, size.w, size.h);
+    if (!this.encodeContent(enc, src, size.w, size.h)) throw new Error('配方表或 LUT 还没到');
     const target = d.createTexture({ size: [cw, ch], format: this.format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
     this.presentTo(enc, target.createView(), cw, ch, size.w, size.h);
     const data = await this.readTarget(enc, target, cw, ch);
-    this.dirtyColor = true;
     this.schedule();
     return { w: cw, h: ch, data };
   }
@@ -1070,18 +1109,19 @@ export class Engine {
     return out;
   }
 
-  private scratch(tex: GPUTexture | null, w: number, h: number): GPUTexture {
+  private scratch(tex: GPUTexture | null, w: number, h: number, storage = false): GPUTexture {
     if (tex && tex.width === w && tex.height === h) return tex;
     tex?.destroy();
-    return this.device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+    return this.device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | (storage ? GPUTextureUsage.STORAGE_BINDING : 0) });
   }
 
   private thumbColor: GPUTexture | null = null;
+  private thumbGeo: GPUTexture | null = null;
   private thumbFinal: GPUTexture | null = null;
 
   /**
    * 配方卡片的小图：给定的源图、颜色（配方 / LUT / 调整 / 曲线）和几何，画一张长边 maxEdge 个像素的小图。
-   * 三遍和舞台一样（颜色 → 几何 → 缩小，缩小用同一个显示遍），画到自己的纹理里：不碰舞台的纹理，也不看舞台现在显示什么，
+   * 和舞台一样（颜色 → 几何 → 可选创意 → 缩小，缩小用同一个显示遍），画到自己的纹理里：不碰舞台的纹理，也不看舞台现在显示什么，
    * 所以舞台在画别的、或还在用相机 JPG 时也能给 RAW 的另一个配方出图。aspect：成片显示的宽高比（null = 成片自己的比例）。
    * 源图或配方表（LUT）还没到、设备丢了返回 null。
    */
@@ -1092,7 +1132,7 @@ export class Engine {
     const maxEdge = opts.maxEdge;
     const d = this.device;
     this.thumbColor = this.scratch(this.thumbColor, src.w, src.h);
-    this.thumbFinal = this.scratch(this.thumbFinal, size.w, size.h);
+    this.thumbFinal = this.scratch(this.thumbFinal, size.w, size.h, true);
     const enc = d.createCommandEncoder();
     const mergedLook: Look = {
       ...this.look,
@@ -1100,7 +1140,15 @@ export class Engine {
       ...('recipe' in opts.look && !('recipe2' in opts.look) ? { recipe2: null } : {}),
     };
     if (!this.encodeColor(enc, src, mergedLook, this.thumbColor)) return null;
-    this.encodeGeo(enc, src, size.w, size.h, this.thumbColor, this.thumbFinal, opts.geometry);
+    if (hasCreative(mergedLook.creative)) {
+      this.thumbGeo = this.scratch(this.thumbGeo, size.w, size.h);
+      this.encodeGeo(enc, src, size.w, size.h, this.thumbColor, this.thumbGeo, opts.geometry);
+      this.creative.encode(enc, this.thumbGeo, this.thumbFinal, size.w, size.h, mergedLook.creative);
+    } else {
+      this.thumbGeo?.destroy();
+      this.thumbGeo = null;
+      this.encodeGeo(enc, src, size.w, size.h, this.thumbColor, this.thumbFinal, opts.geometry);
+    }
     const aspect = opts.aspect ?? size.w / size.h;
     const cw = Math.max(1, Math.round(aspect >= 1 ? maxEdge : maxEdge * aspect));
     const ch = Math.max(1, Math.round(aspect >= 1 ? maxEdge / aspect : maxEdge));
@@ -1121,7 +1169,8 @@ export class Engine {
     for (let i = 0; i < n; i++) {
       const enc = this.device.createCommandEncoder();
       this.encodeColor(enc, src);
-      this.encodeGeo(enc, src, size.w, size.h);
+      this.dirtyGeo = true;
+      this.encodeFinal(enc, src, size.w, size.h);
       this.device.queue.submit([enc.finish()]);
     }
     await this.device.queue.onSubmittedWorkDone();
@@ -1203,6 +1252,9 @@ export class Engine {
     this.scope.destroy();
     this.hdr.destroy();
     this.spatial.destroy();
+    this.creative.destroy();
+    this.geoTex?.destroy();
+    this.thumbGeo?.destroy();
     this.thumbColor?.destroy();
     this.thumbFinal?.destroy();
     this.colorTex?.destroy();

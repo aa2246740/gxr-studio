@@ -632,7 +632,7 @@ export class LutView {
       const recKey = mode === 'raw' ? this.hooks.recipeGpuKey() || NEUTRAL_BAKE_KEY : null;
       const out = await engine.thumb({
         source,
-        look: { recipe: recKey, lut: built.token, lutStrength: 1, curve: null, adjust: ADJUST },
+        look: { recipe: recKey, lut: built.token, lutStrength: 1, creative: null, curve: null, adjust: ADJUST },
         geometry: GEOMETRY,
         aspect: null,
         maxEdge: currentCardBakeEdge(),

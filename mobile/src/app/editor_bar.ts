@@ -7,7 +7,7 @@ import { ExportPresetMenu } from './export_preset_ui';
 import type { Photo } from './model';
 
 export type BarTool = 'recipe' | 'adjust' | 'crop' | 'frame' | 'more';
-export type BandTool = 'recipe' | 'adjust' | 'crop' | 'more' | 'frame' | 'stamp';
+export type BandTool = 'recipe' | 'adjust' | 'crop' | 'more' | 'frame' | 'stamp' | 'creative';
 
 export interface EditedFlags {
   recipe: boolean;
@@ -201,7 +201,7 @@ export class EditorBar {
 
   setActive(activeBand: BandTool, collapsed: boolean): void {
     const activeBar: BarTool =
-      activeBand === 'stamp' || activeBand === 'more' ? 'more' : activeBand;
+      activeBand === 'stamp' || activeBand === 'creative' || activeBand === 'more' ? 'more' : activeBand;
     const nextCrop = activeBand === 'crop';
     this.root.dataset.collapsed = collapsed ? '1' : '0';
     for (const [id, btn] of this.buttons) {

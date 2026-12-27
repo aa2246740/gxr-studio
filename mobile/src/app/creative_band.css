@@ -1,0 +1,61 @@
+/* 自带标题行，竖屏复用原来 44 + 84 的总高度，横屏与 iPad 同样保留返回键。 */
+.app .screen.editor .band[data-tool="creative"]:not([data-export-slot="1"]) .band-top { display: none; }
+.app .screen.editor .band[data-tool="creative"] .band-body { flex: 1; height: auto; overflow-y: auto; }
+.creative-band:not([hidden]) {
+  display: grid;
+  grid-template-rows: 44px 42px 42px;
+  padding-inline: 12px;
+  min-width: 0;
+  container-type: inline-size;
+}
+.creative-header, .creative-levels:not([hidden]), .creative-modes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.creative-header { font-size: 13px; white-space: nowrap; }
+.creative-title { display: grid; flex: 1; line-height: 17px; }
+.creative-title small { color: var(--text-2); font-size: 10px; }
+.creative-action { color: var(--accent-text); height: 40px; padding: 0 4px; font-size: 13px; }
+.creative-chip {
+  height: 34px;
+  text-align: center;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--surface-control);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.creative-chip[aria-pressed="true"] { color: var(--text-1); background: var(--surface-selected); }
+.creative-modes .creative-chip { flex: 1 0 auto; }
+.creative-levels .creative-chip { width: 38px; }
+.creative-slider { flex: 1; width: 0; min-width: 0; height: 36px; margin: 0 4px; accent-color: var(--accent); }
+.creative-seed, .creative-value { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.creative-value { width: 38px; text-align: right; }
+.creative-band :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@container (max-width: 335px) {
+  .creative-header, .creative-modes, .creative-levels:not([hidden]) { gap: 3px; }
+  .creative-action, .creative-chip { padding-inline: 2px; font-size: 12px; }
+  .creative-title small { white-space: normal; line-height: 12px; }
+  .creative-levels .creative-chip { width: 32px; }
+}
+
+/* 手机横屏只剩 197px 宽，种子和强度各占一行。 */
+.app[data-layout="phone-landscape"] .creative-band {
+  grid-template-rows: auto auto auto;
+  gap: 6px;
+  padding: 0 8px 8px;
+}
+.app[data-layout="phone-landscape"] .creative-header { flex-wrap: wrap; }
+.app[data-layout="phone-landscape"] .creative-title { flex: 1 0 108px; }
+.app[data-layout="phone-landscape"] .creative-seed { margin-right: auto; }
+.app[data-layout="phone-landscape"] .creative-modes { display: grid; grid-template-columns: 1fr 1fr; }
+.app[data-layout="phone-landscape"] .creative-levels:not([hidden]) { flex-wrap: wrap; }
+.app[data-layout="phone-landscape"] .creative-levels .creative-chip { flex: 1 0 30%; }
+.app[data-layout="phone-landscape"] .creative-slider { flex-basis: 60%; }
+
+/* 导出状态暂时接管顶栏，保持档位和滑杆可操作。 */
+.app[data-layout="phone-portrait"] .band[data-export-slot="1"] .creative-band { grid-template-rows: 42px 42px; }
+.app[data-layout="phone-portrait"] .band[data-export-slot="1"] .creative-header { display: none; }

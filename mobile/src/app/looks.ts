@@ -598,7 +598,7 @@ export async function renderCardThumb(opts: CardThumbRunnerOpts): Promise<void> 
   if (!opts.alive()) return;
   const out = await opts.engine.thumb({
     source: opts.source,
-    look: { recipe: gpu, lut: null, lutStrength: 1, curve: null, adjust: opts.adjust },
+    look: { recipe: gpu, lut: null, lutStrength: 1, creative: null, curve: null, adjust: opts.adjust },
     geometry,
     aspect: null,
     maxEdge: currentCardBakeEdge(),

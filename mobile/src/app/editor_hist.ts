@@ -1,6 +1,7 @@
 // 编辑器悬浮直方图画布绘制与底栏已修改圆点判定。
 
 import type { Engine } from '../../../frontend/src/index';
+import { normalizeCreative } from '../lib/creative_spec';
 import { curveJson } from '../lib/export_request';
 import { histPoint, histShape } from '../lib/hist';
 import { el } from './dom';
@@ -83,7 +84,7 @@ export function editedFlagsOf(photo: Photo): EditedFlags {
     adjust: Object.values(photo.knobs).some((v) => v !== 0) || curveJson(photo.curve) !== null,
     crop: hasCrop || photo.geometry.straighten !== 0,
     frame: photo.border.style !== 'none',
-    more: photo.stamp.enabled,
+    more: photo.stamp.enabled || normalizeCreative(photo.creative) !== null,
   };
 }
 

@@ -190,7 +190,7 @@ try {
     const tabs = document.querySelector('.tooltabs');
     const kids = [...panel.children];
     const per = {};
-    for (const id of ['recipe', 'adjust', 'crop', 'frame', 'stamp', 'info']) {
+    for (const id of ['recipe', 'creative', 'adjust', 'crop', 'frame', 'stamp', 'info']) {
       document.querySelector('#tab-' + id).click();
       await wait(120);
       per[id] = visible(hist) && visible(document.querySelector('.hist-plot'));

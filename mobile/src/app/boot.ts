@@ -554,7 +554,7 @@ class App implements AppApi {
   }
 
   private scheduleGridThumbs(): void {
-    if (this.screen !== 'grid' || !this.grid || !this.engine || !this.editorMod) return;
+    if (this.screen !== 'grid' || !this.grid || !this.editorMod) return;
     this.editorMod.scheduleGridThumbPass({
       api: this, engine: () => this.engine, visibleIds: () => this.grid?.visibleIds() ?? [], isActive: () => this.screen === 'grid',
     });

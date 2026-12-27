@@ -7,6 +7,7 @@ import { state, on } from './state.js';
 import { h, button, icon, toast, fmtDate, toastError } from './dom.js';
 import { openExportDialog } from './export.js';
 import { recipePanel } from './recipes.js';
+import { creativePanel } from './creative_panel.js';
 import { adjustPanel } from './adjust.js';
 import { cropSection, cycleGuide, cycleSpiral, closeMenus, fullCanvas, resetCropLocal } from './crop.js';
 import { correctSection, correctActions, nudgeStraighten, rotate90, syncCrop } from './correct.js';
@@ -35,9 +36,10 @@ const zeroAdj = () => ({
   denoise_luma: 0, denoise_chroma: 0, vignette: 0,
 });
 
-// [id, 名称, 快捷键, 图标]。「导出」不再是标签，改成对话框（⌘E）；第六个是「信息」（I）
+// [id, 名称, 快捷键, 图标]。「导出」不再是标签，改成对话框（⌘E）
 export const TABS = [
   ['recipe', '配方', 'R', 'swatch-book'],
+  ['creative', '创意', 'K', 'sparkles'],
   ['adjust', '调整', 'A', 'sliders-horizontal'],
   ['crop', '裁剪', 'C', 'crop'],
   ['frame', '边框', 'F', 'frame'],
@@ -310,6 +312,7 @@ function panelFor(tab) {
   }
   switch (tab) {
     case 'recipe': return recipePanel(view);
+    case 'creative': return creativePanel(view);
     case 'adjust': return adjustPanel(view);
     case 'crop': return cropPanelWrap();
     case 'frame': return framePanel(view);

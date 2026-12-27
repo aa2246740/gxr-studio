@@ -20,6 +20,7 @@ export type CoreOp =
   | 'logo-save'
   | 'geom-crop-write'
   | 'geom-geometry-write'
+  | 'creative'
   | 'geom-final-box'
   | 'export-output-sizes'
   | 'lut-import'
@@ -182,6 +183,7 @@ export interface CoreRequest {
   frameLayout?: FrameLayoutArgs | null;
   logoSave?: LogoSaveArgs | null;
   geom?: GeomWriteArgs | null;
+  creative?: { width: number; height: number; spec: string };
   finalBox?: FinalBoxArgs | null;
   sizes?: OutputSizesArgs | null;
   lutImport?: LutImportArgs | null;

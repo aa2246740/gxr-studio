@@ -2,7 +2,7 @@
 // 也在这里：读相机配方文件（camdata_*）、读校准数据 zip 并核对、做烘焙表（color_bake）。
 
 import init, {
-  camdata_camera_recipe, camdata_entries, camdata_parse,
+  apply_creative_rgb, camdata_camera_recipe, camdata_entries, camdata_parse,
   color_bake, color_calib_check, color_calib_pack, color_listing, color_resolve,
   dng_describe, export_meta_photo, export_output_sizes, frame_layout,
   geom_crop_write, geom_final_box, geom_geometry_write,
@@ -703,7 +703,23 @@ async function run(id: number, op: CoreOp, req: CoreRequest): Promise<void> {
   else if (op === 'calib-check' && req.check) calibCheck(id, req.check);
   else if (op === 'frame-meta' && req.frameMeta) await frameMeta(id, req.frameMeta);
   else if (op === 'frame-layout' && req.frameLayout) await frameLayoutOp(id, req.frameLayout);
-  else if (op === 'geom-crop-write' && req.geom) geomCropWrite(id, req.geom.side, req.geom.payload);
+  else if (op === 'creative' && buffer && req.creative) {
+    const { width, height, spec } = req.creative;
+    const rgba = new Uint8Array(buffer);
+    const rgb = new Uint8Array(width * height * 3);
+    for (let src = 0, dst = 0; src < rgba.length; src += 4) {
+      rgb[dst++] = rgba[src];
+      rgb[dst++] = rgba[src + 1];
+      rgb[dst++] = rgba[src + 2];
+    }
+    const output = apply_creative_rgb(rgb, width, height, spec);
+    for (let src = 0, dst = 0; src < output.length; dst += 4) {
+      rgba[dst] = output[src++];
+      rgba[dst + 1] = output[src++];
+      rgba[dst + 2] = output[src++];
+    }
+    ok(id, '{}', [buffer]);
+  } else if (op === 'geom-crop-write' && req.geom) geomCropWrite(id, req.geom.side, req.geom.payload);
   else if (op === 'geom-geometry-write' && req.geom) geomGeometryWrite(id, req.geom.side, req.geom.payload);
   else if (op === 'geom-final-box' && req.finalBox) geomFinalBox(id, req.finalBox.w, req.finalBox.h, req.finalBox.geometry, req.finalBox.crop);
   else if (op === 'export-output-sizes' && req.sizes) outputSizes(id, req.sizes.w, req.sizes.h, req.sizes.side, req.sizes.rect, req.sizes.preset);

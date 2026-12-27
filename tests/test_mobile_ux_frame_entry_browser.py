@@ -2,7 +2,7 @@
 
 覆盖手机竖屏 390×844、手机横屏 844×390 与电脑 1407×882：
 1. 底栏第 4 项保持 data-tool="more" 与文案「更多」，手机竖屏相框带高度严格为 128px（相对 adjust 差值 0px），390px 顶栏零溢出零换行；
-2. 底部「更多」精简为「边框」「时间戳」「导出选项」3 项；顶栏「⋯」可直开「校准与配方文件」；「调整」仍可打开「曲线 ›」；
+2. 底部「更多」依次为「创意外观」「边框」「时间戳」「导出选项」4 项；顶栏「⋯」可直开「校准与配方文件」；「调整」仍可打开「曲线 ›」；
 3. 选 leica 时相框页直出「比例」与「标志」（单 DOM 控件，一键改比例与一键选标志生效，且 ⌘Z/撤销准确还原）；
    切到 gallery/film/instant/darkroom 立即隐藏「标志」；切到 none 同时隐藏「比例」「标志」「设置」；
 4. 快捷比例选择器首次展示一次性说明、二次不重复，Esc 只关选择器不退编辑器；相框选项内部按钮名为「边框细节」而非「更多」。
@@ -28,6 +28,7 @@ pytestmark = pytest.mark.browser_serial
 REPO = Path(__file__).resolve().parents[1]
 DRIVER = REPO / "tests" / "support" / "mobile_ux_frame_entry_browser.mjs"
 EXPECTED_MORE = [
+    {"key": "creative", "title": "创意外观"},
     {"key": "frame", "title": "边框"},
     {"key": "stamp", "title": "时间戳"},
     {"key": "export", "title": "导出选项"},
@@ -85,7 +86,7 @@ def _build_fixture(tmp_path: Path) -> dict[str, Any]:
 
 
 def _check_menus(menus: dict[str, Any], label: str) -> None:
-    check(menus["moreEntries"] == EXPECTED_MORE, f"{label}: bottom 更多 must be strictly 3 finishing items: {menus['moreEntries']}")
+    check(menus["moreEntries"] == EXPECTED_MORE, f"{label}: bottom 更多 must be strictly 4 finishing items: {menus['moreEntries']}")
     check(menus["topMoreCalibLabel"] == "校准与配方文件", f"{label}: top ⋯ missing 校准与配方文件: {menus}")
     check(menus["calibTitle"] == "校准与配方文件", f"{label}: top ⋯ failed to open calib sheet: {menus}")
     check(menus["curvesBtnText"] == "曲线 ›" and menus["curvesOpened"] is True, f"{label}: 调整 -> 曲线 › broken: {menus}")

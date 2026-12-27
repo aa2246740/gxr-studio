@@ -529,8 +529,7 @@ export function schedulePreview(view, { full = false, stage = null } = {}) {
   if (!ed) return;
   if (stage) view.stage = stage;
   clearTimeout(ed.timer);
-  // 创意滤镜由服务端在裁切之后处理，显卡管线还没有这一层。
-  const way = ed.creative || isSinglePairView(view)
+  const way = isSinglePairView(view)
     ? 'server'
     : gpuRoute(view, gpuContext(view), () => {
       if (view.ed === ed) schedulePreview(view, { full });

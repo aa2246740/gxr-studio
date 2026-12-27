@@ -4,6 +4,7 @@ import { EditorHistory, MAX_HISTORY_STEPS, type EvictedSnapshot, type HistoryPho
 import { registerDialWheelHistory, type AdjustView } from './adjust_view';
 import type { CropStage } from './crop_stage';
 import type { CurvesView } from './curves_view';
+import { scheduleDraftSave } from './draft_bar';
 import type { EditorMedia, MediaMode } from './editor_media';
 import type { EditorNavHandle } from './editor_nav';
 import { registerBorderHistoryAmender } from './frame_state';
@@ -221,6 +222,7 @@ export class EditorHistoryController {
     try {
       const res = dir === 'undo' ? editorHistory.undo(session, hp) : editorHistory.redo(session, hp);
       if (!res.changed) return false;
+      scheduleDraftSave();
       this.syncOpenViews(photo, res.geometryChanged);
       return true;
     } finally {
