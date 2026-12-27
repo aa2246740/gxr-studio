@@ -5,26 +5,14 @@ Node --experimental-strip-types + mini_dom，见 `tests/support/mobile_p318_unit
 
 from __future__ import annotations
 
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
+from support.node_test import run_node_ts_or_skip
 
 REPO = Path(__file__).resolve().parents[1]
 UNIT = REPO / "tests" / "support" / "mobile_p318_unit.mjs"
 
 
 def test_mobile_p318_units() -> None:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is required")
-    result = subprocess.run(
-        [node, "--experimental-strip-types", "--test", str(UNIT)],
-        cwd=REPO,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    result = run_node_ts_or_skip(REPO, (UNIT,), timeout=120)
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"

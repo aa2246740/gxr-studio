@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
+from support.node_test import run_node_ts_or_skip
 
 REPO = Path(__file__).resolve().parents[1]
 UNIT = REPO / "tests" / "support" / "mobile_perf_interact_unit.mjs"
@@ -17,15 +15,5 @@ UNIT_POOL = REPO / "tests" / "support" / "mobile_pool_recovery_unit.mjs"
 
 
 def test_perf_interact_units() -> None:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is required")
-    result = subprocess.run(
-        [node, "--experimental-strip-types", "--test", str(UNIT), str(UNIT_R2), str(UNIT_N5), str(UNIT_N5_BOOK), str(UNIT_POOL)],
-        cwd=REPO,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    result = run_node_ts_or_skip(REPO, (UNIT, UNIT_R2, UNIT_N5, UNIT_N5_BOOK, UNIT_POOL), timeout=60)
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"

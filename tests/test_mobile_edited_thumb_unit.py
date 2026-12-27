@@ -2,27 +2,15 @@
 
 from __future__ import annotations
 
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
+from support.node_test import run_node_ts_or_skip
 
 REPO = Path(__file__).resolve().parents[1]
 UNIT = REPO / "tests" / "support" / "mobile_edited_thumb_unit.mjs"
 
 
 def test_mobile_edited_thumb_unit() -> None:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is required")
-    result = subprocess.run(
-        [node, "--experimental-strip-types", "--test", str(UNIT)],
-        cwd=REPO,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    result = run_node_ts_or_skip(REPO, (UNIT,), timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ℹ fail 0" in result.stdout or "# fail 0" in result.stdout, result.stdout

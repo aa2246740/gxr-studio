@@ -1,7 +1,5 @@
 //! `finish-*` subcommands. Owner: wave-2 unit raster.
 
-use std::io::Write;
-
 use gxr_finish::raster::logo::KeyMode;
 use gxr_finish::{
     draw_frame_canvas_u64, finish_array_u64, fit_logo_json, key_white, linear_to_srgb,
@@ -9,7 +7,7 @@ use gxr_finish::{
 };
 use gxr_raw::Json;
 
-use crate::common::{self, Failure, Output};
+use crate::common::{self, Failure, Output, opt_option as opt_str, write_npy_bytes};
 
 pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
     let text = match command {
@@ -23,14 +21,6 @@ pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
         _ => return Err(Failure::Usage(format!("unknown command {command:?}"))),
     };
     Ok(Output { text, ok: true })
-}
-
-fn opt_str<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, Failure> {
-    if args.iter().any(|a| a == name) {
-        Ok(Some(common::option(args, name)?))
-    } else {
-        Ok(None)
-    }
 }
 
 fn read_text_flag(
@@ -180,35 +170,6 @@ fn cmd_key_white(args: &[String]) -> Result<String, Failure> {
         ("shape", Json::ints(&[h as i64, w as i64, 4])),
     ])
     .render())
-}
-
-fn npy_header(descr: &str, shape: &[usize]) -> Vec<u8> {
-    let dims: Vec<String> = shape.iter().map(ToString::to_string).collect();
-    let shape_text = if dims.len() == 1 {
-        format!("({},)", dims[0])
-    } else {
-        format!("({})", dims.join(", "))
-    };
-    let mut dict =
-        format!("{{'descr': '{descr}', 'fortran_order': False, 'shape': {shape_text}, }}");
-    let fixed = 10;
-    let total = fixed + dict.len() + 1;
-    dict.push_str(&" ".repeat((64 - total % 64) % 64));
-    dict.push('\n');
-    let mut out = b"\x93NUMPY\x01\x00".to_vec();
-    let len = u16::try_from(dict.len()).unwrap_or(u16::MAX);
-    out.extend_from_slice(&len.to_le_bytes());
-    out.extend_from_slice(dict.as_bytes());
-    out
-}
-
-fn write_npy_bytes(path: &str, descr: &str, data: &[u8], shape: &[usize]) -> Result<(), Failure> {
-    let mut file = std::fs::File::create(path)
-        .map_err(|e| Failure::Usage(format!("cannot write {path}: {e}")))?;
-    file.write_all(&npy_header(descr, shape))
-        .and_then(|()| file.write_all(data))
-        .and_then(|()| file.flush())
-        .map_err(|e| Failure::Usage(format!("cannot write {path}: {e}")))
 }
 
 fn parse_npy_header(

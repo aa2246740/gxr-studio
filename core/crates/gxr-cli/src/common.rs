@@ -1,5 +1,7 @@
 //! Types and helpers shared by every `gxr-cli` area command.
 
+use std::io::Write;
+
 use gxr_raw::{CoreError, Json};
 
 use crate::npy;
@@ -55,6 +57,17 @@ pub fn option<'a>(args: &'a [String], name: &str) -> Result<&'a str, Failure> {
         .ok_or_else(|| Failure::Usage(format!("{name} needs a value")))
 }
 
+/// Optional `--name value` from the arguments: returns `Ok(None)` when absent, first match when
+/// repeated, and `Failure::Usage("{name} needs a value")` when trailing without a value.
+pub fn opt_option<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, Failure> {
+    let Some(at) = args.iter().position(|a| a == name) else {
+        return Ok(None);
+    };
+    args.get(at + 1)
+        .map(|s| Some(s.as_str()))
+        .ok_or_else(|| Failure::Usage(format!("{name} needs a value")))
+}
+
 /// `A:B` as two integers.
 pub fn range(text: &str) -> Result<(i64, i64), Failure> {
     let bad = || Failure::Usage(format!("bad range {text:?}, expected A:B"));
@@ -102,4 +115,19 @@ pub fn write_npy<T: npy::NpyElement>(
         ("dtype", Json::str(dtype)),
         ("shape", Json::ints(&dims)),
     ]))
+}
+
+/// Write a `.npy` header followed by raw payload bytes and flush.
+pub fn write_npy_bytes(
+    path: &str,
+    descr: &str,
+    data: &[u8],
+    shape: &[usize],
+) -> Result<(), Failure> {
+    let mut file = std::fs::File::create(path)
+        .map_err(|e| Failure::Usage(format!("cannot write {path}: {e}")))?;
+    file.write_all(&npy::header(descr, shape))
+        .and_then(|()| file.write_all(data))
+        .and_then(|()| file.flush())
+        .map_err(|e| Failure::Usage(format!("cannot write {path}: {e}")))
 }

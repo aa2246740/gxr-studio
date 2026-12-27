@@ -10,16 +10,7 @@ use gxr_camdata::{
 };
 use gxr_raw::{CoreError, Json};
 
-use crate::common::{self, Failure, Output};
-
-fn opt_option<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, Failure> {
-    let Some(at) = args.iter().position(|a| a == name) else {
-        return Ok(None);
-    };
-    args.get(at + 1)
-        .map(|s| Some(s.as_str()))
-        .ok_or_else(|| Failure::Usage(format!("{name} needs a value")))
-}
+use crate::common::{self, Failure, Output, opt_option};
 
 fn read_bounded(path: &str, limit: usize) -> Result<Vec<u8>, Failure> {
     let file = std::fs::File::open(path).map_err(|e| {

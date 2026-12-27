@@ -7,7 +7,7 @@ use gxr_jpeg::{
 use gxr_raw::sha256::sha256_hex;
 use gxr_raw::{CoreError, Json};
 
-use crate::common::{self, Failure, Output};
+use crate::common::{self, Failure, Output, opt_option};
 
 pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
     let json = match command {
@@ -24,15 +24,6 @@ pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
 
 fn has_flag(args: &[String], name: &str) -> bool {
     args.iter().any(|a| a == name)
-}
-
-fn opt_option<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, Failure> {
-    let Some(at) = args.iter().position(|a| a == name) else {
-        return Ok(None);
-    };
-    args.get(at + 1)
-        .map(|s| Some(s.as_str()))
-        .ok_or_else(|| Failure::Usage(format!("{name} needs a value")))
 }
 
 fn read_text(path: &str) -> Result<String, Failure> {

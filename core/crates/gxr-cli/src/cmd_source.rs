@@ -18,7 +18,7 @@ use gxr_export::source::{
 };
 use gxr_raw::{CoreError, Image, Json};
 
-use crate::common::{Failure, Output, base_name, option, read};
+use crate::common::{Failure, Output, base_name, opt_option as maybe, option, read};
 
 pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
     match command {
@@ -27,14 +27,6 @@ pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
         "source-render" => run_render(args),
         "source-color-image" => run_color_image(args),
         _ => Err(Failure::Usage(format!("unknown command {command:?}"))),
-    }
-}
-
-fn maybe<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>, Failure> {
-    if args.iter().any(|a| a == name) {
-        option(args, name).map(Some)
-    } else {
-        Ok(None)
     }
 }
 
