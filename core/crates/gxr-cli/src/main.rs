@@ -10,6 +10,7 @@
 mod cmd_camdata;
 mod cmd_color;
 mod cmd_creative;
+mod cmd_dual;
 mod cmd_export;
 mod cmd_finish;
 mod cmd_frame;
@@ -51,6 +52,9 @@ fn dispatch(command: &str, rest: &[String]) -> Result<Output, Failure> {
             text: json.render(),
             ok: true,
         });
+    }
+    if command.starts_with("dual-") {
+        return cmd_dual::run(command, rest);
     }
     if command == "creative" {
         return cmd_creative::run(rest);

@@ -17,6 +17,7 @@ from starlette.types import Scope
 from . import __version__, audit, halfframe, privacy
 from .alerts import StudioNotifier, register_alert_service
 from .api.camdata_routes import router as camdata_router
+from .api.composite_routes import router as composite_router
 from .api.errors import ApiError
 from .api.finish_routes import router as finish_router
 from .api.gpu_routes import router as gpu_router
@@ -37,6 +38,7 @@ from .cards.session import SessionRegistry
 from .config import Settings
 from .export import ExportLedger
 from .jobs import JobRegistry
+from .library.composites import CompositeStore
 from .library.location import card_roots
 from .library.sidecar import SidecarCorrupt
 from .library.store import SIDECAR_RESET_NOTE, Library
@@ -57,6 +59,7 @@ class Context:
     recorder: audit.AuditRecorder
     render: RenderService
     lut: LutService
+    composites: CompositeStore
     reader: CardReader = field(default_factory=CardReader)
     import_options: ImportOptions | None = None  # 测试可以注入（空间、钩子）
     import_lock: threading.Lock = field(default_factory=threading.Lock)
@@ -133,6 +136,7 @@ def create_app(
         recorder,
         render,
         LutService(settings.home_dir, lib, render, notifier=alerts),
+        CompositeStore(lib),
         reader or CardReader(),
         import_options,
         metrics=metrics,
@@ -176,6 +180,7 @@ def create_app(
         return JSONResponse({"error": exc.code, "message": exc.message, "detail": exc.detail}, status_code=422)
 
     app.include_router(router)
+    app.include_router(composite_router)
     app.include_router(prefs_router)
     app.include_router(ops_router)
     app.include_router(render_router)

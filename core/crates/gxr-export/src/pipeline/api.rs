@@ -97,7 +97,7 @@ fn image_of(p: &Picture<'_>, what: &str) -> Result<Image<u8>, CoreError> {
 
 /// The edit as export-source reads it (`recipe`, `lut`, the tone fields of `adjust`,
 /// `curves`), from the sidecar `render.params.parse_edit` already validated.
-fn source_edit(edit: &FinishEdit) -> String {
+fn source_edit(edit: &FinishEdit, side: &Val) -> String {
     let c = &edit.colour;
     let a = &c.adjust;
     let adjust = Json::object([
@@ -127,8 +127,9 @@ fn source_edit(edit: &FinishEdit) -> String {
         .map_or_else(|| "null".to_string(), |r| r.to_json());
     let lut = c.lut.as_ref().map_or(Json::Null, |l| Json::str(l.clone()));
     format!(
-        "{{\"recipe\":{recipe},\"lut\":{},\"adjust\":{},\"curves\":{}}}",
+        "{{\"recipe\":{recipe},\"lut\":{},\"lut_gr4_bridge\":{},\"adjust\":{},\"curves\":{}}}",
         lut.render(),
+        val_json(side.get("lut_gr4_bridge").unwrap_or(&Val::Null)).render(),
         adjust.render(),
         curves.render()
     )
@@ -284,7 +285,7 @@ pub fn prepare(
         });
     }
     let preview = preview.map(|p| image_of(&p, PREVIEW)).transpose()?;
-    let edit_text = source_edit(&plan.edit);
+    let edit_text = source_edit(&plan.edit, &side);
     let req = Request {
         shot: args.shot,
         edit: edit_text.as_bytes(),
@@ -554,4 +555,25 @@ pub fn sizes(args: &SizesArgs<'_>, fonts: &Fonts) -> Result<Json, ExportFail> {
         &layout,
         fonts,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_edit_preserves_the_scene_lut_bridge() {
+        for enabled in [false, true] {
+            let text = format!(r#"{{"lut_gr4_bridge":{enabled}}}"#);
+            let side = parse_json(text.as_bytes()).unwrap();
+            let edit = parse_finish_edit(text.as_bytes(), &side).unwrap();
+            let json = source_edit(&edit, &side);
+            assert_eq!(
+                crate::source::parse_edit(json.as_bytes())
+                    .unwrap()
+                    .lut_gr4_bridge,
+                enabled
+            );
+        }
+    }
 }

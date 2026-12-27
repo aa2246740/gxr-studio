@@ -18,7 +18,7 @@ mod cmd_export_ink;
 use crate::common::{self, Failure, Output, opt_option, opt_option as opt};
 
 pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
-    if command.starts_with("export-run-") {
+    if command.starts_with("export-run-") || matches!(command, "export-ink" | "export-complete") {
         return run_pipeline(command, args);
     }
     run_meta(command, args)
@@ -26,14 +26,18 @@ pub fn run(command: &str, args: &[String]) -> Result<Output, Failure> {
 
 fn run_pipeline(command: &str, args: &[String]) -> Result<Output, Failure> {
     let result = match command {
-        "export-run-complete" => cmd_complete(args)?,
-        "export-run-ink" => cmd_export_ink::cmd_ink(args)?,
+        "export-run-complete" | "export-complete" => cmd_complete(args)?,
+        "export-run-ink" | "export-ink" => cmd_export_ink::cmd_ink(args)?,
         "export-run-plan" => cmd_plan(args)?,
         "export-run-prepare" => cmd_prepare(args)?,
         "export-run-sizes" => cmd_sizes(args)?,
         _ => return Err(Failure::Usage(format!("unknown command {command:?}"))),
     };
-    Ok(match result {
+    Ok(output(result))
+}
+
+pub(crate) fn output(result: Result<Json, ExportFail>) -> Output {
+    match result {
         Ok(json) => Output {
             text: json.render(),
             ok: true,
@@ -42,10 +46,10 @@ fn run_pipeline(command: &str, args: &[String]) -> Result<Output, Failure> {
             text: fail.to_json().render(),
             ok: false,
         },
-    })
+    }
 }
 
-type Ran = Result<Result<Json, ExportFail>, Failure>;
+pub(crate) type Ran = Result<Result<Json, ExportFail>, Failure>;
 /// `(w, h, bytes)` of an RGB `.npy`.
 type RgbNpy = (f64, f64, Vec<u8>);
 
@@ -53,14 +57,14 @@ fn write(path: &str, data: &[u8]) -> Result<(), Failure> {
     std::fs::write(path, data).map_err(|e| Failure::Usage(format!("cannot write {path}: {e}")))
 }
 
-fn read_or_empty(args: &[String], name: &str) -> Result<Vec<u8>, Failure> {
+pub(crate) fn read_or_empty(args: &[String], name: &str) -> Result<Vec<u8>, Failure> {
     match opt(args, name)? {
         Some(p) => common::read(p),
         None => Ok(Vec::new()),
     }
 }
 
-fn num_arg(args: &[String], name: &str) -> Result<Option<f64>, Failure> {
+pub(crate) fn num_arg(args: &[String], name: &str) -> Result<Option<f64>, Failure> {
     match opt(args, name)? {
         None => Ok(None),
         Some(t) => t
@@ -71,7 +75,7 @@ fn num_arg(args: &[String], name: &str) -> Result<Option<f64>, Failure> {
 }
 
 /// `--font NAME=PATH`, one per face (as `frame-*`).
-fn fonts(args: &[String]) -> Result<Fonts, Failure> {
+pub(crate) fn fonts(args: &[String]) -> Result<Fonts, Failure> {
     let mut fonts = Fonts::new();
     let mut i = 0;
     while i < args.len() {
@@ -93,7 +97,7 @@ fn fonts(args: &[String]) -> Result<Fonts, Failure> {
 
 /// A uint8 `.npy` of shape `(H, W, 3)` → `(w, h, bytes)`. A file that isn't one is a usage
 /// error; the core checks the size against the bytes, the same way WASM does.
-fn read_rgb_npy(path: &str) -> Result<RgbNpy, Failure> {
+pub(crate) fn read_rgb_npy(path: &str) -> Result<RgbNpy, Failure> {
     let bytes = common::read(path)?;
     let bad = |m: &str| Failure::Usage(format!("{path}: {m}"));
     if bytes.len() < 10 || &bytes[..6] != b"\x93NUMPY" {
@@ -138,7 +142,12 @@ fn read_rgb_npy(path: &str) -> Result<RgbNpy, Failure> {
 }
 
 /// `np.save` of a `(H, W, 3)` uint8 array (format 1.0).
-fn write_rgb_npy(path: &str, width: usize, height: usize, data: &[u8]) -> Result<(), Failure> {
+pub(crate) fn write_rgb_npy(
+    path: &str,
+    width: usize,
+    height: usize,
+    data: &[u8],
+) -> Result<(), Failure> {
     let mut header =
         format!("{{'descr': '|u1', 'fortran_order': False, 'shape': ({height}, {width}, 3), }}");
     while (10 + header.len() + 1) % 64 != 0 {
@@ -232,6 +241,39 @@ fn cmd_prepare(args: &[String]) -> Ran {
         hdr: args.iter().any(|a| a == "--hdr"),
     };
     let fonts = fonts(args)?;
+    let pargs = PrepareArgs {
+        shot: &shot,
+        side: &side,
+        defaults: &defaults,
+        layout: &layout,
+        base: &base,
+        opts,
+    };
+    with_source(args, |files, jpg, preview| {
+        let result = api::prepare(&pargs, files, jpg, preview, &fonts);
+        match result {
+            Ok(p) => {
+                write_rgb_npy(out, p.canvas.width, p.canvas.height, &p.canvas.data)?;
+                if let Some(path) = opt(args, "--hdr-out")? {
+                    let layer = p.hdr_layer.unwrap_or_default();
+                    let (h, w) = hdr_shape(&p.json);
+                    write(path, &crate::npy::encode(&layer, &[h, w, 2]))?;
+                }
+                Ok(Ok(Json::object([
+                    ("original", Json::Bool(p.original)),
+                    ("prepared", p.json),
+                ])))
+            }
+            Err(e) => Ok(Err(e)),
+        }
+    })
+}
+
+/// Decode one set of CLI source arguments for either export or a dual slot.
+pub(crate) fn with_source(
+    args: &[String],
+    run: impl FnOnce(&SourceFiles<'_>, Option<Picture<'_>>, Option<Picture<'_>>) -> Ran,
+) -> Ran {
     let (ow, oh) = (num_arg(args, "--w")?, num_arg(args, "--h")?);
     let size = |(w, h, d): RgbNpy| (ow.unwrap_or(w), oh.unwrap_or(h), d);
     let jpg = opt(args, "--jpg")?.map(read_rgb_npy).transpose()?.map(size);
@@ -259,36 +301,7 @@ fn cmd_prepare(args: &[String]) -> Ran {
         mtime_ms: num_arg(args, "--mtime-ms")?,
         tz_offset_min: num_arg(args, "--tz-offset-min")?.unwrap_or(0.0),
     };
-    let pargs = PrepareArgs {
-        shot: &shot,
-        side: &side,
-        defaults: &defaults,
-        layout: &layout,
-        base: &base,
-        opts,
-    };
-    let result = api::prepare(
-        &pargs,
-        &files,
-        picture(jpg.as_ref()),
-        picture(preview.as_ref()),
-        &fonts,
-    );
-    match result {
-        Ok(p) => {
-            write_rgb_npy(out, p.canvas.width, p.canvas.height, &p.canvas.data)?;
-            if let Some(path) = opt(args, "--hdr-out")? {
-                let layer = p.hdr_layer.unwrap_or_default();
-                let (h, w) = hdr_shape(&p.json);
-                write(path, &crate::npy::encode(&layer, &[h, w, 2]))?;
-            }
-            Ok(Ok(Json::object([
-                ("original", Json::Bool(p.original)),
-                ("prepared", p.json),
-            ])))
-        }
-        Err(e) => Ok(Err(e)),
-    }
+    run(&files, picture(jpg.as_ref()), picture(preview.as_ref()))
 }
 
 /// `prepared.state.hdr.shape` as `(h, w)`; `(0, 0)` when the track is inactive.

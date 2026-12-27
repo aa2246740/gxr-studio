@@ -6,6 +6,7 @@
 
 mod camdata;
 mod color;
+mod dual_export;
 mod export;
 mod finish;
 mod frame;
