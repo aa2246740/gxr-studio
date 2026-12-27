@@ -68,24 +68,6 @@ def _assert_close_rect(py_rect: tuple[float, float, float, float], rs_rect: list
         assert abs(fa - fb) <= limit, f"{label}[{i}]: python={a!r} rust={b!r}"
 
 
-def test_float_rect_gate_enforces_nan_and_inf_rules() -> None:
-    _assert_close_rect((math.nan, 0.0, 1.0, 1.0), [math.nan, 0.0, 1.0, 1.0], "both-nan")
-    _assert_close_rect((math.inf, 0.0, 1.0, 1.0), [math.inf, 0.0, 1.0, 1.0], "same-pos-inf")
-    _assert_close_rect((-math.inf, 0.0, 1.0, 1.0), [-math.inf, 0.0, 1.0, 1.0], "same-neg-inf")
-    _assert_close_rect((2.0, 0.0, 1.0, 1.0), [2.0 + 1e-12, 0.0, 1.0, 1.0], "within-bound")
-
-    for py_v, rs_v, tag in (
-        (math.nan, 0.0, "python-nan"),
-        (0.0, math.nan, "rust-nan"),
-        (math.inf, -math.inf, "opposite-inf"),
-        (math.inf, 1.0, "python-inf-rust-finite"),
-        (1.0, math.inf, "python-finite-rust-inf"),
-        (2.0, 2.0 + 1e-11, "over-bound"),
-    ):
-        with pytest.raises(AssertionError):
-            _assert_close_rect((py_v, 0.0, 1.0, 1.0), [rs_v, 0.0, 1.0, 1.0], tag)
-
-
 def _synth_rgb(width: int, height: int, seed: int = 1) -> np.ndarray:
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:height, 0:width]

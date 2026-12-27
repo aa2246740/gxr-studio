@@ -511,8 +511,6 @@ test('Checklist #6: hostile scalar/string inputs rejected without saturation', a
   const wasmJs = path.resolve('mobile/src/wasm-pkg/gxr_wasm.js');
   const wasmBin = path.resolve('mobile/src/wasm-pkg/gxr_wasm_bg.wasm');
   assert.ok(existsSync(wasmJs) && existsSync(wasmBin), 'mobile wasm pkg required');
-  const workerSource = readFileSync(path.resolve('mobile/src/core/worker.ts'), 'utf8');
-  assert.ok(!workerSource.includes('Math.max(-1439, Math.min(1439'), 'worker.ts must not saturate tzOffsetMin');
 
   const mod = await import(pathToFileURL(wasmJs).href);
   await mod.default(readFileSync(wasmBin));

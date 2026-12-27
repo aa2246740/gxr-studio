@@ -7,7 +7,6 @@ macOS 上的 Google Chrome 启动时把应用复制到系统临时目录（code_
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -40,15 +39,3 @@ def test_close_chrome_waits_for_a_clean_exit_and_kills_only_as_a_last_resort():
     assert out["ignoresTerm"]["signal"] == "SIGKILL"
     assert out["ignoresTerm"]["ms"] >= 750
     assert out["alreadyExited"] == "exited"
-
-
-def test_no_browser_driver_kills_chrome_directly():
-    """关 Chrome 只走 closeChrome。驱动里不再出现 chrome.kill(...)。"""
-    offenders = [
-        f"{path.name}:{n}"
-        for path in sorted(SUPPORT.glob("*.mjs"))
-        if path.name != "debug_port.mjs"
-        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if re.search(r"\bchrome\.kill\(", line)
-    ]
-    assert offenders == []

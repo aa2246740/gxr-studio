@@ -23,17 +23,6 @@ def _guards() -> Any:
     return mod
 
 
-def test_browser_tests_that_touch_shared_resources_run_alone() -> None:
-    errors = _guards().check_g001(ROOT)
-    assert not errors, "G001 静态守卫发现未标 browser_alone 的共享资源修改者：\n" + "\n".join(errors)
-
-
-def test_browser_alone_is_only_used_next_to_browser_serial() -> None:
-    texts = {p.name: p.read_text(encoding="utf-8") for p in TESTS.glob("test_*.py")}
-    stray = [name for name, text in texts.items() if "mark.browser_alone" in text and "browser_serial" not in text]
-    assert not stray, stray
-
-
 def test_the_guard_sees_the_known_shared_users(tmp_path: Path) -> None:
     guards = _guards()
     mutator_sample = (

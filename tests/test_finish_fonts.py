@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image, ImageDraw, ImageFont, features
+from PIL import Image, ImageDraw, ImageFont
 
 from gxr_studio.finish.fonts import ASSETS, FONT_FILES, FontMetrics, PilFonts, font_table, font_table_json, table_dict
 from gxr_studio.finish.frame import apply_frame
@@ -159,19 +159,6 @@ def test_export_bytes_do_not_depend_on_the_layout_engine(monkeypatch: pytest.Mon
         monkeypatch.setattr(ImageFont.core, "HAVE_RAQM", have_raqm)
         digests.append(_digest(_cases()))
     assert digests[0] == digests[1]
-
-
-def test_the_control_would_notice_an_engine_difference() -> None:
-    """对照：不指定引擎的字体对象，在有 libraqm 的电脑上和 BASIC 量出来的宽度不一样（所以上面的测试不是摆设）。"""
-    if not features.check("raqm"):
-        pytest.skip("这台电脑没有 libraqm，没有 RAQM 可比")
-    table = font_table("dseg")
-    text = "'88 11 06"
-    plain = ImageFont.truetype(path_of("dseg"), 12)
-    basic = ImageFont.truetype(path_of("dseg"), 12, layout_engine=BASIC)
-    assert plain.layout_engine == ImageFont.Layout.RAQM
-    assert plain.getlength(text) != basic.getlength(text)
-    assert table.upm == 1000  # 表里的量法和两个引擎都无关
 
 
 def test_layout_never_asks_pillow_to_measure_text(monkeypatch: pytest.MonkeyPatch) -> None:

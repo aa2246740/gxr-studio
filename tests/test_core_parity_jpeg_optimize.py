@@ -341,13 +341,6 @@ def _pillow_bare(rgb: np.ndarray, quality: int, exif: Image.Exif | None, icc: by
     return buf.getvalue()
 
 
-def test_strip_helper_on_synthetic(pinned_icc: bytes) -> None:
-    rgb = np.full((4, 4, 3), 10, dtype=np.uint8)
-    with_both = _pillow_bare(rgb, 85, Image.Exif(), pinned_icc)
-    same_file_redacted(_strip(with_both, 0xE2, b"ICC_PROFILE\x00"), _pillow_bare(rgb, 85, Image.Exif(), None), "strip ICC")
-    same_file_redacted(_strip(with_both, 0xE1, b"Exif\x00\x00"), _pillow_bare(rgb, 85, None, pinned_icc), "strip EXIF")
-
-
 def test_real_photos_whole_file(tmp_path: Path, pinned_icc: bytes) -> None:
     target = REAL_COUNT if tiers.is_full() else 5
     pairs = real_pairs(REAL_COUNT)

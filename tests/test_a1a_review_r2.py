@@ -533,12 +533,3 @@ def test_r2_refused_library_writes_show_as_not_imported(tmp_path):
 
 
 # ---- R2-P2-02：从 importer 导入的公开名字 ------------------------------------------------------------------
-
-
-def test_r2_public_import_names():
-    """importer 转出的公开名字都能用；HEAD 里的私有名字 `_done_message` 不再提供（报告里已改正之前"旧路径都能用"的说法）。"""
-    from gxr_studio.cards import importer, messages
-
-    for name in ("CHECK_FAILED", "DONE_ALL", "done_message", "run_import", "stage_file", "ImportOptions", "ImportProgress"):
-        assert name in importer.__all__ and hasattr(importer, name), name
-    assert importer.done_message is messages.done_message

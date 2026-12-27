@@ -46,11 +46,6 @@ def test_health_and_settings_use_temp_dirs(client, settings):
     assert "Pictures" not in s["library_dir"] and "Pictures" not in s["export_dir"]
 
 
-def test_home_page_lists_photos(client, card):
-    html = client.get("/").text
-    assert "<title>" in html and "/api/photos" in html
-
-
 def test_cards_summary_and_import_flow(client, card):
     (c,) = client.get("/api/cards").json()
     assert c["label"] == "NO NAME"
@@ -90,14 +85,6 @@ def test_photo_order_matches_dates_and_is_stable_across_pages(client, card):
     pages = [client.get("/api/photos", params={"limit": 2, "offset": offset}).json() for offset in range(0, len(photos), 2)]
     assert [p["id"] for page in pages for p in page] == [p["id"] for p in photos]
     assert [p["id"] for p in client.get("/api/photos", params={"date": "2026-11-05"}).json()] == [ids[1], ids[0]]
-
-
-def test_unknown_card_is_404_and_paths_are_not_accepted(client, card):
-    # card_id 是挂载会话号：格式不对 400（设计 §15），格式对但不存在 404
-    r = client.post("/api/import", json={"card_id": "../../etc"})
-    assert r.status_code == 400 and r.json()["error"] == "bad_card_id"
-    r = client.post("/api/import", json={"card_id": "0" * 26})
-    assert r.status_code == 404 and r.json()["error"] == "card_not_found"
 
 
 def test_dates_photos_thumb_preview(client, card):

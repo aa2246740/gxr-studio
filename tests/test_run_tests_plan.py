@@ -126,8 +126,62 @@ def test_without_usable_times_the_split_is_todays_count_split(tmp_path: Path, ca
     for workers in (1, 2, 3, 4, 8):
         assert plan.shard_plan(_IDS, workers, ROOT, env) == _old_count_split(_IDS, workers)
     out = capsys.readouterr().out
-    assert "按用例数分片" in out and "计划用时" not in out
+    assert "按用例数分片" in out
+    assert "计划用时" not in out
     assert "非 exclusive 测试 6 个，分到 2 个进程：2, 4。" in out
+
+
+def test_weights_json_balances_shards_and_lanes_and_defers_to_junit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import json
+
+    plan = _plan_module()
+    weights_file = tmp_path / "weights.json"
+    weights_file.write_text(
+        json.dumps(
+            {
+                "median_case_s": 5.0,
+                "files": {
+                    "tests/p/test_a.py": 120.0,
+                    "tests/p/test_b.py": 10.0,
+                    "tests/p/test_c.py": 10.0,
+                    "tests/p/test_d.py": 12.0,
+                },
+                "nodes": {
+                    "tests/p/test_a.py::test_one": 120.0,
+                    "tests/p/test_b.py::test_one": 10.0,
+                    "tests/p/test_c.py::test_one": 10.0,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    shards = plan.shard_plan(_IDS, 2, ROOT, {plan.WEIGHTS_ENV: str(weights_file)})
+    assert shards == [_IDS[:1], [*_IDS[3:], _IDS[1], _IDS[2]]]
+    assert "按 GXR_TEST_WEIGHTS 的权重分片" in capsys.readouterr().out
+
+    lanes, solo = plan.lane_plan(_IDS[:3], [], 2, ROOT, {plan.WEIGHTS_ENV: str(weights_file)})
+    assert lanes == [[_IDS[0]], [_IDS[1], _IDS[2]]] and solo == []
+    assert "按 GXR_TEST_WEIGHTS 的权重分道" in capsys.readouterr().out
+
+    # GXR_TEST_TIMES_JUNIT 存在且可用时，优先级高于静态权重 JSON
+    junit_path = _junit(
+        tmp_path / "override.xml",
+        [
+            ("tests.p.test_a", "test_one", 1.0),
+            ("tests.p.test_b", "test_one", 200.0),
+            ("tests.p.test_c", "test_one", 1.0),
+            ("tests.p.test_d.TestK", "test_x", 1.0),
+        ],
+    )
+    overridden = plan.shard_plan(_IDS, 2, ROOT, {plan.TIMES_ENV: str(junit_path), plan.WEIGHTS_ENV: str(weights_file)})
+    assert overridden[0] == [_IDS[1]]
+    assert "按 GXR_TEST_TIMES_JUNIT 的用时分片" in capsys.readouterr().out
+
+    # 静态权重缺失或损坏时回退按用例数分片
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not-json", encoding="utf-8")
+    assert plan.shard_plan(_IDS, 2, ROOT, {plan.WEIGHTS_ENV: str(bad)}) == _old_count_split(_IDS, 2)
+    assert plan.shard_plan(_IDS, 2, ROOT, {plan.WEIGHTS_ENV: str(tmp_path / "missing.json")}) == _old_count_split(_IDS, 2)
 
 
 @pytest.mark.parametrize(

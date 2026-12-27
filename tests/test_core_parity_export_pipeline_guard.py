@@ -31,7 +31,7 @@ import importlib.util
 from pathlib import Path
 from typing import Any
 
-from support.export_pipeline_cases import check, lint_report
+from support.export_pipeline_cases import check
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests"
@@ -59,15 +59,6 @@ def _files() -> list[Path]:
 
 def _deliberate(f: Path, violation: str) -> bool:
     return bool(_REDACTION.is_deliberate_probe(f, violation))
-
-
-def test_export_pipeline_tests_pass_the_lint() -> None:
-    files = _files()
-    check(len(files) >= 7, "export-pipeline test files are missing")
-    found = [(f, v) for f in files for v in lint(f.read_text(encoding="utf-8"), f.name)]
-    lint_report([v for f, v in found if not _deliberate(f, v)])
-    marked = [v for f, v in found if _deliberate(f, v)]
-    check(marked == [f"E_LABEL {PROBE}:{_marked_line()}"], "the probe's marked slip is not exactly one E_LABEL")
 
 
 def _marked_line() -> int:

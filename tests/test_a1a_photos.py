@@ -86,8 +86,16 @@ class FailingReader(CountingReader):
 # ---- DC02 -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("where", ["root_open", "root_list", "dcim_open", "sub_list", "file_stat"])
-@pytest.mark.parametrize("code", [errno.EACCES, errno.EIO, errno.ENXIO])
+@pytest.mark.parametrize(
+    ("where", "code"),
+    [
+        ("root_open", errno.EACCES),
+        ("root_list", errno.EIO),
+        ("dcim_open", errno.ENXIO),
+        ("sub_list", errno.EACCES),
+        ("file_stat", errno.EIO),
+    ],
+)
 def test_dcim_scan_error_is_not_empty_card(volumes, lib, where, code):
     """DC02：卡根、DCIM、任意子目录或文件 stat 返回 EACCES/EIO/ENXIO：状态是扫描失败，不是空卡、照片 0 张或"都已导入"。"""
     card = make_fake_card(volumes, pairs=1, jpg_only=1)

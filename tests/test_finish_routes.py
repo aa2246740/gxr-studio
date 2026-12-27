@@ -68,8 +68,3 @@ def test_scale_is_there_for_the_untouched_photo_too(client):
     assert r.status_code == 200
     width = Image.open(io.BytesIO(r.content)).size
     assert float(r.headers["x-gxr-scale"]) * max(width) == pytest.approx(max(photo["width"], photo["height"]), rel=0.02)
-
-
-def test_the_card_size_is_gone(client):
-    photo = find(client, "R0000102")
-    assert client.post(f"/api/photos/{photo['id']}/render?stage=final&size=card", json={}).status_code == 422

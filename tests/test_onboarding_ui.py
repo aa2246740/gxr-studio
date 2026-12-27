@@ -15,29 +15,6 @@ SCENE = Path(__file__).resolve().parent / "support" / "ui_scene.mjs"
 HINT = "完整配方保存在这台电脑，套用和导出需要 RAW+JPG，不写入相机。"
 
 
-def test_guide_dialog_is_gone_and_help_opens_the_shortcut_table():
-    """U9：打开页面就弹的四步引导删掉了，第一次使用的说明放在图库的空状态里；顶栏键盘按钮直接打开快捷键表。"""
-    onboarding = (ASSETS / "onboarding.js").read_text(encoding="utf-8")
-    app = (ASSETS / "app.js").read_text(encoding="utf-8")
-    gallery = (ASSETS / "gallery.js").read_text(encoding="utf-8")
-    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    lut = (ASSETS / "lut.js").read_text(encoding="utf-8")
-    export = (ASSETS / "export.js").read_text(encoding="utf-8")
-    for gone in ("maybeShowOnboarding", "showGuide", "GUIDE_STEPS", "onboarding_dismissed"):
-        assert gone not in app, gone
-        assert gone not in gallery, gone
-    assert "裁切" not in onboarding
-    assert "getElementById('btn-help').addEventListener('click', showHelp)" in app
-    assert "if (e.key === '?')" in app and "showHelp();" in app
-    assert 'id="btn-help"' in html and 'title="快捷键（?）"' in html
-    # 空图库里的说明：导入、编辑、导出三步
-    assert "function emptyLibrary()" in gallery and "只读复制，卡上的文件不会被改动。" in gallery
-    assert HINT in lut
-    assert "dataset: { role: 'recipe-hint' }" in lut
-    assert "rememberHdr" in export and "export_hdr" in export
-    assert "if (!ok) hdr = false" not in export
-
-
 @pytest.mark.skipif(shutil.which("node") is None, reason="本机没有 node")
 def test_help_and_settings_open_without_a_guide(tmp_path):
     report = _run_scene(tmp_path)

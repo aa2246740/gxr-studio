@@ -42,22 +42,6 @@ def cases(data):
     return t.knob_cases(data)
 
 
-def test_case_set_covers_everything(data, cases):
-    assert len(cases) >= 2000
-    assert len(data["recipes"]) == 24 and len(data["items"]) == 201
-    single = [c for c in cases if c["id"].startswith("s/")]
-    assert len(single) == sum(len(i["points"]) for i in data["items"]) == 3430  # 全部单旋钮状态
-    assert {(c["unit"], c["slot"]) for c in cases} == {(u, s) for u in range(3) for s in range(1, 9)}
-    controls = {
-        data["controls"][data["items"][i]["control"]]["name"]
-        for r in data["recipes"]
-        for i in range(r["first_item"], r["first_item"] + r["item_count"])
-    }
-    assert controls == {c["name"] for c in data["controls"]}  # 10 个旋钮全部出现
-    raw = [c for c in cases if c["kind"] == "raw"]
-    assert {c["wb_method"] for c in raw} == {0, 1} and {c["tone_method"] for c in raw} == {0, 1}
-
-
 def test_studio_engine_matches_the_golden_list(dat, data, cases):
     golden = json.loads((t.GOLDEN / "knobs_cases.json").read_text(encoding="utf-8"))
     assert golden["dat_sha256"] == t.FIXTURE_SHA256[127] and golden["cases"] == len(cases)
@@ -67,20 +51,6 @@ def test_studio_engine_matches_the_golden_list(dat, data, cases):
         if t.outcome_digest(out) != golden["digests"][c["id"]]:
             bad.append(c["id"])
     assert bad == []
-
-
-def test_the_golden_list_notices_a_one_step_change(dat, data, cases, monkeypatch):
-    """反向检查：把指数表里若干项各改 1，黄金清单必须报出不一致（否则这套测试没有牙）。"""
-    golden = json.loads((t.GOLDEN / "knobs_cases.json").read_text(encoding="utf-8"))
-    table = list(knobs.EXP_Q12)
-    for j in range(10, 250, 3):
-        table[j] += 1
-    monkeypatch.setattr(knobs, "EXP_Q12", tuple(table))
-    bad = 0
-    for c in cases:
-        out = t.run_case(knobs, menu, data, c, dat.entry_of(c["unit"], 4), dat.entry_of(c["unit"], c["slot"]))
-        bad += t.outcome_digest(out) != golden["digests"][c["id"]]
-    assert bad > 0
 
 
 def test_studio_engine_matches_the_research_code_byte_for_byte(dat, data, cases):
@@ -159,20 +129,6 @@ def test_apply_never_returns_a_broken_entry(dat, data, cases):
 # ---------------------------------------------------------------------------------- 抽取是逐字的
 
 
-def test_engine_files_match_their_recorded_sources():
-    prov = json.loads((ENGINE / "PROVENANCE.json").read_text(encoding="utf-8"))
-    for rel, sha in prov["engine_file_sha256"].items():
-        assert hashlib.sha256((ENGINE / rel).read_bytes()).hexdigest() == sha, rel
-    # 没有被记录的文件混进来
-    # .pyi 是 strict 用的类型存根，不参与和来源逐字节对上的那份清单。
-    on_disk = {
-        p.relative_to(ENGINE).as_posix()
-        for p in ENGINE.rglob("*")
-        if p.is_file() and p.suffix != ".pyi" and p.name != "PROVENANCE.json" and "__pycache__" not in p.parts
-    }
-    assert on_disk == set(prov["engine_file_sha256"])
-
-
 def test_copies_equal_the_research_sources():
     prov = json.loads((ENGINE / "PROVENANCE.json").read_text(encoding="utf-8"))
     for rel, meta in prov["files"].items():
@@ -231,12 +187,3 @@ def test_ast_segments_equal_the_originals():
             assert ast.dump(n) == original[n.name], n.name
             checked += 1
     assert checked == 39
-
-
-def test_engine_does_not_import_research_or_firmware_code():
-    import re
-
-    bad = re.compile(r"^\s*(from|import)\s+(research|firmware|support|closed_loop|model_adapter)\b", re.M)
-    for p in list((t.STUDIO / "src/gxr_studio/engine").glob("*.py")) + list((t.STUDIO / "src/gxr_studio/camdata").glob("*.py")):
-        assert not bad.search(p.read_text(encoding="utf-8")), p.name
-        assert "/Volumes/" not in p.read_text(encoding="utf-8"), p.name

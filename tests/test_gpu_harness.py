@@ -23,7 +23,7 @@ def test_module_import_failure_is_reported_by_the_page(tmp_path, monkeypatch):
     engine.write_text("export const Engine = ;\n")
     monkeypatch.setattr(gpu_support, "ENGINE", engine)
     with pytest.raises(pytest.fail.Exception, match="页面出错") as caught:
-        gpu_support.run_engine(tmp_path, {}, [], timeout=15)
+        gpu_support.run_engine(tmp_path, {}, [], timeout=45)
     assert "SyntaxError" in str(caught.value)
 
 

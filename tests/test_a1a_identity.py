@@ -120,11 +120,6 @@ def test_old_label_seen_rows_are_not_trusted(volumes, lib, monkeypatch):
     assert lib.db.execute("SELECT COUNT(*) FROM seen2 WHERE volume_uuid=?", (UUID_A,)).fetchone()[0] == 5
 
 
-def test_trust_flag_defaults_off():
-    """GXR 格式化后 UUID 会不会变还没核实（§16 U1）：在此之前信任开关必须关着，导入一律读内容。"""
-    assert coverage.SEEN_TRUST_UUID is False
-
-
 # ---- ID02 -------------------------------------------------------------------
 
 

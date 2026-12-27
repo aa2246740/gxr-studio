@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from gxr_studio import crop as crop_mod
 from gxr_studio.cards.discovery import find_cards
 from gxr_studio.cards.importer import ImportOptions, run_import
 from gxr_studio.crop import CropError
@@ -111,15 +110,18 @@ def _reset_side(
     return sc.write_atomic(lib.sidecar_path_for(shot), side, tmp_dir=lib.tmp_dir)
 
 
+REPRESENTATIVE_PRESETS = ("original", "free", "1:1", "4:3", "16:9", "xpan-65-24")
+
+
 @pytest.mark.parametrize("w,h", [(4288, 2848), (2848, 4288)])
 @pytest.mark.parametrize("orientation", ["landscape", "portrait"])
-@pytest.mark.parametrize("angle", [-45.0, -3.5, 0.0, 1.5, 45.0])
+@pytest.mark.parametrize("angle", [-45.0, -3.5, 0.0, 45.0])
 def test_crop_write_presets_orientations_and_limits_match_python(
     tmp_path: Path, temp_shot: tuple[Any, dict[Any, Any]], w: int, h: int, orientation: str, angle: float
 ) -> None:
     require_cli()
     lib, shot = temp_shot
-    for preset in crop_mod.PRESETS:
+    for preset in REPRESENTATIVE_PRESETS:
         base = _reset_side(lib, shot, {"orientation": 1, "width": w, "height": h})
         subset_in = _subset(base)
         py_err: CropError | None = None

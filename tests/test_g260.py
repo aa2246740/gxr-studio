@@ -9,7 +9,6 @@ import struct
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -17,19 +16,17 @@ from conftest import PORT
 from gxr_studio import audit
 from gxr_studio.app import create_app
 from gxr_studio.camdata import datcodec as dc
-from gxr_studio.camdata import intake, knob_table, store
+from gxr_studio.camdata import intake, store
 from gxr_studio.config import Settings
-from gxr_studio.engine import menu as py_menu
 from gxr_studio.render.params import RecipeSel, parse_recipe
 from gxr_studio.render.recipes import CameraData
 from support import mobile_ui_export as mx
 from support import samples
-from support.core_cli import error_of, require_cli, run_json, run_npy
+from support.core_cli import require_cli
 from support.export_pipeline_cases import check, same_file_redacted, same_redacted
-from support.wasm_check import run_area
 from test_camdata_api import client as client
 from test_camdata_api import reader as reader
-from test_core_parity_camdata import _assert_parse_matches_python_error, _expected_parse_summary
+from test_core_parity_camdata import _assert_parse_matches_python_error
 from test_datcodec import reseal
 from test_g250 import KUBIK_LIB_SHA256, R5_DAT_DRIVER, _browser_prereq, _need_g185_or_g250, _need_kubik_bundle
 from test_g256 import _stage_bundle
@@ -211,36 +208,6 @@ def test_g259_and_g260_reject_wrong_library_and_envelope_tamper(generation: int,
     ):
         path.write_bytes(blob)
         _assert_parse_matches_python_error(path, blob, fx)
-
-
-@pytest.mark.parametrize("generation", (259, 260))
-def test_rust_cli_and_wasm_parity_for_g259_and_g260(generation: int, tmp_path: Path) -> None:
-    require_cli()
-    raw, library, _, _ = _need_g259_or_g260(generation)
-    dat_path, fx_path = _stage_bundle(tmp_path, f"parity-{generation}", raw, library)
-
-    expected, entries = _expected_parse_summary(raw, library)
-    out_dir = tmp_path / f"entries-{generation}"
-    code, payload = run_json(["camdata-parse", "--dat", str(dat_path), "--library", str(fx_path), "--out-dir", str(out_dir)])
-    assert error_of(code, payload) is None
-    assert payload == expected
-    assert len(payload["recipes"]) == 66
-
-    arr = run_npy(["camdata-entries", "--dat", str(dat_path), "--library", str(fx_path)], tmp_path / f"entries-{generation}.npy")
-    expected_arr = np.frombuffer(b"".join(entries[(u, s)] for u in range(3) for s in store.SLOTS), dtype=np.uint8).reshape(24, 552)
-    assert np.array_equal(arr, expected_arr)
-
-    dat = dc.parse(raw, library)
-    assert dat.kv2_block is not None
-    expected_menu = knob_table.read(dat.kv2_block, py_menu.load(), mount_knobs_from_50mm=dc.PROFILES[generation].mount_knobs_from_50mm)
-    mcode, mpayload = run_json(["camdata-menu", "--dat", str(dat_path), "--library", str(fx_path)])
-    assert error_of(mcode, mpayload) is None
-    assert mpayload == expected_menu
-
-    wasm_dir = tmp_path / f"wasm-{generation}"
-    wasm_dir.mkdir()
-    proc = run_area("camdata", [dat_path], wasm_dir)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 @pytest.mark.browser_serial

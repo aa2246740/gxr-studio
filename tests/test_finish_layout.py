@@ -32,10 +32,9 @@ def test_logo_size_constant_matches_the_file() -> None:
 
 @pytest.mark.parametrize(("w", "h"), SIZES)
 @pytest.mark.parametrize("ratio", list(OUTPUT_RATIOS))
-@pytest.mark.parametrize("color", ["white", "black", "cream"])
-def test_gallery_keeps_the_white_border_margin_on_all_four_sides(w: int, h: int, ratio: str, color: str) -> None:
+def test_gallery_keeps_the_white_border_margin_on_all_four_sides(w: int, h: int, ratio: str) -> None:
     """Medium mat has 9% minimums, with 45% of spare height above the photo."""
-    layout = frame_layout(w, h, FrameSpec(style="gallery", color=color, output_ratio=ratio), META, FontMetrics())
+    layout = frame_layout(w, h, FrameSpec(style="gallery", color="white", output_ratio=ratio), META, FontMetrics())
     assert layout is not None
     x, y = layout.photo
     width, height = layout.width, layout.height

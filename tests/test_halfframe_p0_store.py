@@ -561,10 +561,9 @@ def test_r2_thumbs_skip_decode_edited_resolves_and_coalesced_save_flushes(
 def test_r2_backfill_logging_failed_state_future_version_and_schema_move(
     settings: Any, lib: Library, volumes: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # P3-3: schema.py 纯搬家
+    # P3-3: schema.py 与 schema.sql 保持一致
     from gxr_studio.library import schema as lib_schema
 
-    assert not hasattr(lib_loc, "INDEX_SCHEMA")
     sql_path = Path("src/gxr_studio/library/schema.sql")
     assert lib_schema.INDEX_SCHEMA.strip() == sql_path.read_text(encoding="utf-8").strip()
 

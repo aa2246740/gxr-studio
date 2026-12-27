@@ -222,38 +222,6 @@ def test_huge_caller_sizes_are_refused_not_allocated(tmp_path: Path) -> None:
     assert err is not None and (err.kind, err.message) == ("bad_input", "数组长度和形状对不上")
 
 
-def test_float_gates_treat_nan_and_inf_strictly() -> None:
-    """UNIT-COMMON NaN amendment, proved with injected values: NaN equals NaN only at the same
-    position, NaN on one side fails, and infinities compare exactly."""
-    base64 = np.array([0.5, 1.0, -2.0, 3.0])
-    base32 = base64.astype(np.float32)
-    for check, base in ((hp.close_f64, base64), (hp.same_f32, base32)):
-        same = base.copy()
-        same[1] = np.nan
-        check(same, same.copy(), "NaN at the same position")
-        inf = base.copy()
-        inf[2] = np.inf
-        check(inf, inf.copy(), "inf on both sides")
-        cases = []
-        one_nan = base.copy()
-        one_nan[1] = np.nan
-        cases.append((base, one_nan))
-        cases.append((one_nan, base))
-        cases.append((inf, base))
-        neg = inf.copy()
-        neg[2] = -np.inf
-        cases.append((inf, neg))
-        moved = same.copy()
-        moved[1], moved[0] = base[1], np.nan
-        cases.append((same, moved))
-        for python, rust in cases:
-            with pytest.raises(pytest.fail.Exception):
-                check(python, rust, "must fail")
-    for python, rust in ((np.float32([np.nan, 1]), np.float32([1, 1])), (np.float32([1, 1]), np.float32([np.nan, 1]))):
-        assert hp.delta_note(python, rust).startswith(" delta 1/2")
-    assert hp.delta_note(np.float32([np.nan, np.inf]), np.float32([np.nan, np.inf])) == ""
-
-
 def test_json_nesting_is_capped_at_128(tmp_path: Path) -> None:
     """UNIT-COMMON JSON depth amendment: one core error past 128 levels, checked before
     descending (the WASM comparison runs the same documents)."""

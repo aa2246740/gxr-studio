@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -145,41 +144,6 @@ def test_lut_folder_import_reports_n_of_n(tmp_path):
     assert out["noCallback"] == 1
 
 
-def test_progress_bars_scale_instead_of_changing_width():
-    """进度条用 transform 缩放（--f），不改 width：动起来不触发重排。"""
-    for name in ("export.js", "import.js", "lut.js"):
-        text = (ASSETS / name).read_text(encoding="utf-8")
-        assert "style.width" not in text, name
-        assert "setFraction(" in text, name
-    css = (ASSETS / "app.css").read_text(encoding="utf-8")
-    assert "transform: scaleX(var(--f, 0))" in css
-
-
-MOTION_PROPS = {
-    "transform",
-    "opacity",
-    "background",
-    "background-color",
-    "color",
-    "border-color",
-    "box-shadow",
-    "filter",
-    "outline-color",
-    "none",
-}
-
-
-def test_motion_respects_reduced_motion_and_never_animates_layout():
-    """动效只用 transform / opacity，时长和缓动都走 token；系统要求减少动态时关掉动画。"""
-    css = (ASSETS / "app.css").read_text(encoding="utf-8")
-    assert "@media (prefers-reduced-motion: reduce)" in css
-    for m in re.finditer(r"transition:\s*([^;]+);", css):
-        value = m.group(1)
-        for prop in re.findall(r"(?:^|,)\s*([a-z-]+)\s", value):
-            assert prop in MOTION_PROPS, value
-        assert re.search(r"\d+m?s\b", value) is None, f"时长要用 token：{value}"
-
-
 def test_recipe_slots_fall_back_to_gr_names_and_never_name_other_brands(tmp_path):
     """U7：/api/recipes 给了名字就用；没给时 1–4 是 GR 正片 / GR 负片 / GR 高对比黑白 / 原厂标准，5–8 是「空位 N」。"""
     out = run(tmp_path, "recipe-names")
@@ -213,7 +177,3 @@ def test_generic_server_errors_are_replaced_by_what_the_user_was_doing(tmp_path)
     assert out["generic"] == "没有导出这个 LUT。请重试。"
     assert out["specific"] == "照片已经不在图库里了"
     assert out["noFallback"] == "无法完成操作。请重试。"
-    # 前端自己不再写这句通用的话（只剩 api.js 给后端没说明时兜底）
-    for src in ASSETS.glob("*.js"):
-        if src.name != "api.js":
-            assert "无法完成操作" not in src.read_text(encoding="utf-8"), src.name

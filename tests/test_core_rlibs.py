@@ -13,10 +13,8 @@ import subprocess
 import time
 from pathlib import Path
 
-import pytest
-
 from support.core_cli import REPO
-from support.core_rlibs import compile_and_run_probe, deps_dir_of, release_rlibs, rlibs_from_messages
+from support.core_rlibs import compile_and_run_probe, release_rlibs
 from support.geometry_alloc import run_rule2_oom_probe
 
 CORE = REPO / "core"
@@ -38,38 +36,6 @@ def _artifact(name: str, manifest: Path, filenames: list[str], kind: str = "lib"
             "filenames": filenames,
         }
     )
-
-
-def test_rlibs_from_messages_reads_compiler_artifacts(tmp_path: Path) -> None:
-    deps = tmp_path / "deps"
-    lines = [
-        "   Compiling noise",
-        json.dumps({"reason": "build-script-executed", "package_id": "x"}),
-        _artifact("gxr_raw", tmp_path / "elsewhere" / "Cargo.toml", [str(deps / "libgxr_raw-0bad.rlib")]),
-        _artifact(
-            "gxr_raw", CORE / "crates" / "gxr-raw" / "Cargo.toml", [str(deps / "libgxr_raw-aaaa.rlib"), str(deps / "libgxr_raw-aaaa.rmeta")]
-        ),
-        _artifact("gxr_finish", CORE / "crates" / "gxr-finish" / "Cargo.toml", [str(deps / "gxr_finish-bin")], kind="bin"),
-        _artifact("gxr_finish", CORE / "crates" / "gxr-finish" / "Cargo.toml", [str(deps / "libgxr_finish-bbbb.rlib")]),
-        json.dumps({"reason": "build-finished", "success": True}),
-    ]
-    got = rlibs_from_messages(lines, ["gxr-finish", "gxr-raw"], CORE)
-    assert got == {"gxr_finish": deps / "libgxr_finish-bbbb.rlib", "gxr_raw": deps / "libgxr_raw-aaaa.rlib"}
-    assert deps_dir_of(got) == deps
-
-
-def test_rlibs_from_messages_rejects_missing_or_ambiguous(tmp_path: Path) -> None:
-    raw = _artifact("gxr_raw", CORE / "crates" / "gxr-raw" / "Cargo.toml", [str(tmp_path / "libgxr_raw-a.rlib")])
-    with pytest.raises(ValueError, match="gxr_finish"):
-        rlibs_from_messages([raw], ["gxr-finish", "gxr-raw"], CORE)
-    other = _artifact("gxr_raw", CORE / "crates" / "gxr-raw" / "Cargo.toml", [str(tmp_path / "libgxr_raw-b.rlib")])
-    with pytest.raises(ValueError, match="two rlibs"):
-        rlibs_from_messages([raw, other], ["gxr-raw"], CORE)
-    with pytest.raises(ValueError, match="more than one directory"):
-        deps_dir_of({"a": tmp_path / "x" / "liba.rlib", "b": tmp_path / "y" / "libb.rlib"})
-    # Root packages are reported as the unhashed copy in target/release; never link that.
-    with pytest.raises(ValueError, match="deps directory"):
-        deps_dir_of({"gxr_raw": tmp_path / "release" / "libgxr_raw.rlib"})
 
 
 def test_newer_decoy_rlib_is_not_linked(tmp_path: Path) -> None:

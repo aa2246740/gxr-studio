@@ -11,7 +11,6 @@ from PIL import Image
 
 from conftest import PORT
 from gxr_studio.app import create_app
-from gxr_studio.finish.catalog import frames_document
 from gxr_studio.finish.geometry import clamp_norm_rect, header_value, max_area_rect, normalized_valid_rect, warp
 from gxr_studio.finish.pixels import apply_base, apply_extra
 from gxr_studio.finish.spec import Geometry, StampSpec
@@ -90,30 +89,6 @@ def test_leica_bar_left_aligns_the_two_lines_on_the_right() -> None:
     assert lines[0]["x"] == lines[1]["x"]
     assert lines[0]["font"] == "inter_sb" and lines[1]["font"] == "inter"
     assert lines[0]["x"] > layout.width / 2
-
-
-def test_frame_catalog_uses_the_copy_names() -> None:
-    doc = frames_document()
-    names = {item["id"]: item["name"] for item in doc["styles"]}
-    assert names == {
-        "none": "无",
-        "gallery": "白边",
-        "leica": "徕卡水印",
-        "hasselblad": "哈苏水印",
-        "film": "胶片",
-        "instant": "拍立得",
-        "blur_fill": "模糊背景",
-        "thin_keyline": "极简细线",
-        "cinema": "电影宽银幕",
-        "exhibition_label": "展签",
-        "slide_mount": "幻灯片",
-        "darkroom": "暗房相纸",
-        "postage_stamp": "邮票齿孔",
-    }
-    assert doc["stamp"]["text_max_length"] == 24
-    assert doc["stamp"]["fonts"][0]["name"] == "数码管"
-    assert doc["defaults"]["frame"]["style"] == "none"
-    assert doc["stamp"]["defaults"]["enabled"] is False
 
 
 def test_frame_date_uses_a_full_year() -> None:

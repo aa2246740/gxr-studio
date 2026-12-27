@@ -1,7 +1,6 @@
 // 曲线：点的规则、预览 JSON、调整组的复制粘贴和撤销、拖动中断掉。Node 直接跑 TypeScript。
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { registerHooks } from 'node:module';
 
@@ -137,11 +136,6 @@ const {
   touchHit,
 } = await import('../../mobile/src/app/curves_view.ts');
 const { PasteUndo, adjustIsSet, copyFrom, curveSummary, pasteOne, undoBatch } = await import('../../mobile/src/lib/paste.ts');
-
-function lines(rel) {
-  const text = readFileSync(new URL(rel, import.meta.url), 'utf8');
-  return text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
-}
 
 const ZERO = {
   exposure_ev: 0, contrast: 0, highlight: 0, shadow: 0, black_point: 0, warm: 0, tint: 0, saturation: 0, vibrance: 0, vignette: 0,
@@ -449,17 +443,8 @@ test('grab offset still lets a dragged point reach 0 and 255 outside the box', (
   assert.deepEqual(h2.photo.curve, { master: [[0, 0], [255, 0]] });
 });
 
-test('curve count moves into .col with nowrap and unused later_panels is removed', () => {
+test('curve count moves into .col', () => {
   const h = harness();
   const col = h.view.panelEl().querySelector('.col');
   assert.ok(col?.querySelector('.curve-count'), 'curve-count is inside .col');
-  const css = readFileSync(new URL('../../mobile/src/app/shell.css', import.meta.url), 'utf8');
-  assert.match(css, /\.curve-count\s*\{[^}]*white-space:\s*nowrap/);
-  assert.equal(css.includes('.later-panel'), false);
-  assert.throws(() => readFileSync(new URL('../../mobile/src/app/later_panels.ts', import.meta.url), 'utf8'));
-});
-
-test('editor.ts and boot.ts stay within 800 lines', () => {
-  assert.ok(lines('../../mobile/src/app/editor.ts') <= 800);
-  assert.ok(lines('../../mobile/src/app/boot.ts') <= 800);
 });

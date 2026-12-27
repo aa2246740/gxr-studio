@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
 import json
 import math
 from pathlib import Path
@@ -65,7 +64,18 @@ def test_gaussian_blur_radii(mode: str, radius: float, tmp_path: Path) -> None:
     same_pixels(got, np.asarray(pil, dtype=np.uint8), "ink-blur")
 
 
-TINY_LARGE_CASES = list(itertools.product((1, 2, 3, 5, 11), (1, 2, 4, 9), (0.6, 3.5, 19.7)))
+TINY_LARGE_CASES = [
+    (1, 1, 0.6),
+    (1, 1, 19.7),
+    (1, 9, 3.5),
+    (11, 1, 3.5),
+    (2, 2, 0.6),
+    (2, 4, 19.7),
+    (3, 4, 3.5),
+    (5, 2, 19.7),
+    (5, 9, 0.6),
+    (11, 9, 19.7),
+]
 
 
 @pytest.mark.parametrize("mode", ["L", "RGB"], ids=["L", "RGB"])

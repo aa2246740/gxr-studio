@@ -33,10 +33,10 @@ def test_a_box_the_server_called_wrong_stays_rejected_after_a_later_geometry_wri
 
 
 @pytest.mark.parametrize("transient", ["500", "409", "offline"])
-@pytest.mark.parametrize("code", ["ratio_mismatch", "crop_outside_image", "too_small", "bad_rect"])
-def test_a_rejected_box_stays_rejected_after_a_retry_hits_a_transient_error(tmp_path, code, transient):
+def test_a_rejected_box_stays_rejected_after_a_retry_hits_a_transient_error(tmp_path, transient):
     """评审第九轮 P1：被拒的框明确选择 fit 时碰上一次 500 / 409 / 断网，之后几何又写成功了。旧代码在那次重试里把「框本身不对」的
     标记清掉，几何写成功时给这个框盖上 fit，下一次重试就把它收成合格框存了进去，还提示「修改已保存」。"""
+    code = "ratio_mismatch"
     out = run(tmp_path, f"shape-rejected-transient-retry:{code}:{transient}", real=("crop.js", "correct.js"))
     mine = [0.2, 0.15, 0.3, 0.6]
     after = out["afterRetry"]

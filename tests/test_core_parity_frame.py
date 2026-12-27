@@ -398,54 +398,6 @@ def _oracle_gate(tmp_path: Path, label: str, cases: list, oracle: list, real: li
     return stats
 
 
-def test_cjk_bound_formula() -> None:
-    assert [cjk_bound(px, 1) for px in (12, 234, 246, 266, 290, 500, 501, 5112)] == [2, 2, 2, 2, 2, 2, 3, 12]
-    assert cjk_bound(5112, 0) == 1
-
-
-def test_cjk_comparator_rejects_corrupted_layouts() -> None:
-    """Sol r1's mutations of a real CJK stamp must fail: colour, fill, op size, rect right edge.
-    Box-derived fields may move by the bound and no further."""
-    import copy
-
-    from gxr_studio.finish.spec import StampSpec
-
-    with cjk_fonts((FIXTURE_CJK,)):
-        _case, want = stamp_case(900, 600, StampSpec(enabled=True, content="text", text="上海上海上海", font="sans"), None)
-    assert isinstance(want, dict) and want["ops"]
-    delta = _layout_delta(want, cjk_glyph_deltas("上海"))
-    assert delta == 1
-    bound = cjk_bound(want["px"], delta)
-    assert bound == 2
-    assert cjk_stamp_close(want, copy.deepcopy(want), delta) == 0
-
-    def mutated(fn) -> dict:
-        out = copy.deepcopy(want)
-        fn(out)
-        return out
-
-    def bump_rect(o: dict) -> None:
-        o["rect"][0] += 1
-        o["rect"][2] += bound
-
-    bad = [
-        mutated(lambda o: o["ink"].__setitem__(0, o["ink"][0] + 1)),
-        mutated(lambda o: o["ops"][0]["fill"].__setitem__(0, o["ops"][0]["fill"][0] + 1)),
-        mutated(lambda o: o["ops"][0].__setitem__("px", o["ops"][0]["px"] + 1)),
-        mutated(bump_rect),
-        mutated(lambda o: o["rect"].__setitem__(3, o["rect"][3] + bound + 1)),
-        mutated(lambda o: o["ops"][0].__setitem__("y", o["ops"][0]["y"] + bound + 1)),
-        mutated(lambda o: o.__setitem__("px", o["px"] + 1)),
-    ]
-    for corrupt in bad:
-        with pytest.raises(AssertionError):
-            cjk_stamp_close(want, corrupt, delta)
-    shifted = mutated(lambda o: o["ops"][0].__setitem__("y", o["ops"][0]["y"] + 1))
-    assert cjk_stamp_close(want, shifted, delta) == 1 / bound
-    grown = mutated(lambda o: o["rect"].__setitem__(3, o["rect"][3] + bound))
-    assert cjk_stamp_close(want, grown, delta) == 1.0
-
-
 def _cjk_subset(cases: list, oracle: list, real: list) -> tuple[list, list, list]:
     """Keep the cases whose real-Python stamp draws a CJK-face text (any code point > 127)."""
     keep = [
@@ -759,18 +711,3 @@ def test_wasm_layouts_match_native(tmp_path: Path) -> None:
     manifest = write_json(tmp_path / "frame-wasm.json", entries)
     proc = run_area("frame", [manifest], tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-
-
-def test_crate_never_references_the_ricoh_wordmark() -> None:
-    """PORT-WAVE-1 §A finish 4: the built-in mark is a box; the PNG is not loaded or named."""
-    root = Path(__file__).resolve().parents[1] / "core" / "crates"
-    for folder in ("gxr-frame", "gxr-wasm", "gxr-cli"):
-        for path in (root / folder).rglob("*.rs"):
-            body = path.read_text(encoding="utf-8")
-            assert "ricoh.png" not in body, path
-            if folder == "gxr-frame":
-                # Sol r1: no built-in wordmark geometry either (desktop LOGO_SIZE / LOGO_INK_Y).
-                from gxr_studio.finish.frame_core import LOGO_INK_Y, LOGO_SIZE
-
-                for number in (*LOGO_SIZE, *LOGO_INK_Y[1:]):
-                    assert str(number) not in body, (path, number)

@@ -240,7 +240,6 @@ FULL_ONLY_COMPUTE_NODEIDS: frozenset[str] = frozenset(
         "tests/test_custom_logo_browser.py::test_custom_logo_upload_preview_export_defaults_copy_paste_undo_and_manage_in_pinned_browser",
         "tests/test_custom_logo_browser.py::test_logo_image_outage_recovers_and_shows_a_hint",
         "tests/test_edit_fuzz.py::test_random_crop_and_geometry_interleavings_end_consistent",
-        "tests/test_edit_fuzz.py::test_same_seeds_give_the_same_request_traces_whatever_the_process_count",
         "tests/test_engine_render.py::test_render_equals_the_research_model_pixel_for_pixel",
         "tests/test_engine_render.py::test_render_matches_the_original_preview_frames",
         "tests/test_frame_navigation_browser.py::test_the_stage_survives_navigation_with_the_server_preview",

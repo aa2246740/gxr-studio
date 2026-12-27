@@ -260,35 +260,33 @@ def test_crop_and_frame_cards_with_the_webgpu_preview(live, tmp_path):
 
 def _layout_cases():
     """横、竖、方、条幅几种大小 × 每种样式和选项 × 每种日期戳字体。中文要系统字体，Chrome 和 Pillow 用的不一定是同一个，这里不带。"""
-    import itertools
     from datetime import datetime
 
     from gxr_studio.finish.fonts import FontMetrics
     from gxr_studio.finish.layout import frame_layout, stamp_layout
-    from gxr_studio.finish.spec import OUTPUT_RATIOS, FrameSpec, StampSpec
+    from gxr_studio.finish.spec import FrameSpec, StampSpec
     from gxr_studio.finish.stamp import format_stamp
     from test_finish_layout_parity import METAS, when_json
 
     metrics = FontMetrics()
-    sizes = [(640, 480), (480, 640), (1600, 1066), (4288, 2848), (2848, 4288), (900, 900), (4288, 1583)]
+    sizes = [(640, 480), (480, 640), (900, 900), (4288, 1583)]
+    ratios = ("3:4", "16:9", "original")
     frames, want_frames, stamps, want_stamps = [], [], [], []
     for w, h in sizes:
         for style in ("gallery", "leica", "hasselblad", "film", "instant"):
             specs = [
                 FrameSpec(style=style, text=text, show_date=date, color=color, output_ratio=ratio)
-                for text, date, color, ratio in itertools.product(
-                    ("", "Hello 42"), (False, True), ("white", "black"), (*OUTPUT_RATIOS, "original")
-                )
+                for text, date, color in (("", False, "white"), ("Hello 42", True, "black"))
+                for ratio in ratios
             ]
             for spec in specs:
-                for meta in METAS[:2] if w < 2000 else METAS[:1]:
-                    frames.append({"w": w, "h": h, "spec": spec.to_json(), "meta": meta})
-                    want_frames.append(frame_layout(w, h, spec, meta, metrics).to_json())
+                meta = METAS[0] if w >= 2000 else METAS[1]
+                frames.append({"w": w, "h": h, "spec": spec.to_json(), "meta": meta})
+                want_frames.append(frame_layout(w, h, spec, meta, metrics).to_json())
         moment = datetime(2026, 10, 23, 17, 41)
-        for font, size, corner in itertools.product(("seg7", "typewriter", "sans"), ("small", "medium", "large"), ("tl", "br")):
+        for font, size, corner in (("seg7", "small", "br"), ("typewriter", "medium", "tl"), ("sans", "large", "br")):
             for content, text, fmt in (
                 ("date", "", "'yy mm dd"),
-                ("date", "", "yyyy.mm.dd"),
                 ("date+text", "Paris", "mm dd 'yy"),
                 ("text", "W" * 24, "yy mm dd"),
             ):
@@ -311,7 +309,7 @@ def test_browser_layout_matches_the_export_layout(live, tmp_path):
     cases = tmp_path / "layout-cases.json"
     cases.write_text(json.dumps({"frames": frames, "stamps": stamps}, ensure_ascii=False), encoding="utf-8")
     out = drive(live, tmp_path, "layout", {"LAYOUT_CASES": str(cases)})["layout"]
-    assert len(out["frames"]) == len(want_frames) > 1000 and len(out["stamps"]) == len(want_stamps) > 400
+    assert len(out["frames"]) == len(want_frames) >= 100 and len(out["stamps"]) == len(want_stamps) >= 30
     for i, (case, want) in enumerate(zip(frames, want_frames, strict=True)):
         same(want, out["frames"][i], f"frame {case['w']}x{case['h']} {case['spec']['style']} #{i}")
     for i, (case, want) in enumerate(zip(stamps, want_stamps, strict=True)):

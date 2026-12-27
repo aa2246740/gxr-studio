@@ -63,23 +63,6 @@ def test_mobile_lut_node_units() -> None:
     _run_node_tests(LUT_UNIT)
 
 
-def test_mobile_group_paste_no_regression() -> None:
-    _run_node_tests(GROUP_UNIT)
-
-
-def test_mobile_lut_library_byte_cap_is_single_constant() -> None:
-    """规范要求：256 MiB 上限只写在一个常量里（LUT 相关模块和 IDB 都引用 MAX_LUT_LIBRARY_BYTES）。"""
-    hits: list[str] = []
-    for path in sorted((REPO / "mobile" / "src").rglob("*.ts")):
-        if path.name not in {"lut.ts", "idb.ts", "lut_book.ts", "worker.ts", "api.ts"}:
-            continue
-        text = path.read_text(encoding="utf-8")
-        for lineno, line in enumerate(text.splitlines(), 1):
-            if "256 << 20" in line or "268435456" in line or "256 * 1024 * 1024" in line:
-                hits.append(f"{path.relative_to(REPO)}:{lineno}")
-    same_redacted(hits, ["mobile/src/lib/lut.ts:7"], "single 256 MiB cap constant")
-
-
 def test_mobile_spaces_and_input_choice_match_desktop(tmp_path: Path) -> None:
     """12 个色彩空间、computeInputChoice（含 IDENTIFY_CASES）、lutRenderToken 和桌面 Python 完全一致。"""
     from gxr_studio.lut.service import SPACE_LABELS

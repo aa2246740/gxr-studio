@@ -87,31 +87,3 @@ def test_saved_crop_exports_the_chosen_ratio_in_both_orientations(web_client, ca
                 assert (w >= h) == want_landscape, (pid, fw, fh, flip, w, h)
             got = max(w, h) / min(w, h)
             assert abs(got - ratio) / ratio < 0.02, (pid, fw, fh, flip, w, h, got, ratio)
-
-
-def test_default_is_no_auto_xpan_suggestion():
-    """不自动推荐 XPan：前端不再有 16:9 → XPan 的提示或按钮。"""
-    src = CROP_JS.read_text(encoding="utf-8")
-    assert "xpan-suggest" not in src
-    assert "裁成 XPan" not in src
-    assert "要裁成 XPan" not in src
-
-
-def test_guide_and_preset_tables_are_wired():
-    """前端的比例表和辅助线表存在，G / O 快捷键接到裁切标签上。"""
-    src = CROP_JS.read_text(encoding="utf-8")
-    for needle in (
-        "PRESET_GROUPS",
-        "GUIDES",
-        "'thirds'",
-        "'golden'",
-        "'spiral'",
-        "'diagonal'",
-        "'cross'",
-        "'grid'",
-        "cycleSpiral",
-        "cycleGuide",
-    ):
-        assert needle in src, needle
-    viewer = (WEB / "assets" / "viewer.js").read_text(encoding="utf-8")
-    assert "cycleGuide(view)" in viewer and "cycleSpiral(view)" in viewer

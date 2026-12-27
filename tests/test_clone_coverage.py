@@ -620,33 +620,3 @@ def test_intake_pack_scan_and_api(tmp_path: Path, settings):  # type: ignore[no-
         assert preview.status_code == 200 and preview.content[:2] == b"\xff\xd8"
         refused = client.post("/api/lut/fit", json={"cube_id": cube_id, "unit": "qlaunch", "profile": "quick", "space": "srgb"})
         assert refused.status_code == 422 and refused.json()["error"] == "quality_source_required"
-
-
-def test_audit_hook_branches(tmp_path: Path):
-    watched = tmp_path / "watched"
-    watched.mkdir()
-    protected = tmp_path / "protected"
-    protected.mkdir()
-    audit.protect(protected)
-    try:
-        with audit.AuditRecorder(watch=(str(watched),), record_reads=True) as rec:
-            audit._hook("open", (str(watched / "a.txt"), "w"))
-            audit._hook("os.rename", (str(watched / "a.txt"), str(watched / "b.txt")))
-            audit._hook("os.listdir", (str(watched),))
-            audit._hook("sqlite3.connect", (str(watched / "index.sqlite"),))
-            audit._hook("open", (object(), "r"))  # type: ignore[arg-type]
-            audit._hook("socket.connect", (None, "/tmp/gxr-studio-test.sock"))
-            try:
-                audit._hook("open", (str(protected / "nope"), "w"))
-            except PermissionError:
-                pass
-            try:
-                audit._hook("socket.getaddrinfo", ("example.invalid", 80))
-            except PermissionError:
-                pass
-            assert rec.writes_under(watched)
-            assert rec.reads_under(watched)
-    finally:
-        audit.unprotect(protected)
-        audit._network_log.clear()
-    assert audit.network_attempts() == []

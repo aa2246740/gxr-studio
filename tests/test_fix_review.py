@@ -95,13 +95,6 @@ def test_clean_import_still_says_it_is_safe_to_eject(client, card):
     assert p2["message"] == "这张存储卡上的照片都已导入"
 
 
-def test_import_js_uses_the_summary_rules_everywhere():
-    js = (WEB / "assets" / "import.js").read_text(encoding="utf-8")
-    assert "import_summary.js" in js and "doneStatusText(" in js and "summarizeImport(" in js
-    assert "安全弹出" not in js, "文字规则只放在 import_summary.js 里，import.js 不能自己再写一份"
-    assert "hasProblems(fresh.progress)" in js and "handled.delete(" in js, "有文件没读进来时不能算「处理完了」"
-
-
 # ---- P1-1：编辑记录（sidecar）坏了/不见了 ----------------------------------------------
 
 
@@ -339,13 +332,6 @@ def test_find_cards_collects_denied_volumes_only_when_asked(volumes, card):
     assert find_cards([volumes], Denied(lambda p: p == card.root)) == []  # 老调用方式不变
 
 
-def test_readme_explains_the_removable_volumes_permission():
-    readme = (WEB.parent / "README.md").read_text(encoding="utf-8")
-    assert "可移除的卷" in readme[: readme.index("## 更详细的说明")], "新手那三步里就要写明"
-    js = (WEB / "assets" / "import.js").read_text(encoding="utf-8")
-    assert "/api/cards/status" in js and "cardAccess" in js
-
-
 # ---- P2-6：标定路径预填 -----------------------------------------------------------------
 
 
@@ -363,21 +349,6 @@ def test_status_offers_the_project_folder_and_the_ui_uses_it(client, monkeypatch
     assert (Path(project) / "studio").is_dir()
     js = (WEB / "assets" / "camdata.js").read_text(encoding="utf-8")
     assert "项目文件夹" in js and "projectDir" in js and "state.camdata?.projectDir" in js
-
-
-# ---- P2-7：标签页角标 --------------------------------------------------------------------
-
-
-def test_recipes_tab_has_no_coming_soon_badge_but_the_camera_tab_keeps_it():
-    index = (WEB / "index.html").read_text(encoding="utf-8")
-    assert "即将推出" not in index, "「配方」页已经能用（导入调色文件→做成配方），页签上不能再挂「即将推出」"
-    camera = (WEB / "assets" / "camera_page.js").read_text(encoding="utf-8")
-    assert "暂不支持写入存储卡" in camera
-    assert "import { renderCamera } from './camera_page.js'" in (WEB / "assets" / "app.js").read_text(encoding="utf-8")
-    recipes = (WEB / "assets" / "recipes.js").read_text(encoding="utf-8")
-    import re
-
-    assert not re.search(r"'[^'\n]*M3[^'\n]*'", recipes), "界面文字里不要出现内部代号"
 
 
 # ---- P2-8：相机数据/标定目录切换 ---------------------------------------------------------

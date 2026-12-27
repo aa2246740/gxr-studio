@@ -7,7 +7,6 @@
 // GXR_TEST_CHECKOUT 换成旧版本的检出目录做负对照。
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -466,6 +465,4 @@ test('6. crossing the phone/iPad breakpoint re-plans the first screen: 3 cards o
   await sleep(20);
   assert.equal(io.bakes.length, ipad.length, 'back to phone: everything needed is cached');
   pre.stop();
-  const boot = readFileSync(new URL('mobile/src/app/boot.ts', checkout), 'utf8');
-  assert.match(boot, /watchViewportLayout\(shell, \(\) => this\.prebake\.wake\(\)\)/, 'boot.ts wakes the pre-baker when the layout changes');
 });

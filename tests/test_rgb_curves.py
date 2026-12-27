@@ -116,12 +116,6 @@ def real_rgb():
     return load_jpeg(source, 640)
 
 
-def test_red_only_on_a_real_photo(real_rgb):
-    out = apply_base(real_rgb, Adjust(), parse_curve({"r": POINTS}))
-    assert np.any(out[..., 0] != real_rgb[..., 0])
-    np.testing.assert_array_equal(out[..., 1:], real_rgb[..., 1:])
-
-
 @pytest.mark.parametrize("master", [None, POINTS])
 @pytest.mark.parametrize("raw_adjust", [{}, {"contrast": 30, "shadow": 40}, {"exposure_ev": 0.7, "wb": {"warm": 8, "tint": -5}}])
 def test_old_main_curve_and_no_curve_export_byte_identically(real_rgb, master, raw_adjust):

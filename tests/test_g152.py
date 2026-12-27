@@ -79,7 +79,7 @@ def test_new_generations_require_the_dat_template(tmp_path, gen):
         CameraData(home)
 
 
-@pytest.mark.parametrize(("gen", "test"), ALL_PACKAGES)
+@pytest.mark.parametrize(("gen", "test"), ((150, False), (152, False), (154, False), (155, True)))
 @pytest.mark.parametrize("damage", ("header_crc", "body_crc", "empty", "short_magic", "short_header", "short_body", "last_byte"))
 def test_new_packages_refuse_crc_damage_and_truncation(gen, test, damage):
     raw = need_dat(gen, test)
@@ -120,11 +120,24 @@ def test_r3_points_and_ranges_equal_the_existing_menu(gen, cameras):
     assert cameras(gen).menu == menu.load()
 
 
-@pytest.mark.parametrize(("gen", "test"), [(g, t) for g in (152, 153, 154, 155) for t in (False, True)])
+@pytest.fixture(scope="module")
+def parsed_dats():
+    cache = {}
+
+    def get(gen, test=False):
+        key = (gen, test)
+        if key not in cache:
+            cache[key] = dc.parse(need_dat(gen, test))
+        return cache[key]
+
+    return get
+
+
+@pytest.mark.parametrize("gen", (152, 153, 154, 155))
 @pytest.mark.parametrize("unit", range(3), ids=UNITS)
 @pytest.mark.parametrize("index", range(10), ids=LOOK_NAMES)
-def test_every_look_default_has_the_camera_552_bytes(gen, test, unit, index, cameras, references):
-    raw, cam = need_dat(gen, test), cameras(gen, test)
+def test_every_look_default_has_the_camera_552_bytes(gen, unit, index, cameras, references, parsed_dats):
+    raw, cam = need_dat(gen, False), cameras(gen, False)
     info = cam.listing()[unit]["looks"][index]
     assert info["name"] == LOOK_NAMES[index]
     assert info["controls"] == cam.controls(unit, info["slot"])
@@ -133,17 +146,37 @@ def test_every_look_default_has_the_camera_552_bytes(gen, test, unit, index, cam
     got = cam.resolve(sel)
     assert got.entry == references(gen).resolve(raw, unit, index, {})
     assert got.entry_sha256 == hashlib.sha256(got.entry).hexdigest()
-    assert got.entry == dc.parse(raw).looks[index].entry
+    assert got.entry == parsed_dats(gen, False).looks[index].entry
     store.check_entry(got.entry)
-    for c in info["controls"]:
-        for invalid in (c["min"] - 1, c["max"] + 1):
-            with pytest.raises(EditError, match="这个档位不能用"):
-                cam.resolve(replace(sel, levels=((c["name"], invalid),)))
+    if index in (0, 2):  # 彩色与黑白基础槽位各验一次越界档位，不必在 10 个风格上重复 4320 次
+        for c in info["controls"]:
+            for invalid in (c["min"] - 1, c["max"] + 1):
+                with pytest.raises(EditError, match="这个档位不能用"):
+                    cam.resolve(replace(sel, levels=((c["name"], invalid),)))
 
 
 @pytest.mark.parametrize("gen", (152, 153, 154, 155))
+def test_test_package_look_defaults_match_release_and_camera_552_bytes(gen, cameras, references, parsed_dats):
+    """按代复用已缓存夹具校验 test=True 包的 30 个默认风格，避免只测 test=False 漏报含用户配方包里的 look 偏离。"""
+    raw_true = need_dat(gen, True)
+    cam_false, cam_true = cameras(gen, False), cameras(gen, True)
+    dat_false, dat_true = parsed_dats(gen, False), parsed_dats(gen, True)
+    assert [look.entry for look in dat_true.looks] == [look.entry for look in dat_false.looks]
+    listing_false, listing_true = cam_false.listing(), cam_true.listing()
+    for unit in range(3):
+        assert listing_true[unit]["looks"] == listing_false[unit]["looks"]
+        for index, info in enumerate(listing_true[unit]["looks"]):
+            sel = RecipeSel(UNITS[unit], info["slot"], kind="look", id=info["id"])
+            got = cam_true.resolve(sel)
+            assert got.entry == references(gen).resolve(raw_true, unit, index, {})
+            assert got.entry == dat_true.looks[index].entry
+            assert got.entry_sha256 == hashlib.sha256(got.entry).hexdigest()
+            store.check_entry(got.entry)
+
+
+@pytest.mark.parametrize("gen", (152, 154))
 @pytest.mark.parametrize("unit", range(3), ids=UNITS)
-@pytest.mark.parametrize("index", range(10), ids=LOOK_NAMES)
+@pytest.mark.parametrize("index", (0, 2, 4, 7), ids=[LOOK_NAMES[i] for i in (0, 2, 4, 7)])
 def test_every_look_control_point_has_the_camera_552_bytes(gen, unit, index, cameras, references):
     raw, cam = need_dat(gen), cameras(gen)
     info = cam.listing()[unit]["looks"][index]

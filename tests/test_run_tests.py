@@ -118,6 +118,7 @@ def _runner_env(tmp: Path, addopts: list[str], *, workers: int) -> dict[str, str
     env.pop("PYTEST_ADDOPTS", None)
     for name in (
         "GXR_TEST_TIMES_JUNIT",
+        "GXR_TEST_WEIGHTS",
         "GXR_STOP_ON_FAILURE",
         "GXR_CHANGED_TESTS",
         "GXR_BROWSER_LANES",

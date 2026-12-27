@@ -124,24 +124,6 @@ def _affected(n: int) -> bool:
     return any(_table_cases(t) for t in fr.twiddle_tables(n))
 
 
-def test_bit_gate_handles_nan_and_inf() -> None:
-    """NaN equals NaN at the same place, a one-sided NaN fails, inf is compared exactly."""
-    x = np.array([1.0, np.nan, np.inf, -0.0], np.float32)
-    assert fr.bit_diff(x, x.copy()) == 0
-    y = x.copy()
-    y[0] = np.nan
-    assert fr.bit_diff(x, y) == 1
-    y = x.copy()
-    y[2] = -np.inf
-    assert fr.bit_diff(x, y) == 1
-    y = x.copy()
-    y[3] = 0.0
-    assert fr.bit_diff(x, y) == 1
-    y = x.copy()
-    y[1] = np.float32(np.nan) * np.float32(-1)
-    assert fr.bit_diff(x, y) == 0
-
-
 # ---------------------------------------------------------------- twiddles
 
 

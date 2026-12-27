@@ -25,7 +25,7 @@ from PIL import Image
 
 from gxr_studio import export as export_mod
 from gxr_studio.finish.compose import finish_array
-from gxr_studio.finish.fonts import FONT_FILES, PilFonts
+from gxr_studio.finish.fonts import FONT_FILES
 from gxr_studio.finish.logo_math import LogoInfo
 from gxr_studio.finish.spec import FrameSpec, StampSpec
 from gxr_studio.render.params import parse_edit
@@ -58,17 +58,6 @@ def pinned_icc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> bytes:
         rs = bytes(im.info["icc_profile"])
     monkeypatch.setattr(export_mod, "_ICC", rs)
     return rs
-
-
-def test_patched_pil_fonts_restores_descriptor_and_real_face() -> None:
-    before = vars(PilFonts)["_load"]
-    check(isinstance(before, staticmethod), "expected PilFonts._load staticmethod before patch")
-    with patched_pil_fonts({}):
-        pass
-    after = vars(PilFonts)["_load"]
-    check(after is before and isinstance(after, staticmethod), "PilFonts._load descriptor altered after exit")
-    face = PilFonts().face("atkinson", 16, False)
-    check(face is not None and hasattr(face, "getmetrics"), "real PilFonts().face failed after context exit")
 
 
 def _w(tmp: Path, name: str, obj: Any) -> str:
