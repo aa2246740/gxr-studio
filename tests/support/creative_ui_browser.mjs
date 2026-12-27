@@ -382,6 +382,19 @@ async function mobile(page) {
       return px && px[0] > 45 && decor?.dataset.key && decor.dataset.key !== prevKey && decor.dataset.key.includes(':' + rev + ':');
     }, beforeKey);
     const hdfKey = await page.evaluate(() => document.querySelector('.pv canvas.pv-deco')?.dataset.key || '');
+    // 同图拖动创意滑杆时，WASM 重算期间画布必须保持上一帧滤镜画面，不能闪回无滤镜原图。
+    const midDragPx = await page.evaluate(() => {
+      const slider = document.querySelector('.creative-slider');
+      slider.value = '80';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      const still = document.querySelector('canvas.still');
+      return {
+        r: still.getContext('2d').getImageData(258, 175, 1, 1).data[0],
+        busy: still.dataset.paintBusy,
+      };
+    });
+    assert.ok(midDragPx.r > 45 && midDragPx.busy === '1', 'Live WASM drag must keep previous filtered frame: ' + JSON.stringify(midDragPx));
+    await page.waitForFunction(() => document.querySelector('canvas.still')?.dataset.paintBusy === '0');
     await click('关');
     await page.waitForFunction((prevKey) => {
       const still = document.querySelector('canvas.still');
@@ -390,18 +403,39 @@ async function mobile(page) {
       const rev = Number(still?.dataset.paintRev || '0');
       return px && px[0] < 40 && decor?.dataset.key && decor.dataset.key !== prevKey && decor.dataset.key.includes(':' + rev + ':');
     }, hdfKey);
-    // 触发 HDF 3 的 WASM 绘制后不等返回立刻切到第二张无创意照片，确认旧帧不会污染新图。
+    // 触发 HDF 3 的 WASM 绘制后同一事件循环内立刻切到第二张无创意照片，待在途旧任务彻底收束后再核对旧画布未改写且新图未被污染。
     await click('HDF 柔光');
-    await click('3');
-    await page.locator('.editor .stage').click({ position: { x: 20, y: 20 } });
-    await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(() => document.querySelector('.editor')?.dataset.photo === 'R0002402');
-    await page.waitForTimeout(300);
-    const secondPx = await page.evaluate(() => {
-      const c = document.querySelector('canvas.still');
-      return Array.from(c.getContext('2d').getImageData(258, 175, 1, 1).data);
+    await page.waitForFunction(() => document.querySelector('canvas.still')?.dataset.paintBusy === '0');
+    const launch = await page.evaluate(() => {
+      const still = document.querySelector('canvas.still');
+      window.__oldStill = still;
+      document.querySelector('.creative-levels [data-level="3"]')?.click();
+      const rev = still.dataset.paintRev || '0';
+      const busy = still.dataset.paintBusy || '0';
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      return { rev, busy };
     });
-    assert.ok(secondPx[0] < 40, 'Photo 2 must not receive stale HDF pixels: ' + JSON.stringify(secondPx));
+    assert.equal(launch.busy, '1');
+    await page.waitForFunction(() => {
+      const app = document.querySelector('.app');
+      const still = document.querySelector('canvas.still');
+      return (
+        app?.dataset.settled === 'R0002402' &&
+        still &&
+        still !== window.__oldStill &&
+        still.dataset.paintBusy === '0' &&
+        window.__oldStill?.dataset.paintBusy === '0'
+      );
+    });
+    const afterSwitch = await page.evaluate(() => {
+      const c = document.querySelector('canvas.still');
+      return {
+        oldRevAfter: window.__oldStill.dataset.paintRev || '0',
+        px: Array.from(c.getContext('2d').getImageData(258, 175, 1, 1).data),
+      };
+    });
+    assert.equal(afterSwitch.oldRevAfter, launch.rev);
+    assert.ok(afterSwitch.px[0] < 40, 'Photo 2 must not receive stale HDF pixels: ' + JSON.stringify(afterSwitch));
   }
 }
 

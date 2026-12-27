@@ -149,7 +149,7 @@ export class CropStage {
   }
 
   destroy(): void {
-    this.stillPreview.cancel();
+    this.stillPreview.reset();
     this.destroyed = true;
     this.geoSeq += 1;
     this.exportSize = null;
@@ -314,7 +314,7 @@ export class CropStage {
     const placeholder = this.host.placeholderEl();
     if (!still) return;
     if (!bitmap) {
-      this.stillPreview.cancel();
+      this.stillPreview.reset();
       still.hidden = true;
       return;
     }

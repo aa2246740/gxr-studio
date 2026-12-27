@@ -53,10 +53,22 @@ export class StillPreview {
   private paintedRev = 0;
   private busy = false;
   private next?: () => Promise<void>;
+  private activeStill: HTMLCanvasElement | null = null;
+  private lastStill: HTMLCanvasElement | null = null;
+  private lastPhotoId = '';
+  private lastVersion = -1;
+  private lastBitmap: ImageBitmap | null = null;
+  private lastGeomKey = '';
 
   cancel(): void {
     this.generation++;
     this.next = undefined;
+  }
+
+  reset(): void {
+    this.cancel();
+    this.lastStill = null;
+    this.lastBitmap = null;
   }
 
   paint(
@@ -70,13 +82,33 @@ export class StillPreview {
   ): void {
     this.cancel();
     const generation = this.generation;
-    drawStill(still, bitmap, photo, angle, uncropped);
-    still.dataset.paintRev = String(++this.paintedRev);
     const spec = holding ? null : normalizeCreative(photo.creative);
+    const geomKey = `${uncropped ? 1 : 0}:${Math.round(angle * 1000)}:${photo.crop ? photo.crop.rect.join(',') : ''}`;
+    const sameBase =
+      still === this.lastStill &&
+      still.width > 0 &&
+      still.height > 0 &&
+      still.dataset.paintRev !== undefined &&
+      photo.id === this.lastPhotoId &&
+      photo.version === this.lastVersion &&
+      bitmap === this.lastBitmap &&
+      geomKey === this.lastGeomKey;
+    if (!spec || !sameBase) {
+      drawStill(still, bitmap, photo, angle, uncropped);
+      this.lastStill = still;
+      this.lastPhotoId = photo.id;
+      this.lastVersion = photo.version;
+      this.lastBitmap = bitmap;
+      this.lastGeomKey = geomKey;
+      still.dataset.paintRev = String(++this.paintedRev);
+    }
     if (!spec) {
+      if (!this.busy) still.dataset.paintBusy = '0';
       if (!holding) onPainted?.();
       return;
     }
+    this.activeStill = still;
+    still.dataset.paintBusy = '1';
     this.next = async () => {
       const base = document.createElement('canvas');
       const ctx = drawStill(base, bitmap, photo, angle, uncropped);
@@ -85,6 +117,11 @@ export class StillPreview {
       if (still.width !== result.width) still.width = result.width;
       if (still.height !== result.height) still.height = result.height;
       still.getContext('2d')?.putImageData(result, 0, 0);
+      this.lastStill = still;
+      this.lastPhotoId = photo.id;
+      this.lastVersion = photo.version;
+      this.lastBitmap = bitmap;
+      this.lastGeomKey = geomKey;
       still.dataset.paintRev = String(++this.paintedRev);
       onPainted?.();
     };
@@ -94,16 +131,20 @@ export class StillPreview {
   private async drain(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
-    while (this.next) {
-      const task = this.next;
-      this.next = undefined;
-      try {
-        await task();
-      } catch {
-        // 照片已关闭或 Worker 不可用时保留上一帧。
+    try {
+      while (this.next) {
+        const task = this.next;
+        this.next = undefined;
+        try {
+          await task();
+        } catch {
+          // 照片已关闭或 Worker 不可用时保留上一帧。
+        }
       }
+    } finally {
+      this.busy = false;
+      if (!this.next && this.activeStill) this.activeStill.dataset.paintBusy = '0';
     }
-    this.busy = false;
   }
 }
 
