@@ -297,14 +297,12 @@ export class ExportFlow {
   private cancelAndLaunch(old: ExportBatch | null, photos: Photo[], options: ExportOptions, onlyIds?: readonly string[]): void {
     this.launchingNext = true;
     try {
-      if (old && old.phase !== 'closed') {
-        this.batch = null;
-        old.cancel();
-      }
+      if (old && old.phase !== 'closed') { this.batch = null; old.cancel(); }
       this.launch(photos, options, onlyIds);
     } finally {
       this.launchingNext = false;
     }
+    if (this.queue.queuedCount() > 0 && (!this.batch || (this.batch.phase !== 'running' && this.batch.phase !== 'held'))) this.paint();
   }
 
   /** 开始或排队一批导出：保留未共享的成片与失败记录，不丢结果。 */
@@ -677,11 +675,12 @@ export class ExportFlow {
     this.cancelAndLaunch(batch, first.photos, first.options, first.onlyIds);
     this.queue.markBatchRetryExempt(this.batch);
     this.queue.pendingQueue.push(...carriedJobs);
+    if (carriedJobs.length && (!this.batch || (this.batch.phase !== 'running' && this.batch.phase !== 'held'))) this.paint();
   }
 
   private clearFailures(batch: ExportBatch | null): void {
     const entries = this.allReadyEntries(batch).filter((e) => !this.queue.sharedIds.has(e.id));
-    if (!entries.length && (!batch || batch.phase !== 'running')) {
+    if (!entries.length && (!batch || (batch.phase !== 'running' && batch.phase !== 'held'))) {
       this.dismiss(batch);
       return;
     }

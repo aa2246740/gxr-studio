@@ -207,8 +207,8 @@ export class AdjustView {
   /** 在紧凑（手机 / iPad 竖屏）与展开（电脑 / iPad 横屏）之间切换，只保留一套 DOM，不留隐藏副本。 */
   setExpandedMode(expanded: boolean): void {
     if (this.expanded === expanded && this.panel.childElementCount > 0) return;
-    this.commitUnsettledDrag();
     this.finishDrag();
+    this.commitUnsettledDrag(true);
     this.expanded = expanded;
     if (expanded) this.mountExpanded();
     else this.mountCompact();
@@ -242,15 +242,15 @@ export class AdjustView {
   }
 
   destroy(): void {
-    this.commitUnsettledDrag();
     this.finishDrag();
+    this.commitUnsettledDrag(false);
     this.clearBodyRefs();
     this.valueEl = null;
     this.labelEl = null;
   }
 
-  /** 版式切换或销毁若发生在拖动未松手（尚未触发 change）期间，补一次落定提交，避免丢失 photo.rev 与 onCommit。 */
-  private commitUnsettledDrag(): void {
+  /** 版式切换或销毁若发生在拖动未松手（尚未触发 change）期间，补一次落定提交，避免丢失 photo.rev、onCommit 与缩略图刷新。 */
+  private commitUnsettledDrag(showHint = true): void {
     const photo = this.host.photo();
     if (!photo) return;
     let changed = false;
@@ -273,7 +273,7 @@ export class AdjustView {
     photo.rev += 1;
     this.host.onEditedChanged?.();
     this.host.onCommit?.();
-    this.maybeShowResetHint();
+    if (showHint) this.maybeShowResetHint();
   }
 
   private clearBodyRefs(): void {

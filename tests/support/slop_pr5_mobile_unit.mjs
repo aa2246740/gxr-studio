@@ -523,6 +523,7 @@ test('S4-35: EditorView.destroy commits unsettled slider drag before clearing ph
     open() {},
     back() {},
     swipe() {},
+    watch() {},
     gap: () => 5,
     order: () => 'oldest',
     still: async () => null,
@@ -547,220 +548,20 @@ test('S4-35: EditorView.destroy commits unsettled slider drag before clearing ph
   view.open(photo);
   const rangeInput = view.adjust?.panelEl().querySelector('input');
   assert.ok(rangeInput, 'compact adjust slider input must exist');
+  // Simulate active drag (pointerdown -> input, no pointerup/change yet) before destroy.
+  rangeInput.dispatchEvent(new Event('pointerdown'));
   rangeInput.value = '1.5';
   rangeInput.dispatchEvent(new Event('input'));
   assert.equal(photo.knobs.exposure_ev, 1.5);
   assert.equal(photo.rev, 0, 'unsettled input has not committed rev yet');
-
+  let thumbFlushed = false;
+  const origThumb = fakeEngine.thumb;
+  view.thumbCap.flush = () => {
+    thumbFlushed = Boolean(view.thumbCap.dirty) && !view.dragging;
+  };
   view.destroy();
+  void origThumb;
   assert.equal(photo.rev, 1, 'EditorView.destroy must commit unsettled adjust drag before clearing this.photo');
-});
-
-function makeExportHarness(opts = {}) {
-  const shell = document.createElement('div');
-  shell.dataset.screen = 'grid';
-  document.body.append(shell);
-  const perf = document.createElement('div');
-  const book = {
-    dat: null,
-    pack: { kind: 'default', files: {} },
-    loadingDefault: false,
-    onChange: () => () => {},
-    generationId: () => 0,
-  };
-  let photos = opts.photos;
-  const app = {
-    photos: () => photos,
-    photo: (id) => photos.find((p) => p.id === id),
-    session: () => 1,
-    book: () => book,
-    lutBook: () => ({ get: () => undefined, renderToken: () => '' }),
-    markGone() {},
-    onExported() {},
-  };
-  return { shell, perf, app, setPhotos: (next) => { photos = next; } };
-}
-
-test('S4-44: cancelling finished batch A while B and C are queued runs B then C without dropping C', async () => {
-  const { ExportFlow } = await import('../../mobile/src/app/export_ui.ts');
-  const { newPhoto } = await import('../../mobile/src/app/new_photo.ts');
-
-  const mk = (id, stem) => {
-    const p = newPhoto(id, stem, 1000);
-    p.status = 'ready';
-    p.version = 1;
-    p.jpg = new File([stem], `${stem}.JPG`);
-    return p;
-  };
-  const pA = mk('a', 'R0001');
-  const pB = mk('b', 'R0002');
-  const pC = mk('c', 'R0003');
-  const h = makeExportHarness({ photos: [pA, pB, pC] });
-  const flow = new ExportFlow(h.shell, h.app, h.perf);
-
-  const started = [];
-  const gates = new Map();
-  flow.core.begin = () => {};
-  flow.core.stop = () => {};
-  flow.core.release = () => {};
-  flow.core.sizes = async () => ({
-    ok: true,
-    json: JSON.stringify({ photo: [100, 100], sizes: { original: [100, 100] } }),
-    source: 10000,
-  });
-  flow.core.run = (req) => {
-    const name = req.jpg.name;
-    started.push(name);
-    return new Promise((resolve) => {
-      gates.set(name, () =>
-        resolve({ ok: true, file: new Uint8Array([1, 2]).buffer, result: { file_name: `${name}_gxr.jpg` }, shot: {}, ms: 1 }),
-      );
-    });
-  };
-
-  flow.startQuick(['a']);
-  await new Promise((r) => setTimeout(r, 10));
-  flow.startQuick(['b']);
-  flow.startQuick(['c']);
-  assert.deepEqual(started, ['R0001.JPG']);
-
-  // Finish A -> transitions to ready, paint() pops B, cancels A (which synchronously triggers changed/paint!).
-  gates.get('R0001.JPG')();
-  await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(started, ['R0001.JPG', 'R0002.JPG'], 'B must launch next and C must stay queued, not be popped during A.cancel()');
-
-  gates.get('R0002.JPG')();
-  await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(started, ['R0001.JPG', 'R0002.JPG', 'R0003.JPG'], 'C must run after B finishes');
-
-  gates.get('R0003.JPG')();
-  await new Promise((r) => setTimeout(r, 20));
-  const ready = flow.allReadyEntries(flow.current());
-  assert.deepEqual(ready.map((e) => e.id).sort(), ['a', 'b', 'c']);
-  flow.clear();
-});
-
-test('S4-45: editing an unshared photo after sharing chunk 1 never re-offers already-shared chunk 1 files', async () => {
-  const { ExportFlow } = await import('../../mobile/src/app/export_ui.ts');
-  const { newPhoto } = await import('../../mobile/src/app/new_photo.ts');
-
-  // Force mobile share mode (touch + narrow viewport + navigator.canShare/share).
-  const origNav = globalThis.navigator;
-  const sharedBatches = [];
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: {
-      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
-      maxTouchPoints: 5,
-      canShare: () => true,
-      share: async ({ files }) => {
-        sharedBatches.push(files.map((f) => f.name));
-      },
-    },
-  });
-
-  try {
-    const photos = [];
-    for (let i = 1; i <= 22; i += 1) {
-      const stem = `R${String(i).padStart(4, '0')}`;
-      const p = newPhoto(`p${i}`, stem, 1000 + i);
-      p.status = 'ready';
-      p.version = 1;
-      p.jpg = new File(['x'], `${stem}.JPG`);
-      p.frame = { width: 100, height: 100, orientation: 1 };
-      photos.push(p);
-    }
-    const h = makeExportHarness({ photos });
-    const flow = new ExportFlow(h.shell, h.app, h.perf);
-    flow.core.begin = () => {};
-    flow.core.stop = () => {};
-    flow.core.release = () => {};
-    flow.core.sizes = async () => ({
-      ok: true,
-      json: JSON.stringify({ photo: [100, 100], sizes: { original: [100, 100] } }),
-      source: 10000,
-    });
-    flow.core.run = async (req) => ({
-      ok: true,
-      file: new Uint8Array([1, 2, 3]).buffer,
-      result: { file_name: `${req.jpg.name.replace('.JPG', '')}_gxr.jpg` },
-      shot: {},
-      ms: 1,
-    });
-
-    flow.startQuick(photos.map((p) => p.id));
-    await flow.current()?.settled();
-    await new Promise((r) => setTimeout(r, 10));
-
-    // Share chunk 1 (first 20 files).
-    h.shell.querySelector('[data-act="share"]').click();
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(sharedBatches.length, 1);
-    assert.equal(sharedBatches[0].length, 20, `chunk 1 got ${JSON.stringify(sharedBatches[0])}`);
-
-    // Edit photo #22 (unshared) -> dropStale + re-plan must only offer photo #21, never #1..#20 again!
-    photos[21].rev += 1;
-    flow.onEdit();
-    await new Promise((r) => setTimeout(r, 20));
-
-    h.shell.querySelector('[data-act="share"]').click();
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(sharedBatches.length, 2);
-    assert.deepEqual(sharedBatches[1], ['R0021_gxr.jpg'], 'second share must hand off only remaining unshared p21');
-    flow.clear();
-  } finally {
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNav });
-  }
-});
-
-test('S4-46: invalidating the sole staged entry during memory hold resumes remaining queued photo without marking stale item saved', async () => {
-  const { ExportFlow } = await import('../../mobile/src/app/export_ui.ts');
-  const { newPhoto } = await import('../../mobile/src/app/new_photo.ts');
-
-  const pA = newPhoto('a', 'R0001', 1000);
-  pA.status = 'ready';
-  pA.version = 1;
-  pA.jpg = new File(['a'], 'R0001.JPG');
-  const pB = newPhoto('b', 'R0002', 2000);
-  pB.status = 'ready';
-  pB.version = 1;
-  pB.jpg = new File(['b'], 'R0002.JPG');
-
-  globalThis.window.__devExport = { holdAfter: 1 };
-  try {
-    const h = makeExportHarness({ photos: [pA, pB] });
-    const flow = new ExportFlow(h.shell, h.app, h.perf);
-    flow.core.begin = () => {};
-    flow.core.stop = () => {};
-    flow.core.release = () => {};
-    flow.core.sizes = async () => ({
-      ok: true,
-      json: JSON.stringify({ photo: [100, 100], sizes: { original: [100, 100] } }),
-      source: 10000,
-    });
-    flow.core.run = async (req) => ({
-      ok: true,
-      file: new Uint8Array([7, 8]).buffer,
-      result: { file_name: `${req.jpg.name.replace('.JPG', '')}_gxr.jpg` },
-      shot: {},
-      ms: 1,
-    });
-
-    flow.startQuick(['a', 'b']);
-    await new Promise((r) => setTimeout(r, 40));
-    assert.equal(flow.current()?.phase, 'held', 'batch must hold after A due to holdAfter=1');
-
-    // Edit A so the sole staged entry becomes stale -> must drop staged A without marking saved and resume B!
-    pA.rev += 1;
-    flow.onEdit();
-    await new Promise((r) => setTimeout(r, 40));
-
-    assert.equal(flow.current()?.phase, 'ready', 'batch must resume and finish B instead of wedging in held/stopped');
-    assert.equal(flow.current()?.savedCount(), 0, 'invalidated unshared A must never be marked saved');
-    const ready = flow.allReadyEntries(flow.current());
-    assert.deepEqual(ready.map((e) => e.id), ['b']);
-    flow.clear();
-  } finally {
-    delete globalThis.window.__devExport;
-  }
+  assert.equal(thumbFlushed, true, 'R1 P1-2: finishDrag must run before commit so thumbCap.schedule sets dirty and flush captures');
+  assert.equal(shell.querySelector('.toast'), null, 'R1 P1-2: destroy path must not pop slider reset hint toast');
 });

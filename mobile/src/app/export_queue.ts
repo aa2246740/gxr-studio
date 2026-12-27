@@ -249,18 +249,18 @@ export class ExportQueueState<TPhoto extends QueuePhoto> {
     return unshared;
   }
 
-  /** held 批次待存成片全部作废时：仅将已共享条目转入已保存计数，作废条目不计已保存。 */
+  /** held 批次待存成片全部作废时：仅将已共享条目转入已保存计数，去重同 id 避免与 batch.savedCount 双算。 */
   releaseEmptyHeld(batch: ActiveBatchView): ReadonlySet<string> {
-    let carryShared = 0;
-    for (const entry of this.carryover) {
-      if (this.sharedIds.has(entry.id)) carryShared += 1;
-    }
-    this.carryover = [];
-    this.carriedSaved += carryShared;
     const batchShared = new Set<string>();
     for (const id of this.sharedIds) {
       if (batch.states.has(id)) batchShared.add(id);
     }
+    let carryShared = 0;
+    for (const entry of this.carryover) {
+      if (this.sharedIds.has(entry.id) && !batchShared.has(entry.id)) carryShared += 1;
+    }
+    this.carryover = [];
+    this.carriedSaved += carryShared;
     this.sharedIds.clear();
     this.resetChunks();
     return batchShared;

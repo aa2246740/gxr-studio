@@ -9,17 +9,18 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
-DRIVER = REPO / "tests" / "support" / "slop_pr5_mobile_unit.mjs"
+DRIVER_CORE = REPO / "tests" / "support" / "slop_pr5_mobile_unit.mjs"
+DRIVER_EXPORT = REPO / "tests" / "support" / "slop_pr5_mobile_export_unit.mjs"
 MODULES = REPO / "mobile" / "node_modules" / "vite"
 
 
-def test_slop_pr5_mobile_defects_unit() -> None:
+def _run_driver(driver: Path) -> None:
     if shutil.which("node") is None:
         pytest.skip("node is required")
     if not MODULES.is_dir():
         pytest.skip("mobile/node_modules/vite is missing")
     proc = subprocess.run(
-        ["node", "--test", str(DRIVER)],
+        ["node", "--test", str(driver)],
         cwd=REPO,
         capture_output=True,
         text=True,
@@ -27,3 +28,11 @@ def test_slop_pr5_mobile_defects_unit() -> None:
         check=False,
     )
     assert proc.returncode == 0, f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+
+
+def test_slop_pr5_mobile_defects_unit() -> None:
+    _run_driver(DRIVER_CORE)
+
+
+def test_slop_pr5_mobile_export_defects_unit() -> None:
+    _run_driver(DRIVER_EXPORT)
